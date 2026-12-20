@@ -2582,9 +2582,12 @@ dependencies = [
 
 [[package]]
 name = "openpaper"
-version = "0.2.24"
+version = "1.2.5"
 dependencies = [
  "base64 0.22.1",
+ "crc32fast",
+ "flate2",
+ "md-5",
  "pdf-extract",
  "regex",
  "reqwest 0.12.28",

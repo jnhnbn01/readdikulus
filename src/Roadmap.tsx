@@ -1,5 +1,6 @@
-import type { Roadmap, RoadmapItem, RoadmapRelation, RoadmapStep } from './api'
+import type { Lang, PromptId, Roadmap, RoadmapItem, RoadmapRelation, RoadmapStep } from './api'
 import { t, useT } from './i18n'
+import { PromptFeedbackButton } from './PromptHarness'
 import { WorkingLabel, type Working } from './Working'
 
 export type RoadmapState = {
@@ -13,13 +14,18 @@ export type RoadmapState = {
 
 type Props = {
   state: RoadmapState
-  /** arXiv IDs already in the library. */
+  lang: Lang
+  /** arXiv IDs already in the library or Zotero. */
   saved: Set<string>
   working: Working
+  addingZotero?: Set<string>
   onOpen: (item: RoadmapItem) => void
+  onAddZotero?: (item: RoadmapItem) => void
   onWeb: (id: string) => void
-  onRegenerate: () => void
-  onBack: () => void
+  onRegenerate?: () => void
+  onFeedbackRebuild?: () => void
+  onOpenPromptSettings?: (id: PromptId) => void
+  onBack?: () => void
 }
 
 const STEPS: RoadmapStep[] = ['references', 'citing', 'ordering']
@@ -53,7 +59,20 @@ function count(n: number): string {
 }
 
 /** Reading roadmap around one paper: stages before it, the paper itself, stages after it. */
-export function RoadmapView({ state, saved, working, onOpen, onWeb, onRegenerate, onBack }: Props) {
+export function RoadmapView({
+  state,
+  lang,
+  saved,
+  working,
+  addingZotero,
+  onOpen,
+  onAddZotero,
+  onWeb,
+  onRegenerate,
+  onFeedbackRebuild,
+  onOpenPromptSettings,
+  onBack,
+}: Props) {
   useT()
   const { data, step, error, seedTitle } = state
   const before = data?.stages.filter(s => !s.after) ?? []
@@ -61,7 +80,10 @@ export function RoadmapView({ state, saved, working, onOpen, onWeb, onRegenerate
   let n = 0
 
   const card = (item: RoadmapItem) => {
-    const have = saved.has(item.id)
+    const bareId = item.id.replace(/v\d+$/i, '')
+    const have = saved.has(item.id) || saved.has(bareId)
+    const adding = !!addingZotero?.has(item.id) || !!addingZotero?.has(bareId)
+    const job = working[item.id]
     return (
       <li key={item.id} className="rm-card">
         <div className="rm-card-head">
@@ -79,13 +101,25 @@ export function RoadmapView({ state, saved, working, onOpen, onWeb, onRegenerate
           </p>
         )}
         <div className="rm-actions">
-          <button className={have ? '' : 'primary'} onClick={() => onOpen(item)} title={working[item.id] ? t('Translating in a new tab. Click to go to it') : undefined}>
-            {working[item.id] ? <WorkingLabel job={working[item.id]!} /> : have ? t('Open from library') : t('Translate')}
+          <button
+            className={have ? '' : 'primary'}
+            onClick={() => onOpen(item)}
+            title={job ? t('Translating in a new tab. Click to go to it') : undefined}
+          >
+            {job ? <WorkingLabel job={job} /> : t('Open')}
           </button>
+          {onAddZotero && (
+            <button
+              className={`zotero-add-hit${have ? ' done' : ''}`}
+              disabled={adding || have}
+              onClick={() => !have && !adding && onAddZotero(item)}
+            >
+              {adding ? t('Adding…') : have ? t('In Zotero ✓') : t('+ Add to Zotero')}
+            </button>
+          )}
           <button className="bar-link" onClick={() => onWeb(item.id)} title={t('Open arxiv.org in your browser')}>
             arxiv.org ↗
           </button>
-          {have && <span className="rm-have">{t('In your library')}</span>}
         </div>
       </li>
     )
@@ -117,8 +151,15 @@ export function RoadmapView({ state, saved, working, onOpen, onWeb, onRegenerate
           </p>
         </div>
         <div className="rm-top-actions">
-          <button onClick={onBack}>{t('Back to the paper')}</button>
-          {data && (
+          <PromptFeedbackButton
+            promptId="roadmap"
+            lang={lang}
+            actionLabel={t('Rebuild roadmap')}
+            onAfterApply={onRegenerate ?? onFeedbackRebuild}
+            onOpenSettings={onOpenPromptSettings}
+          />
+          {onBack && <button onClick={onBack}>{t('Back to the paper')}</button>}
+          {data && onRegenerate && (
             <button onClick={onRegenerate} disabled={!!step}>
               {t('Make it again')}
             </button>

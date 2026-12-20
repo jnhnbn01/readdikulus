@@ -1,14 +1,61 @@
-import { StrictMode } from 'react'
+import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'katex/dist/katex.min.css'
 import './style.css'
 import { App } from './App'
-import { applyTheme, initialTheme } from './theme'
+import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from './theme'
 import { isMac } from './platform'
 import { setUiLang } from './i18n'
 
+class RootErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state: { error: string | null } = { error: null }
+  static getDerivedStateFromError(err: unknown) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div
+        style={{
+          height: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: 'var(--bg)',
+          color: 'var(--text)',
+          fontFamily: 'system-ui, -apple-system, sans-serif',
+        }}
+      >
+        <div style={{ maxWidth: 420, textAlign: 'center', display: 'grid', gap: 12 }}>
+          <h2 style={{ margin: 0, fontSize: 16 }}>Readdikulus encountered a rendering error</h2>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', wordBreak: 'break-word' }}>
+            {this.state.error}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{
+                padding: '7px 14px',
+                borderRadius: 8,
+                border: '1px solid var(--line)',
+                background: 'var(--accent)',
+                color: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+}
+
 // Before the first paint, so a dark-mode reader never sees a white flash.
 applyTheme(initialTheme())
+applyReaderLight(initialReaderLight())
 // macOS draws the window buttons over the app; style.css leaves room for them only there.
 document.documentElement.classList.toggle('mac', isMac)
 // The interface follows the translation language picked in the sidebar (Korean by default).
@@ -16,6 +63,8 @@ setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <RootErrorBoundary>
+      <App />
+    </RootErrorBoundary>
   </StrictMode>
 )

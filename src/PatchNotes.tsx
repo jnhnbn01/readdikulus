@@ -25,12 +25,19 @@ export function newer(a: string, b: string): boolean {
 /** `## 1.2.3` sections of CHANGELOG.md with their `- ` items, newest first as written. */
 export function parseChangelog(text: string): Notes[] {
   const out: Notes[] = []
+  let inVersion = false
   for (const line of text.split('\n')) {
     const head = /^##\s+v?(\d+\.\d+\.\d+)\s*$/.exec(line)
     if (head) {
       out.push({ version: head[1]!, items: [] })
+      inVersion = true
       continue
     }
+    if (/^##\s+/.test(line)) {
+      inVersion = false
+      continue
+    }
+    if (!inVersion) continue
     const item = /^[-*]\s+(.+)$/.exec(line)
     const last = out[out.length - 1]
     if (item && last) last.items.push(item[1]!.trim())

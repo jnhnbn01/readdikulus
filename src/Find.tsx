@@ -45,7 +45,8 @@ function collect(root: HTMLElement, query: string): Range[] {
 }
 
 function view(root: HTMLElement) {
-  const main = root.closest<HTMLElement>('.main')
+  // In split view each paper scrolls in its own pane; `.main` itself does not scroll there.
+  const main = root.closest<HTMLElement>('.split-scroll-pane, .main')
   const box = main?.getBoundingClientRect()
   return main && box ? { main, top: box.top + BAR_H, bottom: box.bottom } : null
 }

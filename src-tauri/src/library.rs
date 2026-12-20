@@ -62,21 +62,56 @@ fn clean_folders(folders: Vec<Folder>) -> Vec<Folder> {
         .collect()
 }
 
-/// Bundle identifier the app had before it was renamed to OpenPaper.
+/// Legacy bundle identifiers migrated automatically to `app.readdikulus.desktop`.
 const LEGACY_APP_ID: &str = "dev.rlaope.nanran";
+const LEGACY_OPENPAPER_ID: &str = "dev.rlaope.openpaper";
 
-/// Moves `<app data>/../dev.rlaope.nanran/papers` to `<app data>/papers` when the new library
-/// holds no papers or folders yet (a dir created empty by an earlier start, a dev run or the
-/// probe counts as absent and is replaced). Returns whether anything moved.
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if !to.exists() {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Losslessly migrates app data from legacy bundle directories (`dev.rlaope.openpaper` or
+/// `dev.rlaope.nanran`) into `app_data` when the new library holds no papers or folders yet.
+/// Copies from `dev.rlaope.openpaper` (leaving the original intact as a backup) so switching the
+/// bundle ID to `app.readdikulus.desktop` preserves 100% of papers, translations, annotations,
+/// Zotero settings, and keys.
 pub fn migrate_legacy(app_data: &Path) -> std::io::Result<bool> {
     let new = app_data.join("papers");
-    let Some(old) = app_data
-        .parent()
-        .map(|p| p.join(LEGACY_APP_ID).join("papers"))
-    else {
+    if has_library_data(&new) {
+        return Ok(false);
+    }
+    let Some(parent) = app_data.parent() else {
         return Ok(false);
     };
-    if !old.is_dir() || has_library_data(&new) {
+
+    // 1. Migrate full app data directory from `dev.rlaope.openpaper` -> `app.readdikulus.desktop`.
+    let old_openpaper = parent.join(LEGACY_OPENPAPER_ID);
+    if old_openpaper != app_data
+        && old_openpaper.is_dir()
+        && !app_data.join(".migrated_from_openpaper").exists()
+        && (has_library_data(&old_openpaper.join("papers"))
+            || old_openpaper.join("settings.json").is_file()
+            || old_openpaper.join("zotero.json").is_file())
+    {
+        copy_dir_recursive(&old_openpaper, app_data)?;
+        let _ = std::fs::write(app_data.join(".migrated_from_openpaper"), b"v0.9.5\n");
+        return Ok(true);
+    }
+
+    // 2. Fallback: migrate older `dev.rlaope.nanran/papers`.
+    let old = parent.join(LEGACY_APP_ID).join("papers");
+    if !old.is_dir() {
         return Ok(false);
     }
     if new.exists() {
@@ -86,6 +121,25 @@ pub fn migrate_legacy(app_data: &Path) -> std::io::Result<bool> {
     std::fs::rename(&old, &new)?;
     Ok(true)
 }
+
+/// Copies WKWebView localStorage (`~/Library/WebKit/dev.rlaope.openpaper` ->
+/// `~/Library/WebKit/app.readdikulus.desktop`) on macOS before the WebView launches so theme,
+/// language, bookmarks, saved searches, tag colors, and open tabs survive the bundle ID upgrade.
+#[cfg(target_os = "macos")]
+pub fn migrate_legacy_webkit() {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let webkit = PathBuf::from(home).join("Library").join("WebKit");
+    let old = webkit.join(LEGACY_OPENPAPER_ID);
+    let new = webkit.join("app.readdikulus.desktop");
+    if old.is_dir() && !new.exists() {
+        let _ = copy_dir_recursive(&old, &new);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn migrate_legacy_webkit() {}
 
 /// True when `dir` holds a paper (`*.meta.json`) or the folder list. Unreadable counts as true,
 /// so nothing is ever deleted on doubt.
@@ -137,7 +191,9 @@ pub fn roadmap_suffix(lang: Lang) -> String {
 
 /// Every suffix a paper can have on disk, for every language.
 fn all_suffixes() -> Vec<String> {
-    let mut out: Vec<String> = ["doc", "meta", "style"].map(String::from).to_vec();
+    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "annotations", "zotero"]
+        .map(String::from)
+        .to_vec();
     for lang in Lang::ALL {
         out.push(translation_suffix(Mode::Plain, lang));
         out.push(translation_suffix(Mode::Easy, lang));
@@ -149,7 +205,17 @@ fn all_suffixes() -> Vec<String> {
 
 /// Last dot-segments a paper id may not end with, besides language codes: they are file
 /// suffixes, so `X.ja` with suffix `easy` would name the same file as `X` with `ja.easy`.
-const RESERVED_SEGMENTS: [&str; 6] = ["doc", "meta", "style", "easy", "summary", "roadmap"];
+const RESERVED_SEGMENTS: [&str; 9] = [
+    "doc",
+    "meta",
+    "style",
+    "easy",
+    "summary",
+    "roadmap",
+    "pdfmap",
+    "annotations",
+    "zotero",
+];
 
 fn valid_id(id: &str) -> bool {
     let last = id
@@ -183,6 +249,10 @@ impl Library {
             root,
             write: Mutex::new(()),
         })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     fn path(&self, id: &str, suffix: &str) -> Result<PathBuf, String> {
@@ -251,6 +321,30 @@ impl Library {
             .unwrap_or_default()
     }
 
+    pub fn glossary(&self, id: &str, lang: Lang) -> Vec<crate::translate::GlossaryEntry> {
+        self.path(id, &format!("glossary.{}", lang.code()))
+            .ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_glossary(
+        &self,
+        id: &str,
+        lang: Lang,
+        entries: &[crate::translate::GlossaryEntry],
+    ) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        if !self.path(id, "doc")?.exists() {
+            return Ok(());
+        }
+        write_atomic(
+            &self.path(id, &format!("glossary.{}", lang.code()))?,
+            &serde_json::to_vec_pretty(entries).unwrap(),
+        )
+    }
+
     pub fn add_translations(
         &self,
         id: &str,
@@ -270,6 +364,23 @@ impl Library {
         write_atomic(
             &self.path(id, &translation_suffix(mode, lang))?,
             &serde_json::to_vec(&all).unwrap(),
+        )
+    }
+
+    pub fn set_translations(
+        &self,
+        id: &str,
+        mode: Mode,
+        lang: Lang,
+        map: &HashMap<u32, Vec<String>>,
+    ) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        if !self.path(id, "doc")?.exists() {
+            return Ok(());
+        }
+        write_atomic(
+            &self.path(id, &translation_suffix(mode, lang))?,
+            &serde_json::to_vec(map).unwrap(),
         )
     }
 
@@ -315,10 +426,75 @@ impl Library {
         Ok(meta)
     }
 
-    /// The saved roadmap of a paper in `lang`, if any. An unreadable file counts as none.
+    /// The saved roadmap of a paper in `lang`, if any. Falls back to any other language saved for
+    /// this paper so switching UI language never hides an existing roadmap.
     pub fn roadmap(&self, id: &str, lang: Lang) -> Option<crate::roadmap::Roadmap> {
-        let bytes = std::fs::read(self.path(id, &roadmap_suffix(lang)).ok()?).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        if let Some(r) = self
+            .path(id, &roadmap_suffix(lang))
+            .ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice::<crate::roadmap::Roadmap>(&b).ok())
+        {
+            return Some(r);
+        }
+        for other in Lang::ALL {
+            if other == lang {
+                continue;
+            }
+            if let Some(r) = self
+                .path(id, &roadmap_suffix(other))
+                .ok()
+                .and_then(|p| std::fs::read(p).ok())
+                .and_then(|b| serde_json::from_slice::<crate::roadmap::Roadmap>(&b).ok())
+            {
+                return Some(r);
+            }
+        }
+        None
+    }
+
+    /// Lists all saved reading roadmaps on disk (newest first) so users can always reopen them.
+    pub fn list_roadmaps(&self, preferred_lang: Lang) -> Vec<(String, crate::roadmap::Roadmap)> {
+        let mut by_doc: HashMap<String, crate::roadmap::Roadmap> = HashMap::new();
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
+        for ent in entries.flatten() {
+            let name = ent.file_name().to_string_lossy().to_string();
+            let Some(stem) = name.strip_suffix(".roadmap.json") else {
+                continue;
+            };
+            let Some((doc_id, code)) = stem.rsplit_once('.') else {
+                continue;
+            };
+            let Some(file_lang) = Lang::from_code(code) else {
+                continue;
+            };
+            let Ok(bytes) = std::fs::read(ent.path()) else {
+                continue;
+            };
+            let Ok(rm) = serde_json::from_slice::<crate::roadmap::Roadmap>(&bytes) else {
+                continue;
+            };
+            let replace = match by_doc.get(doc_id) {
+                None => true,
+                Some(prev) => {
+                    if file_lang == preferred_lang && prev.lang != preferred_lang {
+                        true
+                    } else if prev.lang == preferred_lang && file_lang != preferred_lang {
+                        false
+                    } else {
+                        rm.created_at > prev.created_at
+                    }
+                }
+            };
+            if replace {
+                by_doc.insert(doc_id.to_string(), rm);
+            }
+        }
+        let mut out: Vec<(String, crate::roadmap::Roadmap)> = by_doc.into_iter().collect();
+        out.sort_by(|a, b| b.1.created_at.cmp(&a.1.created_at));
+        out
     }
 
     pub fn set_roadmap(
@@ -338,10 +514,231 @@ impl Library {
         )
     }
 
+    /// Saved PDF word coordinate map for Zotero annotation positioning, if this paper came from a PDF.
+    pub fn pdf_map(&self, id: &str) -> Option<crate::pdfmap::PdfMap> {
+        let bytes = std::fs::read(self.path(id, "pdfmap").ok()?).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn set_pdf_map(&self, id: &str, map: &crate::pdfmap::PdfMap) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        if !self.path(id, "doc")?.exists() {
+            return Ok(());
+        }
+        write_atomic(
+            &self.path(id, "pdfmap")?,
+            &serde_json::to_vec(map).unwrap(),
+        )
+    }
+
+    /// Saved Zotero item/attachment link for a paper imported from Zotero.
+    pub fn zotero_link(&self, id: &str) -> Option<crate::annotations::ZoteroLink> {
+        let bytes = std::fs::read(self.path(id, "zotero").ok()?).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn set_zotero_link(
+        &self,
+        id: &str,
+        link: &crate::annotations::ZoteroLink,
+    ) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        if !self.path(id, "doc")?.exists() {
+            return Ok(());
+        }
+        write_atomic(
+            &self.path(id, "zotero")?,
+            &serde_json::to_vec(link).unwrap(),
+        )
+    }
+
+    /// Saved annotations (highlights, underlines, notes, ink, etc.) for a paper.
+    pub fn annotations(&self, id: &str) -> Vec<crate::annotations::Annotation> {
+        self.path(id, "annotations")
+            .ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_annotations(
+        &self,
+        id: &str,
+        annotations: &[crate::annotations::Annotation],
+    ) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        if !self.path(id, "doc")?.exists() {
+            return Ok(());
+        }
+        write_atomic(
+            &self.path(id, "annotations")?,
+            &serde_json::to_vec(annotations).unwrap(),
+        )
+    }
+
+    pub fn pdf_cache_path(&self, id: &str) -> Result<PathBuf, String> {
+        if !valid_id(id) {
+            return Err("Invalid paper ID".into());
+        }
+        Ok(self.root.join(format!("{id}.source.pdf")))
+    }
+
+    /// Migrates cached paper content, translations, summaries, roadmaps, glossaries, annotations,
+    /// child notes, PDF map, and cached PDF from `from_id` into `to_id` without losing existing
+    /// translations on either side (used when merging duplicate Zotero entries).
+    pub fn migrate_paper_cache(&self, from_id: &str, to_id: &str) -> Result<bool, String> {
+        if from_id == to_id || !valid_id(from_id) || !valid_id(to_id) {
+            return Ok(false);
+        }
+        let from_doc_path = self.path(from_id, "doc")?;
+        if !from_doc_path.exists() {
+            return Ok(false);
+        }
+        let to_doc_path = self.path(to_id, "doc")?;
+        let mut migrated = false;
+
+        // If the destination paper has no local doc yet, copy doc + meta + style + pdfmap over
+        // (updating the embedded `id` field so it loads cleanly under `to_id`).
+        if !to_doc_path.exists() {
+            if let Ok(mut doc) = self.doc(from_id) {
+                doc.id = to_id.to_string();
+                let _ = self.save(&doc);
+                migrated = true;
+            }
+            if let (Ok(fs), Ok(ts)) = (self.path(from_id, "style"), self.path(to_id, "style")) {
+                if fs.exists() && !ts.exists() {
+                    let _ = std::fs::copy(fs, ts);
+                }
+            }
+            if let (Ok(fp), Ok(tp)) = (self.path(from_id, "pdfmap"), self.path(to_id, "pdfmap")) {
+                if fp.exists() && !tp.exists() {
+                    let _ = std::fs::copy(fp, tp);
+                }
+            }
+            if let (Ok(fpdf), Ok(tpdf)) = (self.pdf_cache_path(from_id), self.pdf_cache_path(to_id))
+            {
+                if fpdf.exists() && !tpdf.exists() {
+                    let _ = std::fs::copy(fpdf, tpdf);
+                }
+            }
+            if let Ok(from_meta_bytes) = std::fs::read(self.path(from_id, "meta")?) {
+                if let Ok(from_meta) = serde_json::from_slice::<Meta>(&from_meta_bytes) {
+                    if from_meta.read {
+                        let _ = self.set_read(to_id, true);
+                    }
+                }
+            }
+        }
+
+        // Preserve & merge translations across every language and mode (only when unit counts match
+        // or destination had no translations yet).
+        for lang in Lang::ALL {
+            for mode in [Mode::Plain, Mode::Easy] {
+                let src_tr = self.translations(from_id, mode, lang);
+                if src_tr.is_empty() {
+                    continue;
+                }
+                let mut dst_tr = self.translations(to_id, mode, lang);
+                let mut changed = false;
+                for (uid, sents) in src_tr {
+                    if let std::collections::hash_map::Entry::Vacant(e) = dst_tr.entry(uid) {
+                        e.insert(sents);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ = self.set_translations(to_id, mode, lang, &dst_tr);
+                    migrated = true;
+                }
+            }
+            if self.summary(to_id, lang).is_none() {
+                if let Some(s) = self.summary(from_id, lang) {
+                    let _ = self.set_summary(to_id, lang, &s);
+                    migrated = true;
+                }
+            }
+            if self.roadmap(to_id, lang).is_none() {
+                if let Some(r) = self.roadmap(from_id, lang) {
+                    let _ = self.set_roadmap(to_id, lang, &r);
+                    migrated = true;
+                }
+            }
+            if self.glossary(to_id, lang).is_empty() {
+                let g = self.glossary(from_id, lang);
+                if !g.is_empty() {
+                    let _ = self.set_glossary(to_id, lang, &g);
+                    migrated = true;
+                }
+            }
+        }
+
+        // Merge local annotations without duplicates.
+        let src_anns = self.annotations(from_id);
+        if !src_anns.is_empty() {
+            let mut dst_anns = self.annotations(to_id);
+            let mut seen_ids: std::collections::HashSet<String> =
+                dst_anns.iter().map(|a| a.id.clone()).collect();
+            let mut changed = false;
+            for a in src_anns {
+                if seen_ids.insert(a.id.clone()) {
+                    dst_anns.push(a);
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = self.set_annotations(to_id, &dst_anns);
+                migrated = true;
+            }
+        }
+
+        // Merge local child notes (`<id>.notes.json`).
+        let from_notes_path = self.root.join(format!("{from_id}.notes.json"));
+        let to_notes_path = self.root.join(format!("{to_id}.notes.json"));
+        if from_notes_path.exists() {
+            if !to_notes_path.exists() {
+                let _ = std::fs::copy(&from_notes_path, &to_notes_path);
+                migrated = true;
+            } else if let (Ok(fb), Ok(tb)) = (
+                std::fs::read(&from_notes_path),
+                std::fs::read(&to_notes_path),
+            ) {
+                if let (Ok(mut dst_v), Ok(src_v)) = (
+                    serde_json::from_slice::<Vec<serde_json::Value>>(&tb),
+                    serde_json::from_slice::<Vec<serde_json::Value>>(&fb),
+                ) {
+                    let mut seen: std::collections::HashSet<String> = dst_v
+                        .iter()
+                        .filter_map(|v| v["id"].as_str().map(String::from))
+                        .collect();
+                    let mut changed = false;
+                    for item in src_v {
+                        if let Some(nid) = item["id"].as_str() {
+                            if seen.insert(nid.to_string()) {
+                                dst_v.push(item);
+                                changed = true;
+                            }
+                        }
+                    }
+                    if changed {
+                        if let Ok(bytes) = serde_json::to_vec_pretty(&dst_v) {
+                            let _ = write_atomic(&to_notes_path, &bytes);
+                            migrated = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(migrated)
+    }
+
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let _guard = self.write.lock().unwrap();
         for suffix in all_suffixes() {
             let _ = std::fs::remove_file(self.path(id, &suffix)?);
+        }
+        if let Ok(pdf_path) = self.pdf_cache_path(id) {
+            let _ = std::fs::remove_file(pdf_path);
         }
         let mut folders = self.folders();
         if folders.iter().any(|f| f.papers.iter().any(|p| p == id)) {

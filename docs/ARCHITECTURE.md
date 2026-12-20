@@ -1,64 +1,84 @@
-# Architecture
+# Readdikulus Architecture
 
-OpenPaper is a Tauri 2 app for macOS and Windows: a Rust core in `src-tauri/` and a React 19 / Vite frontend in `src/`. Every model call goes through the user's logged-in Claude Code CLI.
+Readdikulus is a macOS-native Tauri 2 desktop application (Rust backend + React 19 / TypeScript / Vite 7 frontend). The Rust package is still named `openpaper` (it started as a fork of [sionic-ai/openpaper](https://github.com/sionic-ai/openpaper)); the bundle identifier is `app.readdikulus.desktop`.
 
-## Pipeline
+## Directory Layout
 
-| Stage | File | What it does |
-|---|---|---|
-| Other sites | `src-tauri/src/link.rs` | A pasted paper link or DOI opens through the same `open_arxiv` command. The arXiv version wins when one is found (an arXiv ID in the link, a redirect to arXiv, `citation_arxiv_id`, an arXiv location in OpenAlex, or an arXiv paper with exactly the same title); otherwise the page's `citation_pdf_url`, the response itself when it is a PDF, or an open-access PDF from OpenAlex is read like a PDF file. Links to local or private addresses are refused, redirects included. Sites without a readable PDF (paywalls such as ACM or IEEE) end with a message to download the PDF. |
-| arXiv import | `src-tauri/src/arxiv.rs` | Parses the arXiv HTML (LaTeXML) into sections, paragraphs, figures, tables, and equations. Falls back to the PDF when there is no HTML version. Figures are embedded as data URLs. |
-| Search | `src-tauri/src/search.rs` | Queries the public arXiv API (`export.arxiv.org/api/query`) for papers containing every word, 20 per page by relevance, and parses the Atom response. Quoted phrases are matched as phrases. Opening arxiv.org only accepts an ID and always opens `https://arxiv.org/abs/<id>`. |
-| AI finder | `src-tauri/src/recommend.rs` | Claude turns the request into up to 3 English queries plus arXiv IDs it is sure about. The app fetches real results from the arXiv API, then Claude picks at most 5 from those results. Any ID not in the candidates is dropped, so a link to a paper that does not exist can never appear. One request costs 2 Claude calls and up to 4 arXiv requests, about 15 seconds. |
-| Ask and summary | `src-tauri/src/ask.rs` | Runs `claude -p --output-format stream-json` and streams pieces to the UI over a Tauri Channel. The open paper is rebuilt as English plain text with equations restored (up to 60,000 characters; if the selection is late in the paper, the window moves around it) and sent with the selected passage and the last 8 chat turns. The summary post uses the same path with its own prompt. Answers are written in the selected target language. |
-| PDF import | `src-tauri/src/layout.rs`, `src-tauri/src/pdf.rs` | `layout.rs` reads where every glyph sits and rebuilds lines in reading order: drops the line numbers review templates print in the margins and page numbers, reads two-column pages column by column, keeps figure labels out of the prose, takes the largest text on page one as the title, writes sub- and superscripts as TeX for KaTeX (`x_{0}`, `W_{q}^{T}`), and turns aligned rows into tables, lines ending in `(n)` into display equations (fractions included) and numbered pseudocode into code blocks. `pdf.rs` then finds headings, front matter and references and rejoins words hyphenated at line ends by checking the document's own vocabulary. If the layout pass finds no text, it falls back to plain text extraction. |
-| Sentences | `src-tauri/src/sentence.rs` | Splits sentences while respecting academic abbreviations (e.g., Fig., et al.). |
-| Translation | `src-tauri/src/translate.rs` | Runs `claude -p` with tools, MCP, and settings off in an empty temp folder. Expects JSON whose paragraph IDs and sentence counts match the source 1:1, and retries any paragraph that does not match on its own. A batch reply that can't be read at all (broken JSON, cut off at the length limit) is retried paragraph by paragraph instead of stopping the job; login, usage-limit and cancel errors still stop it. Runs 3 batches at a time. Jobs are keyed by paper, mode, and target language. |
-| Languages | `src-tauri/src/lang.rs` | The list of target languages. The frontend reads it through the `languages` command. Korean keeps its own detailed prompts; other languages use parameterized English prompts. |
-| Model backends | `src-tauri/src/llm.rs` | `Backend` runs every model call: Claude Code CLI (default), Codex CLI (`codex exec --json --ephemeral --ignore-user-config --ignore-rules --sandbox read-only` in an empty temp dir; the system prompt goes first in the prompt), Anthropic Messages API, or OpenAI-compatible Chat Completions, both streamed over SSE with no redirects and two retries on 429/5xx. `settings.json` holds the choice and a model per slot (`claude-code`, `codex`, `anthropic`, `openai:<preset>`); `keys.json` holds API keys by slot. |
-| Claude lookup | `src-tauri/src/translate.rs` | Looks for the CLI at `~/.local/bin/claude`, `~/.claude/local/claude`, Homebrew paths, then `PATH`. On Windows: `%USERPROFILE%\.local\bin\claude.exe`, then `claude.exe` on `PATH`; child processes get no console window. Checks login with `claude auth status`, which makes no model call. |
-| Update | `src-tauri/src/update.rs` | Reads the latest tag from the redirect of `releases/latest` (GitHub API as fallback; the button stays hidden if both fail). macOS: installing runs that tag's `install.sh` detached from the app with `OPENPAPER_DIR=<folder of the running app>` and `OPENPAPER_NO_CLAUDE=1`. Windows: an update is offered only when the release has `OpenPaper-windows-x64-setup.exe`; installing downloads it, checks its `.sha256`, saves it in a new temp folder and starts it with `/S /UPDATE /R`. The NSIS setup closes the app, installs over it and reopens it, and the app quits itself too. Both log to `$TMPDIR/openpaper-update.log` (`%TEMP%` on Windows). |
-| Reader | `src/Reader.tsx` | Lays out each row as a 2-column grid of original and translation. Inline math is kept through translation as `⟦M n⟧` tokens and rendered with KaTeX. Hover changes a single CSS rule so both sentences with the same `data-s` light up. The reading position (the original sentence at the top of the view) is saved per paper in `localStorage` (`src/position.ts`). |
-| Tabs | `src/App.tsx`, `src-tauri/src/main.rs` | Each tab keeps its own view, paper, arXiv search and roadmap; one paper is loaded at a time and switching tabs reloads it. On macOS the app menu owns `⌘T` (New Tab) and `⌘W` (Close Tab, which closes the window on the last tab) and sends them to the webview as a `menu` event; on Windows the webview handles `Ctrl+T` and `Ctrl+W`. |
-| Text size | `src/App.tsx`, `src/style.css` | `⌘+` / `⌘−` / `⌘0` (Ctrl on Windows) set `--zoom` on `.reader` in steps of 10 % between 70 and 150 %, saved in `openpaper.textSize`. Only the paper's text scales; the sidebar, bar and panels keep their size. The keys are matched by `e.code`, so they work with any input source. |
-| Find | `src/Find.tsx` | `⌘F` searches the text of both columns and paints matches with the CSS Highlight API, so the paper's DOM is not changed. |
-
-## Library files
-
-Everything lives in `~/Library/Application Support/dev.rlaope.openpaper/papers/` (Windows: `%APPDATA%\dev.rlaope.openpaper\papers\`) as plain JSON. There is no database.
-
-| What | Korean (`ko`) | Other languages |
-|---|---|---|
-| Translation | `<id>.ko.json` | `<id>.<lang>.json` |
-| Easy explanation | `<id>.easy.json` | `<id>.<lang>.easy.json` |
-| Summary post | `<id>.summary.json` | `<id>.<lang>.summary.json` |
-| Style version | `<id>.style.json` (Korean plain translation only) | none |
-
-Folders are stored in `folders.json`. Removing a paper deletes all of its files for every language.
-
-On first launch, if the new `papers` folder does not exist and `~/Library/Application Support/dev.rlaope.nanran/papers` (from the app's former name, Nanran) does, the app moves it over. A failed move does not stop startup.
-
-## Command-line probe
-
-A dev-only binary checks each stage without the GUI. It is gated behind the `probe` feature so `tauri build` does not bundle it.
-
-```sh
-cd src-tauri
-P="cargo run --release --features probe --bin openpaper-probe --"
-$P claude -                               # Claude Code install and login state
-$P search 'flash attention'               # arXiv search
-$P ask 'papers on KV cache compression'   # AI paper finder
-$P update                                 # compare with the latest GitHub release
-$P askpaper arxiv-1706.03762 'What is the key idea?'   # ask about a paper in the app's library
-$P summary arxiv-1706.03762 /tmp/lib-copy # write the summary post into a library copy
-$P parse 1706.03762                       # block statistics
-$P dump paper.pdf                         # one line per block
-$P translate 1706.03762 6                 # translate the first 6 units
-$P job paper.pdf /tmp/lib                 # the full translation job, as in the app
-$P redo <doc-id> /tmp/lib                 # retranslate a saved paper in the current style
-$P selfupdate <path to OpenPaper.app/Contents/MacOS/openpaper>   # run the in-app updater for that copy
-OPENPAPER_MODE=easy $P translate 2510.15103 6   # easy mode instead
-OPENPAPER_LANG=ja $P translate 1706.03762 6     # another target language
+```text
+readdikulus/
+├── src/                        # React + TypeScript frontend
+│   ├── main.tsx                # Entry: i18n provider, theme, mounts App
+│   ├── App.tsx                 # Multi-tab IDE shell: activity rail, sidebar, top bar, reader dock, split view
+│   ├── Reader.tsx              # Side-by-side original/translation reader, hover sync, citation jumps
+│   ├── PdfViewer.tsx           # Native PDFKit view host (Reader ↔ PDF position sync)
+│   ├── Assistant.tsx           # Selection popup, quick gloss, summary, dock ⇄ chat-bar morph
+│   ├── Zotero.tsx              # Collections tree, library list, item editor, trash, settings
+│   ├── Annotations.tsx         # Zotero-compatible highlight/underline/note matching & drawer
+│   ├── CitationGraph.tsx       # Library citation graph: canvas physics, clusters, timeline, OpenAlex notice
+│   ├── Roadmap.tsx             # Per-paper reading roadmap
+│   ├── ArtifactView.tsx        # Artifact studio (AI-generated study material per paper)
+│   ├── HotPapersView.tsx       # Trending papers feed
+│   ├── Search.tsx / Ai.tsx     # arXiv search & AI paper finder
+│   ├── Outline.tsx / QuickOpen.tsx / CommandPalette.tsx / StatusBar.tsx / BottomPanel.tsx
+│   │                           # IDE pieces: outline explorer, ⌘P / ⌘⇧O, ⌘K, status bar, Problems/Tasks/AI activity
+│   ├── ReadingBoard.tsx        # To read → Reading → Done / Revisit board
+│   ├── Glossary.tsx / GlossaryTerms.tsx / HoverPreview.tsx / BlockCopy.tsx
+│   │                           # Paper glossary, in-text term hints, citation & figure previews, copy LaTeX/Markdown/CSV
+│   ├── Model.tsx / Settings.tsx / Storage.tsx / Shortcuts.tsx / PromptHarness.tsx
+│   ├── MatrixView.tsx / SynthesisView.tsx / ExperimentView.tsx
+│   │                           # Research workspaces, hidden behind ENABLE_RESEARCH_WORKSPACES (features.ts)
+│   ├── RichMarkdown.tsx / render.ts / references.ts
+│   │                           # Markdown + KaTeX, LaTeXML/xcolor macro sanitizer, clickable citations
+│   ├── api.ts                  # Typed Tauri IPC bridge
+│   ├── i18n.tsx + locales/     # 7 locales (ko, ja, zh, de, es, fr, pt) + .keys.json; English is the key
+│   └── style.css               # Liquid Glass design system (light & dark)
+├── src-tauri/                  # Rust + Objective-C macOS backend
+│   ├── src/
+│   │   ├── main.rs             # Tauri entry, macOS menu, command registry
+│   │   ├── commands.rs         # Async Tauri commands & translation job scheduler (AppState)
+│   │   ├── zotero.rs           # Zotero Web API v3, WebDAV .zip/.prop, local storage, metadata lookup
+│   │   ├── annotations.rs      # Bidirectional Zotero annotation model & merge engine
+│   │   ├── arxiv.rs            # arXiv LaTeXML HTML parser with retry and PDF fallback
+│   │   ├── pdf.rs / layout.rs  # PDF structure parser: glyph layout, PDFKit and pdf-extract chosen by text quality
+│   │   ├── pdfkit.rs / pdfkit_macos.m
+│   │   │                       # Apple PDFKit + CoreGraphics extraction, page rendering, native PDF view
+│   │   ├── pdfmap.rs           # Word-level PDF coordinate map for annotation positioning
+│   │   ├── model.rs / sentence.rs
+│   │   │                       # Doc/Block model, text cleanup (ligatures, soft hyphens, (cid:N)), sentence split
+│   │   ├── graph.rs            # Citation graph engine (see below)
+│   │   ├── link.rs / roadmap.rs / recommend.rs / search.rs / hotpapers.rs / hybrid.rs
+│   │   ├── llm.rs / translate.rs / ask.rs / prompts.rs / usage.rs
+│   │   │                       # CLI + HTTP LLM backends, batched translation, Q&A, prompt files, token ledger
+│   │   ├── artifact.rs / matrix.rs / synthesis.rs / experiment.rs
+│   │   ├── library.rs / storage.rs
+│   │   │                       # Local paper store (<id>.doc.json, .meta.json, .<lang>.json …), cache cleanup
+│   │   ├── keychain.rs         # Encrypted local secrets.vault (mode 0600), no Keychain prompts
+│   │   └── glass.rs / glass_macos.m
+│   │                           # Native NSVisualEffectView behind-window translucency
+│   ├── prompts/                # Prompt templates (template/ and ko/), user-editable copies under app data
+│   └── tauri.conf.json         # App metadata, CSP, bundle targets (app, dmg)
+└── scripts/
+    ├── check-locales.py        # Key & placeholder parity across the 7 locales
+    └── check-i18n.cjs          # Finds UI strings missing from the locales
 ```
 
-`OPENPAPER_LANG=<code>` picks the target language (`ko ja zh es fr de pt`, default `ko`) for `translate`, `job`, `import`, `redo`, `summary`, `askpaper`, and `ask`. An unknown code, or a command with missing arguments, prints usage and exits 2.
+## Core Data Flows
+
+1. **Opening a paper**
+   - A cached doc (`<id>.doc.json`) opens immediately in its tab.
+   - An uncached Zotero item resolves its PDF via `~/Zotero/storage/<key>/`, then WebDAV, Zotero Cloud, other PDF attachments, then arXiv HTML / DOI / URL / exact-title arXiv lookups.
+   - arXiv HTML is preferred for clean blocks, equations and figures. It is retried on 429/5xx; a thin or broken conversion is compared with the PDF and the fuller one wins. The user's PDF still builds the `PdfMap` used for Zotero annotation sync.
+   - PDFs go through the glyph-layout parser first; when its text scores poorly (odd characters, words glued together, too little text), PDFKit and then `pdf-extract` are tried and the best result is kept.
+2. **Translation**: paragraphs are batched, translated sentence-aligned, and stored per language and mode (faithful / easy). The dock shows `EN | <target code> | both` and an **Easy** toggle (per side in split view).
+3. **Original PDF view**: `paper_pdf_info` resolves the source PDF and reads page sizes via PDFKit; a native PDFKit view is laid over the reader column.
+4. **Citation graph** (`graph.rs`, `library_citation_graph`)
+   - Papers = Zotero items (sent from the frontend as seeds) merged with downloaded papers by arXiv ID, DOI or title.
+   - Edges come from three sources:
+     - local bibliographies: downloaded docs, plus Zotero local PDFs read during sync within a time budget; matched by arXiv ID, DOI, hyphenation-proof squashed titles and fuzzy per-entry matching;
+     - OpenAlex `referenced_works`, with unmapped references resolved to title/DOI/arXiv so preprint and published editions connect;
+     - manual edges.
+   - OpenAlex results are cached in `citation_cache.json`. Misses are retried after 21 days, and empty reference lists after 14. When OpenAlex's key-less daily budget runs out, the sync stops early and the UI offers to save an OpenAlex API key (stored in the vault, sent as a Bearer header).
+   - Subfields come from a weighted keyword classifier (title > tags > OpenAlex topics > abstract, plus OpenAlex's subfield). Unclear papers take their citation neighbours' majority (`subfieldInferred`). AI-discovered or custom domains can replace this.
+   - Papers with no citation link get up to two IDF-weighted similar-topic links (`related`). These are drawn dashed and never counted as citations.
+   - Other caches: `local_refs_cache.json` holds the parsed bibliographies and abstracts, and `openalex_refmeta.json` holds the resolved references.
+5. **Storage & migration**: everything lives under `~/Library/Application Support/app.readdikulus.desktop/`. Data from the older `dev.rlaope.openpaper` folder is copied in on first launch, and the original is kept as a backup.

@@ -1,107 +1,264 @@
 # Changelog
 
-The app shows the section for its version once, after an update. Keep each entry short and about what users notice.
+## 1.2.5
+- **Import Stability**:
+  - arXiv: retries on rate limits and server errors, falls back to the PDF when the HTML page is oversized or its markup breaks the parser, compares a thin LaTeXML conversion with the PDF and keeps the fuller one, explains withdrawn papers and PDFs that aren't ready yet, and drops unexpanded LaTeX macro names (`ltx_ERROR`) from the text.
+  - PDFs: the most readable of three extractors is used, with broken font maps, lost word spacing or missing text triggering the next one; ligatures, soft hyphens, zero-width marks and `(cid:NN)` glyph placeholders are cleaned up; encrypted PDFs and non-PDF files get clear messages.
+- **Citation Graph Overhaul**:
+  - More links from your own files: bibliographies are found under numbered, upper-case and non-English headings ("VII. REFERENCES", "참고문헌"), stop at the appendix, and titles are matched even when the PDF hyphenates them across lines or words drift slightly; old-style arXiv IDs (`hep-th/9901001`) and arXiv DOIs now link too.
+  - Zotero papers whose PDF sits in your local `~/Zotero/storage` contribute their references offline, read a few at a time during sync.
+  - Citations to the other edition of a paper (arXiv preprint vs. published version) now connect, OpenAlex lookups that came back empty are retried after a while, and the graph stops querying and explains itself when OpenAlex's free daily budget runs out. An optional OpenAlex API key can be saved from that notice.
+  - Classification reads the title first, then tags, OpenAlex topics and the paper's abstract, handles plurals and model names (LLMs, ViTs, DINOv2, Qwen2.5), and no longer files Vision Transformers under LLM; papers it still can't place follow the papers they cite (marked *Inferred*).
+  - Papers with no citation link get dashed *similar-topic* links to their closest papers and stay inside their cluster instead of drifting off the edge (toggle in the graph settings).
+  - Fixed the graph re-reading every downloaded paper on each load.
+- **Translation Toggle**: the reader dock shows `EN | KO` (the code follows your translation language) plus a single **Easy** switch, in single view and for each side of split view.
+- **Highlights Across Page Breaks**: a highlight or underline that runs from the bottom of one page onto the next now syncs to Zotero as one annotation covering just the selected text on both pages (`nextPageRects`), instead of also painting the footnotes, page number and blank space at the page break.
+- **Dock & Popup Fixes**: the refresh button's dropdown arrow no longer spins along with it; the first chat bar opened from the reader dock now matches the dock's width, the dock morphs into the chat bar in place instead of swapping, the `Body | Roadmap | Artifact | PDF` switch is a compact icon group with tooltips, and the selection popup keeps the bookmark button inside the bubble.
 
-## 0.2.24
+## 1.2.4
+- **Research Workspace (IDE-style)**:
+  - **Status bar** along the bottom: breadcrumb of the section you're reading (click a crumb to jump to its sibling sections), translation progress, reading status, problem count, Zotero sync and offline queue, the active model with this run's estimated token use, layout presets, focus mode, and the **Library Q&A** switch.
+  - **Outline explorer**: a `Library | Outline` switch in the sidebar lists the paper's sections as a collapsible tree plus its figures, tables and equations, follows your scroll position, and jumps on click.
+  - **Quick open** (`⌘P`) for open tabs and papers (recent first, with reading status and progress), and **Go to symbol** (`⌘⇧O`, or `@` in quick open) for any section, figure, table or equation in the current paper.
+  - **Focus mode** (`⌘⇧↩`) hides every panel for distraction-free reading; `Esc` brings them back.
+  - **Layout presets** (Reading, Note-taking, Compare, Review with PDF + notes, Explore) from the status bar or `⌘K`, plus saving your own arrangement.
+  - **Bottom panel** (`⌘J`) with **Problems** (model setup, translation errors, untranslated paragraphs, Zotero sync), **Tasks** (running translations with stop, AI calls in flight, waiting Zotero changes) and **AI activity**.
+  - **AI activity history & usage ledger**: every question, summary, explanation, glossary extraction, retranslation and artifact is logged per paper with its answer, and estimated tokens are totalled for this run, all time, by model, by task and by paper.
+  - **Preview & pinned tabs**: papers opened from the library reuse one italic preview tab until you read on, take notes, double-click or pin it; pinned tabs stay compact at the left and ignore `⌘W`. Tabs gain a right-click menu (keep open, pin, move to new window, close others).
+  - **Tear a tab into its own window**: drag a paper tab down out of the tab bar, or use `⌘⇧N`, to read it in a separate window; menu shortcuts follow the focused window.
+  - **Reading workflow**: papers move through *To read → Reading → Done / Revisit* on a drag-and-drop **Reading board** (`⌘⇧R`); progress and last-opened time are tracked per paper, and the library shows **Continue reading** cards. Marking *Done* also checks the paper as read.
+  - **Customizable shortcuts**: workspace commands can be rebound in `Keyboard shortcuts (⌘/)`, with conflict checks and per-key or full reset.
+- **Reading Tools**:
+  - **Copy equations as LaTeX** (raw or `$$…$$`) and **tables as Markdown or CSV** from a hover control.
+  - **Citation & cross-reference hover previews**: hovering a numbered citation shows the reference (with copy and arXiv link); hovering “Figure 3”, “Table 2” or a section link shows that figure, table or heading in place.
+  - **Glossary terms in the paper**: terms from the paper glossary are underlined in the original text with their agreed translation on hover (toggle from `⌘K`), without touching annotation offsets.
+  - **Reader ↔ PDF sync**: switching to PDF opens it at the passage you were reading, and switching back returns the reader to the passage on screen in the PDF.
+- **Library Q&A (opt-in)**: when switched on in the status bar, the assistant answers from passages retrieved across your whole library (at most 10 excerpts, ~9k characters per question to keep token use bounded), cites them as numbered sources, and each source chip opens its paper at that passage. It is off by default and keeps its own conversation.
+- **Design Polish**: unified focus rings and selection color, quieter hover scrollbars, softer dialog entrance and shadows, a clearer selection bar in the command palette, an accent marker on the current tab, and reduced-motion support for all new animations.
 
-- A paragraph whose translation has a different number of sentences no longer shows as one block; each sentence stays paired with its original.
+## 1.2.3
+- **Reader & Inspector Layout Fixes**:
+  - Fixed the paper reader overflowing under the right Inspector and showing a horizontal scrollbar when the sidebar was opened; the paper view now stays inside its own column in Body, Roadmap, PDF, and Artifact views.
+  - Narrow windows (≤ 960px) now open the Inspector as a floating right-side drawer instead of pushing it past the last page of the paper, and the native PDF view stops at the drawer's edge instead of drawing over it.
+  - The Inspector width now keeps at least `380px` for the paper (your saved width comes back in wider windows), the Edge TOC minimap follows the resized Inspector width, and the PDF viewer height matches the top bar.
+- **Keyboard & Search Fixes**:
+  - `⌘F` in Split View now scrolls the pane to each match, and `⌘.` only toggles the Inspector while a paper is open.
+- **Reliability**:
+  - A translation worker that stops unexpectedly now ends the job with a retryable error instead of leaving the paper stuck on "translating" until restart.
+  - Unified clipboard copying (code blocks, AI answers, citations) with a fallback when the system clipboard refuses, and cleaned up a leftover duplicate layout rule.
 
-## 0.2.23
+## 1.2.2
+- **Unified Floating Liquid Glass Dock across AI Survey, Hot Papers & Citation Graph**:
+  - **AI Survey**: Removed top and bottom bars; consolidated `Find papers | Roadmap`, upward **Prompt feedback**, `New chat`, and the inline chat composer into a single floating Liquid Glass bottom dock while keeping saved roadmaps cleanly pinned at the top.
+  - **Hot Papers**: Removed the top bar and moved all controls into a compact floating bottom dock featuring icon-only source filters (All grid, alphaXiv `X`, Hugging Face smiley), `3D | 7D | 30D`, Popular/Recent icons, inline search, icon-only refresh, and a morphing AI chat button (`Summarize trends` + live trending context).
+  - **Citation Graph**: Removed the top bar for a 100% full-canvas graph; placed the Zotero collection selector between the grouping dropdown and Cluster toggle in the top-left HUD, moved the Settings gear popover to the right of the repulsion slider, pinned the vertical collapsible domain legend at top-right (with side-by-side paper inspector), and added a compact floating bottom dock (`Force | Timeline`, search, tight zoom pill, Unindexed counter, icon-only sync, and morphing AI chat).
+  - **Seamless Same-Width AI Dock Morphing**: Locked exact toolbar pill dimensions across Reader, Hot Papers, and Citation Graph via `ResizeObserver` so clicking the right AI button expands smoothly leftward into the chat bar with zero layout jump.
+- **IDE Craft, Keyboard Ergonomics & Performance Polish**:
+  - Added **drag-to-reorder open tabs** (plus double-click empty tab strip to open a new tab), **`⌘⇧T` Reopen Closed Tab** (15-tab stack), **`⌘L` Focus Floating AI Dock**, **`⌘⇧L` Quick Light/Dark Toggle**, and synced `Shortcuts (⌘/)` & `Command Palette (⌘K)` with all workspace actions.
+  - Added a zero-rerender GPU-composited **`4px` lime-green reading progress bar** at the top of the paper reader, debounced workspace session writes (`180ms`), eliminated per-render `Set` allocations and linear translation counts in `App`, fixed the last undefined CSS variable (`--err` → `--danger`), and added global `:focus-visible` keyboard rings + `prefers-reduced-motion` support.
+  - Replaced tiny text carets (`▾`, `▸`) and undersized `+` / `↻` / `×` glyphs across the entire IDE with crisp, consistently sized vector icons, and tightened overall toolbar proportions (`42px` topbar/headers, `28px` uniform controls).
 
-- Review preprints read cleanly: margin line numbers are gone, two columns read in order, and equations and tables in a PDF show as math and tables.
-- A translation no longer stops halfway when one reply comes back in the wrong format.
+## 1.2.1
+- **IDE Activity Rail & Navigation Polish**:
+  - Made the top Activity Rail workspace icons **drag-and-drop reorderable** with persistent order (`readdikulus.railOrder.v1`), while keeping bottom utility actions fixed (**Add PDF**, **Light/Dark Theme Toggle**, and **Settings** with a precision gear icon).
+  - Scoped the Zotero Collections Explorer sidebar exclusively to library, reader, and search views; removed the redundant topbar toggle button and upgraded the Library/Reader rail icon to use the parallel bilingual icon and act purely as a sidebar toggle when already reading a paper (and jump to All Papers from other workspaces).
+  - Replaced the Hot Papers rail icon with a crisp flame silhouette and replaced hardcoded `"Ask Claude"` strings across the assistant bars and AI Survey with the active connected AI agent name.
+  - Temporarily disabled **Literature Matrix**, **Synthesis Notes**, and **Experiment Lab** (along with their `Settings → Agent prompts` Markdown harnesses) via a single `ENABLE_RESEARCH_WORKSPACES` feature flag in `src/features.ts` to keep the workspace focused (see **Temporarily Disabled** at the bottom).
+- **Reader-Only Light Mode & Settings About Tab**:
+  - Added **`Keep paper reader in light mode`** in `Settings → General` so you can keep the paper reading canvas bright white with crisp figures and highlights while the surrounding IDE chrome stays in dark mode.
+  - Added a dedicated **`Settings → About`** tab housing version info, **App updates**, developer profile (**Hyeonbeen Jeon**, clickable email & `jnhnbn01.github.io` link), and **OpenPaper** acknowledgements.
 
-## 0.2.22
+## 1.2.0
+- **Hot Papers Feed (`Hot Papers` Workspace)**:
+  - Added a dedicated **Hot Papers** workspace aggregating trending AI papers in parallel from **alphaXiv** (`api.alphaxiv.org/papers/v3/feed`) and **Hugging Face Daily Papers** (`huggingface.co/api/daily_papers`) with upvotes/likes, views, comments, and GitHub stars, deduplicating cross-platform papers.
+  - Mapped every paper to its canonical **arXiv ID & URL** (falling back to alphaXiv or Hugging Face only when no arXiv ID exists), with 1-click **Open**, **+ Add to Zotero**, and **Open on arXiv** buttons, plus source, time-range (`3D / 7D / 30D`), sort (`Popular / Recent`), and search filters.
+- **Chronological Timeline View & Lineage Roles**:
+  - Upgraded the Citation Graph **Timeline view** with domain swimlanes, Bezier citation arcs, topology-aware lineage role classification (`Foundation`, `Bridge`, `Frontier`, `Branch`), diagonal (`y = x`) top year labels to eliminate overlaps, and an isolated **`N/A`** unknown-year column.
 
-- ⌘+ and ⌘− (Ctrl on Windows) make the paper's text bigger or smaller, from 70 to 150 %; ⌘0 puts it back.
-- Paste a paper link from another site (ACL Anthology, PMLR, NeurIPS, a journal page…) or a DOI into the arXiv box. The arXiv version opens when there is one, otherwise the site's PDF.
+## 1.1.9
+- **Full-Library Citation Lineage Graph Overhaul**:
+  - Expanded the Citation Graph beyond locally downloaded papers to unify the **entire Zotero library + local papers** via parallel **OpenAlex** batch DOI and 3-stage title matching (recovering DOI-less landmark papers like GPT-1/2/3/4 and merging arXiv/conference editions), plus a collapsible **`Unindexed papers`** sidebar for selective re-querying and persistent manual citation links.
+  - Added **5 grouping & clustering modes** (`AI Subfield`, `AI Agent Domains`, `Zotero Collections`, `Custom Domains`, `Lineage Role`), organic full-coverage **2D Gaussian + KDE cluster clouds**, **macro → micro OpenAlex sub-topic drill-down** on legend clicks, uniform high-clarity nodes with **hover-only concentric impact ripples + floating impact HUD**, and `O(N)` spatial-grid physics with dirty-flag canvas rendering.
 
-## 0.2.21
+## 1.1.7
+- **Interactive Paper Artifact Studio & Persistent AI Survey State**:
+  - Added **Interactive Paper Artifact Studio** (`Artifact` view in the Reader Dock and Info Inspector) generating figure-backed interactive HTML/SVG/JS explainers via `window.RD_FIGS`, with lightbox figure zoom, iterative AI editing, persistent saved artifacts, and built-in automatic `artifact.md` prompt harness upgrades.
+  - Persisted AI Survey chat history and saved Reading Roadmaps across app restarts.
 
-- Dragging a paper up or down in a folder shows a teal line where it will land.
+## 1.1.5
+- **4-Zone IDE Shell & Chrome-Style Split Tabs**:
+  - Overhauled the app layout into a unified 4-zone macOS IDE shell (**Activity Rail + Explorer Sidebar + Editor Stage + Resizable Inspector**), fixed macOS traffic-light spacing with a full-width top tab strip, and fixed bottom dock z-ordering beneath right panels.
+  - Upgraded **Split View (`⌘\`)** to store split state per tab as a **Chrome-style halved tab** (`Paper A | Paper B`) with symmetric Left/Right paper selectors, independent scroll containers, a draggable center divider, 3-state cycle (**`Original → Translation → Easy`**), centered split toggle, distinct bilingual/split icons, and hover-edge auto-scrolling on narrow docks.
 
-## 0.2.20
+## 1.1.3
+- **Hybrid Local Semantic & BM25 Search (`⌘K`) & Resource Badges**:
+  - Upgraded `⌘K` Command Palette search to `library_search_hybrid`, fusing BM25 scoring, AI concept synonym expansion (`3DGS`, `KV cache`, `quantization`, `LoRA`, `RAG`, `VLM`, `RLHF`, `MoE`, etc.), and character n-gram similarity across titles, body text, translations, highlights, and notes.
+  - Added automatic **GitHub / Hugging Face / OpenReview / Project** code & resource badges on papers and instant `shortTitle` library search.
 
-- Translate on a search, AI search or roadmap result now works in a new tab behind the list, with a spinner on the button, so you can start several papers in a row.
+## 1.1.0
+- **IDE Split Pane (`⌘\`), Workspace Persistence & Initial Citation Graph**:
+  - Added a toggleable secondary Split Pane beside the Reader for **Paper A ↔ Paper B** side-by-side reading (with one-click **Compare with AI**), automatic session persistence (`readdikulus.workspace.v1`) restoring open tabs and views across launches, and the initial **Citation Lineage Graph**.
 
-## 0.2.19
+## 1.0.7
+- **IDE Docked AI Side Panel**:
+  - Added an **AI** tab directly inside the right sidebar alongside **Highlights**, **Notes**, and **Info** so researchers can chat and jump to citations continuously while scrolling the paper.
 
-- A new version now shows its Update button within 15 minutes, or as soon as you come back to the window, without restarting the app.
+## 1.0.4
+- **AI Research Prompt Upgrade, User Annotation Context & Unified Agent Harnesses**:
+  - Upgraded `ask.md` and `summary.md` to AI research analysis axes (Problem & Motivation, Core Method & Math Intuition, Experiments & Ablations, Limitations), automatically injected saved highlights/notes into `ask_claude` and `summarize_paper`, externalized `compare.md` into `src-tauri/prompts/`, and added 1-click **Explain** on text selection plus **AI organize** for highlights.
 
-## 0.2.18
+## 1.0.2
+- **Clickable Grounded Citation Chips (`[§3.2]`, `[Eq. 4]`, `[Table 2]`, `[Fig. 3]`)**:
+  - AI answers and briefings attach clickable grounded citation chips that resolve directly against the paper's `ReferenceIndex`, scroll smoothly to the exact block, flash-highlight it, and arm the `← Back to spot` (`⌘[`) jump-back button.
 
-- ⌘T (Ctrl+T on Windows) opens a new tab, so you can keep several papers or searches open. ⌘W closes a tab, ⌃Tab and ⌘1–9 switch tabs, and ⌘-click opens a paper in a new tab.
-- Picking Easy starts the easy version right away; there is no second button to press.
-- Show only the original or only the translation with the switch at the top of the paper. A running translation shows a spinner and its count.
+## 1.0.0
+- **Rich AI Research Markdown & KaTeX Renderer (`RichMarkdown`)**:
+  - Replaced plain-text AI responses across `Ask AI`, `Paper Summary`, `Docked AI`, and `Compare Papers` with a streaming-safe renderer supporting GFM tables, KaTeX inline/display math (`$...$` / `$$...$$`), syntax-highlighted fenced code blocks with one-click copy, and alert callouts.
 
-## 0.2.17
+## 0.9.9
+- **Per-Language Live Agent Prompt Harnesses (`prompts/<lang>/*.md`)**:
+  - Extracted all 14 built-in AI system prompts (`SYSTEM_PROMPT`, `EASY_PROMPT`, `PLAIN_TEMPLATE`, `EASY_TEMPLATE`, `PROMPT_TEMPLATE`, `PLAN_PROMPT`, `PICK_PROMPT`, `PLAN_TEMPLATE`, `PICK_TEMPLATE`, `ASK_TEMPLATE`, `SUMMARY_PROMPT`, `SUMMARY_TEMPLATE`, `GLOSS_TEMPLATE`) verbatim into `src-tauri/prompts/` (`ko/*.md` + `template/*.md`) as the single source of truth, deleting all duplicated hardcoded Rust prompt constants.
+  - Stored editable Markdown harnesses separately per target language under `<app_data>/prompts/<lang>/` (`translation.md`, `translation_easy.md`, `roadmap.md`, `survey_plan.md`, `survey_pick.md`, `ask.md`, `summary.md`, `gloss.md`) so switching languages loads clean language-specific instructions with zero cross-language dilution.
+- **Agent-Driven Prompt Editor in Settings (`Settings → Agent prompts`)**:
+  - Added a dedicated **Agent prompts** pane showing the active language's raw Markdown text (`<pre>`) directly paired with a chat input bar below so your connected AI agent revises the `.md` file from natural-language requests, with **Undo**, per-file **Reset to default**, **Reset all**, and a 1-sentence change summary.
+- **In-Context Prompt Feedback across Translation, Roadmap & AI Survey**:
+  - Added contextual **Prompt feedback** triggers directly inside the **Reader bottom dock** (`Refresh ▾ → Prompt feedback…` for `translation.md` / `translation_easy.md` / `gloss.md`, with 1-click **Retranslate now**), the **Roadmap** header (with 1-click **Rebuild roadmap**), and the **AI Survey** header (`survey_pick.md` / `survey_plan.md` / `roadmap.md`) so feedback is applied straight to the active language's `.md` harness by your connected AI agent.
 
-- Drag the top of the chat panel to move it; double-click there to put it back.
+## 0.9.8
+- **Zero-Prompt Encrypted Local Credential Vault (`secrets.vault`, mode `0600`) & Startup Hang Fix**:
+  - Replaced repeated startup macOS Keychain login prompts (caused by ad-hoc signature CDHash changes across rebuilds) with a local machine-bound encrypted vault (iterated SHA-256 KDF + SHA-256 CTR + HMAC-SHA256, owner-only `0600` permissions) so API keys and WebDAV passwords stay encrypted at rest with **zero** startup popups.
+  - Added an optional one-click **Import from Keychain** button in `Settings → General → Credential storage` (attributes-only non-interactive check via `kSecUseAuthenticationUIFail`), moved `keychain_status` and `keychain_import_legacy` onto async background threads so macOS Keychain can never deadlock the AppKit main thread or freeze the window into a blank translucent shell, hardened `NSGlassEffectView` z-ordering below `WKWebView`, and added a root React `ErrorBoundary`.
+- **Direct HTML Internal Links, Citation Recovery & Jump-Back Button (`← Back to spot` / `⌘[`)**:
+  - Preserved internal arXiv LaTeXML HTML links (`<a class="ltx_ref" href="#S3.F2">Fig. 2</a>`, tables, sections, equations) and exact element `id -> block` anchors (`Doc.anchors`) directly from HTML source.
+  - Fixed broken unclosed LaTeXML `<figure>` floats (e.g. *Code Any Shape*, `arXiv:2612.11712` `<figure id="S5.tab1">`) that accidentally wrapped later sections, the entire `References` list, and Appendices inside `<figure>`.
+  - Added automatic cross-reference indexing & clickable jump links for `Fig. N` / `그림 N`, `Table N` / `표 N`, `Sec. N` / `N절` / `Appendix A`, and `Eq. (N)` / `식 (N)` on already-cached papers and PDFs too, plus fixed PDF reference parsing (`pdf.rs`) and merged/fake-heading reference recovery (`references.ts`).
+  - Added a stateful floating **`← Back to spot`** button (`⌘[` / `⌥←`) that turns on after clicking any in-paper citation or cross-reference link, remembers the exact pre-jump reading position, smoothly returns there when clicked, and immediately turns off and clears the saved position.
+- **Reader & App Performance Overhaul**:
+  - Isolated `EdgeToc` into its own `memo` component with a throttled binary-search heading tracker so scrolling or hovering the TOC never re-renders the 400+ paper blocks.
+  - Replaced full-document `<style>` CSSOM mutation on sentence hover with O(1) `.s-hover` class toggling on the 1–2 matched elements.
+  - Debounced `readPos` (`elementsFromPoint`) and `localStorage` scroll persistence to `250ms` after scrolling settles (zero forced layout thrashing during 60–120fps scrolling).
+  - Added bounded `WeakMap` caches to `inline()` and `linkCitationsInHtml()` with fast keyword pre-guards, stabilized `BlockView` callbacks, removed redundant CSS `backdrop-filter` blur on macOS `.side` (already blurred natively by `NSGlassEffectView`), and added CSS `contain: layout style` per paper block.
 
-## 0.2.16
+## 0.9.7
+- **Native macOS Translucent Window Backdrop + Restored Clean UI**:
+  - Upgraded the behind-window backdrop to Apple's native **`NSGlassEffectView`** on macOS 26+ (with automatic `NSVisualEffectView` fallback on older macOS) and synced `NSWindow.appearance` live with Light/Dark mode so the left sidebar and top tab bar render with cleaner, deeper translucency.
+  - Restored the clean original flat minimalist design for buttons, cards, inputs, modals, segmented toggles, and the custom React floating bottom reader dock while keeping all functional improvements and layout fixes.
+- **Clickable Paper Hyperlinks & Auto-Linked URLs**:
+  - Preserved external `<a href="https://...">` hyperlinks during arXiv LaTeXML parsing as Markdown links (`[label](url)`), added automatic rendering of both Markdown links and bare `http(s)://` URLs across paragraphs, tables, captions, and references (including already-cached papers), and routed clicks safely to the system default browser via `open_external_url`.
+- **Restored Popover & Model Dropdown Legibility**: restored crisp `96%` opacity on `--glass-popover` so the top-bar Model selector dropdown (`.quick-model-menu`), agent picker, refresh/cite menus, and modals remain sharp and readable without underlying text bleeding through.
+- **Icon-First Compact Controls**: upgraded repetitive text buttons in the Zotero library toolbar (Search, Filter, Detailed/Compact density toggle, Refresh, per-paper Re-sync, `.bib` export), right Annotations sidebar (Sync, Copy/Download `.md`, card Locate/Edit/Delete), and Settings (`Light/Dark`, Backup, Diagnostics, Shortcuts, Wizard) with crisp inline icons while keeping text labels where clarity matters.
 
-- Buttons, links and highlights use the same teal as the logo; errors and warnings stay red.
+## 0.9.6
+- **Comprehensive Liquid Glass UI Polish**: unified all modals (`Settings`, `Onboarding`, `Shortcuts`, `Command Palette`, `Compare`, `Glossary`, `Add to Zotero`, `Edit Paper`), cards, tabs, toolbar pills, and dropdown menus under a cohesive macOS Liquid Glass visual system with specular highlights and crisp light/dark contrast.
+- **Settings & Right Sidebar Layout Overhaul**: organized `Settings → General` into three clean groups (`Reading & display`, `Security & data`, `App & help`) with properly aligned non-wrapping buttons and controls, redesigned the right Annotations sidebar header into a clean 3-tier layout (Header + Liquid Glass Tabs + dedicated `+ Note` / `.md` export toolbar), and unified **Reasoning Effort** pickers (both Settings and top-bar Model dropdown) into single-row Liquid Glass segmented toggle bars matching the bottom dock.
+- **Fixed 12 Undefined CSS Variables & Style Conflicts**: resolved broken `--err`, `--ink`, and `--soft` variable references across Settings, Diagnostics, Onboarding, Shortcuts, Compare, Glossary, and the `⌘Z` undo toast, and removed stale duplicate CSS overrides.
+- **Performance & Memory Optimizations**:
+  - Split initial JS bundle via `React.lazy` (lazy-loading Settings, PDF Viewer, Roadmap, AI Chat, Command Palette, Compare, Glossary, Onboarding, and Shortcuts) plus separate `react`, `katex`, and `tauri` vendor chunks.
+  - Upgraded `Reader` block memoization (`TrSlice`) with per-block annotation & bookmark equality checks so highlighting, undoing, or bookmarking only re-renders the single modified paragraph instead of the entire paper.
+  - Bounded the KaTeX render cache (4,000 entries) and Zotero in-memory collection cache (40 entries), and cleaned up lingering React timers on unmount.
+- **Bug Fixes & Rust Hygiene**:
+  - Fixed **`⌘Z` Annotation Undo** failing after Zotero auto-sync rewrote `local-...` IDs to Zotero item keys (added fingerprint matching, backend ID refresh, `600ms` sync debounce, and mutation-sequence race guard).
+  - Fixed **Tab-Switch Translation Polling Race** so in-flight status responses from a previous tab can never overwrite the newly active paper.
+  - Fixed **Clear Zotero Cache** in Storage Manager not clearing `readdikulus.zotero.*` localStorage keys or the in-memory Zotero cache.
+  - Resolved all actionable `cargo clippy` warnings across `keychain.rs`, `library.rs`, `pdfkit.rs`, `pdfmap.rs`, `storage.rs`, `layout.rs`, and `zotero.rs`, and removed unused dead code (`ModelButton`, `sliceTr`).
 
-## 0.2.15
+## 0.9.5
+- Fixed giant decorative link icons (e.g. GitHub, HuggingFace, ModelScope, Qwen badges in arXiv header tables) rendering like full-width figures: LaTeXML parsing now tags small/badge icons (`⟦ICON:...⟧`) and the reader dynamically detects link-icon tables (including already-cached papers) to display crisp `20px` inline icons next to URLs.
+- **macOS Keychain Credential Storage (`v0.9.0`)**: migrated LLM API keys, Zotero API keys, and WebDAV passwords from plaintext JSON files to native macOS Keychain (`Security.framework`, service `app.readdikulus.desktop`) with readback-verified lossless migration and a live Keychain status badge in `Settings → General`.
+- **First-Run Onboarding Wizard (`v0.9.0`)**: added a 3-step setup wizard (AI CLI auto-detection → optional Zotero connection → language/theme/TOC preferences) that opens automatically for fresh installs and can be re-run anytime from `Settings → General → Setup wizard`.
+- **Large AI Library Virtualization, Backup & Diagnostics (`v0.9.0`)**: added virtualized scroll windowing in `ZoteroLibrary` for smooth 60fps browsing of 5,000+ paper collections, non-secret JSON **Settings Backup & Restore** (`Export JSON` / `Import JSON`), and a secret-free Markdown **Diagnostics Report** (`Copy report` / `Save .md`).
+- **Identity Formalization & UX Polish (`v0.9.5`)**: formally migrated the macOS Bundle ID from `dev.rlaope.openpaper` to `app.readdikulus.desktop` with lossless copy-with-backup migration of both `~/Library/Application Support/` and WKWebView `~/Library/WebKit/` (`localStorage`), switched the self-updater channel to `readdikulus/readdikulus`, added a frosted **Keyboard Shortcuts Cheatsheet (`⌘/`)**, added **`⌘Z` Annotation Undo** (reverts recent highlight/underline creation, edits, or deletions with automatic Zotero sync), and upgraded the error banner with contextual recovery actions (`Retry`, `Re-fetch original paper`, `Model settings`, `Zotero settings`, `Diagnostics`, `Dismiss`).
 
-- A copy button under each summary and answer copies the whole reply.
+## 0.8.7
+- Moved the floating **Translation Progress Popup** to the top-right corner (automatically shifting left when the right sidebar is open).
+- Added an **Info** tab (`Highlights | Notes | Info`) in the right sidebar so you can view and edit Zotero metadata (title, short title, authors, year, venue, DOI, URL, tags, and collapsible collections) or save an unlinked paper to Zotero without leaving the reader.
+- Fixed **Duplicate Merge** wiping translations and lingering in the Duplicates view: added a dedicated `zotero_merge_duplicates` command that migrates all local translations, summaries, roadmaps, glossaries, annotations, and child notes into the primary item before trashing duplicates, prunes `zotero_index` immediately, detects trashed items via `/items/trash?since=` in delta sync, and added a **Refresh** button to the Duplicates view.
+- Added a **Collapsible Collection Picker** (folded sub-collections by default, auto-expanding selected branches) in Paper Info Edit, the right-sidebar Info tab, and a new **Add to Zotero** collection selection dialog when adding arXiv papers or PDFs.
+- Fixed **Add to Zotero** creating duplicate entries on WebDAV retries (reuses matching existing Zotero item & attachment key), enriched added arXiv/PDF items with full Zotero-parity metadata (authors, abstract, exact date, DOI, shortTitle, venue/Crossref enrichment, and arXiv subject category tags), and wrote uploaded PDFs directly into local `~/Zotero/storage/<KEY>/<filename>` when configured so Zotero Desktop opens them immediately without "File Not Found".
+- Overhauled **Edge TOC**: fixed subsubsection (`h4` / `3.1.1`) nesting under subsections, added an **Edge TOC depth** setting (`Section | Subsection | Subsubsection`) in `Settings → General`, bounded rail height safely away from top/bottom overlays, and added hover-edge auto-scrolling with dynamic top/bottom alpha fade masks.
+- Moved Markdown study note export (`Copy .md` / `↓ .md`) into the right sidebar and added **Open on arXiv** & **Copy arXiv/paper link** to the bottom Citation popover.
+- Fixed highlights and underlines breaking inline Markdown formatting (`**bold**`, `*italic*`, `` `code` ``) by rendering HTML/KaTeX first and injecting nested `<mark>` nodes onto DOM text nodes.
 
-## 0.2.14
+## 0.8.6
+- Added **Re-fetch original paper** (`↻ ▾` Refresh menu) to re-download and re-parse a paper completely fresh from its source (arXiv HTML/PDF or Zotero PDF), automatically syncing annotations with Zotero first before both **Reload components** and **Re-fetch original paper** so no highlights or notes are lost.
+- Fixed raw BibTeX citekeys remaining unlinked (including full-URL `href="...#bib..."` anchors, year-less CamelCase keys like `[DeepMVS]`, 2-digit year keys like `[replica19arxiv]`, and extended numeric keys like `[GOMEZ2025130038]`), and added automatic PDF **References** rescue when arXiv LaTeXML omits `\bibliography`.
 
-- Model names show their version, such as Sonnet 5.5 and Opus 5.5.
+## 0.8.5
+- Added **Global Full-Text Search & Command Palette (`⌘K`)** searching across downloaded paper titles, original English passages, translations, highlights/comments, Markdown child notes, Zotero library items, and quick commands, with direct jump-to-passage scrolling.
+- Added **Multi-Paper Comparison AI Survey**: select 2–6 papers in the Zotero library batch bar and click **Compare with AI** to stream a structured cross-paper comparison grounded in local full text, highlights, and study notes, with follow-up Q&A and `.md` export.
+- Added **Per-Paper Translation Glossary & Smart Retry**: auto-extract or manually lock consistent translations for recurring technical terms (`↻ ▾ → Paper glossary…`), automatic exponential-backoff retries on transient rate-limit/network failures, and 1-click single-paragraph translation retry.
+- Added **Research Study Note Export (`.md`)** from the reader Citation popover and Annotations drawer — outputs Obsidian/Notion-ready Markdown with YAML frontmatter, Markdown child notes, and paired Original + Translated highlights & comments.
 
-## 0.2.13
+## 0.8.0
+- Added **Native PDF Direct Highlights/Underlines** in the embedded macOS `PDFView`: select text directly in the original PDF and apply 5-color highlights or underlines that render live as native `PDFAnnotation` overlays and sync bidirectionally with Zotero.
+- Added **Zotero Rich Child Notes** (`Highlights | Notes` tabs in the Annotations drawer): author long-form Markdown reading notes with Write/Preview modes and bidirectional Markdown ↔ HTML sync with Zotero child note items (`itemType: note`).
+- Added **Browser One-Click Capture** (`readdikulus://add?url=...` macOS URL scheme), a 1-click **Bookmarklet**, and a built-in **Chrome / Arc / Brave Manifest V3 Extension** generator inside `Settings → Zotero`.
+- Upgraded Zotero library sync to disk-persisted **Incremental Delta Sync (`since=<version>`)** supporting 5,000+ papers without full re-downloads, plus **`HTTP 412` Sync Conflict Detection & Resolution** (`Keep Zotero version` vs. `Overwrite with mine`) when editing paper metadata.
 
-- Select a word or a short passage and click Translate in the bubble to see what it means in that sentence.
+## 0.7.2
+- Restored the search box icon button to submit regular arXiv / ID / URL searches and added a dedicated **AI Survey** button (featuring the active model's brand logo) right beneath the sidebar search box.
 
-## 0.2.12
+## 0.7.1
+- Added automatic macOS `PDFKit` figure-crop recovery for arXiv HTML papers where LaTeXML drops `\includegraphics` inside `<figure>` tables (such as DPT Figures 2, 3, and A3), rendering crisp trimmed figures directly from the paper's PDF.
+- Moved paper citation copy (`BibTeX`, `APA`, `IEEE`, `Chicago`, `MLA`) and `Open on arXiv` out of the `↻` Refresh menu into a dedicated Citation button on the bottom reader dock.
 
-- A new teal logo that matches the website.
+## 0.7.0
+- Fixed arXiv HTML image-comparison tables (such as DPT Figure 2 where `<figure>` lays out `<img>` subfigures inside `<table class="ltx_tabular">`) by preserving table-cell images as embedded offline data URIs and rendering clickable lightbox-zoomable thumbnails inside the table grid.
+- Fixed the blank OpenGateway button on macOS and redesigned Model settings to use clean frosted **Agent** and **Service** dropdowns (grouped into CLI Agents and API Providers) instead of a button grid.
+- Added multi-select (`⌘`-click, `⇧`-click, checkboxes) with a floating Liquid Glass **Batch Action Bar** (collection add/move/remove, batch tag add/remove, batch citation copy / `.bib` export, and batch delete) plus **Drag-and-Drop** of single or multiple papers onto any sidebar collection or Trash.
+- Added Zotero-replacement organization views: **Unfiled items**, **Duplicate items** (auto-grouped by DOI, arXiv ID, or normalized title with 1-click **Merge**), **Saved searches** (query, year range, read status, tags, and collection filters), and a collapsible sidebar **Tag Manager** with color tag badges, batch tag rename, and batch tag delete.
+- Added multi-style **Citation Copy** (`BibTeX`, `APA`, `IEEE`, `Chicago`, `MLA`) with customizable Better BibTeX-style citekeys (`authorYearTitle`, `author_year`, `zotero`), native **`.bib` file export** for collections or selections, and quick citation style copy inside the Reader's `↻` popover.
+- Added a persistent **Offline Edit Queue** that queues failed metadata, tag, collection, and delete edits while offline and automatically syncs them when connectivity returns (with a live `Pending sync` indicator and manual `Sync now` control).
 
-## 0.2.11
+## 0.6.0
+- Embedded Apple's native macOS `PDFKit` (`PDFView`) directly inside the reader window for the `PDF` view (vector rendering, native text selection/copy, trackpad pinch-zoom, zoom controls, automatic modal/overlay hiding, and `Open in Preview`).
+- Preserved basic arXiv HTML inline formatting (`**bold**`, `*italic*`, `` `code` ``, and run-in paragraph headings like `ltx_font_bold` / `ltx_title_runin`) across both original and translated columns.
+- Redesigned the bottom reader dock into a slim Liquid Glass pill with a `↻` Refresh popover (**Reload components** keeping translations vs. **Retranslate with current model** auto-reloading components first + `Open on arXiv`), moved **Summarize** into the morphed AI bar, and moved **Swap columns (`⇄`)** into the reader column header.
+- Fixed overlapping highlights & underlines via interval-splitting nested marks, added overlapping layer switching, instant **Highlight ↔ Underline** toggle, color swatch editing, and `Backspace`/`Delete` deletion inside the annotation click popover (double-click opens the Notes sidebar).
+- Added a Notion-style floating **Edge TOC Minimap** with live active-section tracking and local per-paper **multi-bookmark pins** (stored independently of Zotero; reopening a paper jumps straight to the most recently pinned bookmark).
+- Replaced the sidebar logo mark with an inverted accent-and-white version of the Readdikulus paper + sleek simplified Elder Wand icon, added generous 4-side margins to the app icon, redesigned the sidebar top search box (icon-only AI search inside right edge) and balanced footer (`Settings` left / `+ PDF` right), and removed redundant Roadmap header buttons.
+- Audited and optimized performance (removed unused PDF PNG-rasterization code/frameworks, coalesced/deduplicated native `PDFView` frame IPC, and eliminated redundant reader mouseover layout reads).
 
-- The Find papers and Roadmap tabs stay at the top of AI search while the conversation scrolls.
+## 0.5.1
+- Fixed paper opening failures across Zotero, WebDAV, and PDFs (multi-attachment fallback, `linked_file`/`linked_url` support, non-UTF-8 & `__MACOSX` ZIP handling, panic-safe layout fallback, lenient short-line PDF recovery, and arXiv/DOI/URL/title fallback chain).
+- Added `Body | Roadmap | PDF` segmented toggle to the bottom dock with a native macOS `PDFKit` original PDF viewer and automatic disabling of reader-only tools outside Body view.
+- Added a one-click Refresh (`↻`) icon button in the bottom dock to retranslate with the currently selected model (or rebuild Roadmap / reload PDF).
+- Moved the Notes drawer toggle to the top-right bar next to the model selector, fixed its sticky top alignment, and stopped it from auto-opening when a paper loads.
+- Converted BibTeX-tag and numeric citations into clean clickable `[N]` links that smoothly scroll to the bottom reference with a 1-second fade-in/out highlight.
+- Added KaTeX math sanitization for LaTeXML `\color[rgb]`, `\definecolor`, and `\pgfsys@...` macros while preserving author colors.
+- Stabilized paired sentence hover emphasis (removed reflow/animation and line-gap flicker) and refined the bottom dock into clearer refractive Liquid Glass with balanced height and compact horizontal spacing.
+- Added delete-scope choices for papers (remove from current collection vs. move to Trash) and collections (delete collection only vs. move all papers including nested sub-collections to Trash).
+- Added `⌘,` shortcut for Settings, redesigned the minimalist Elder Wand + Paper app icon and sidebar wand mark, and cleaned up the workspace to a macOS-only `readdikulus/` codebase.
 
-## 0.2.10
+## 0.5.0
+- Rebranded to **Readdikulus** with custom `#013377` / `#5294f2` accent palette, Consolas brand typography, and OpenPaper attribution in Settings → General.
+- Replaced yellow paired-sentence hover background with accent-colored text emphasis so hover sync stays distinct from study highlights.
+- Packaged the first standalone macOS `.app` and `.dmg` release bundle.
 
-- AI search has two tabs: Find papers, and Roadmap for a reading roadmap from a topic or a paper.
-- A roadmap waits and tries again when arXiv is briefly busy.
+## 0.4.0
+- Added collapsible nested Zotero sub-collections with inline create, sub-collection, rename, and delete controls.
+- Added Zotero `shortTitle` support (shown after paper titles and searchable via full-metadata `qmode=everything`), Compact/Detailed library view toggle, inline item/tag/collection editing, and Zotero Trash management (restore, delete permanently, empty trash).
+- Added automatic PDF bibliographic metadata retrieval (DOI → Crossref, arXiv ID → arXiv API, Title → Crossref) on PDF upload.
+- Redesigned the text-selection annotation popup with 5-color highlight and 5-color underline modes.
 
-## 0.2.9
+## 0.3.0
+- Added multi-tab reading (`⌘T`, `⌘W`, `⌘1–9`, `⌘`-click) with a floating bottom-center Liquid Glass reader dock and morphing AI Q&A bar.
+- Unified CLI backends (`Claude CLI`, `Codex CLI`, `Antigravity CLI`), separated Model and Reasoning Effort controls, and replaced generic AI icons with active model brand logos.
+- Added native macOS behind-window vibrancy (`NSVisualEffectView`), consolidated sidebar utilities into a 4-tab macOS Settings modal (`General`, `Model`, `Zotero`, `Storage & Cache`), and added per-category disk/cache cleanup including figure cache clearing with automatic background restoration.
 
-- In AI search, ask for a roadmap on a topic, like "I want to research LLM memory": it picks a starting paper on arXiv and builds the roadmap from it.
+## 0.2.0
+- Made the Zotero collections tree and library the primary sidebar and main view; removed the redundant local tab and routed PDF and arXiv imports directly into Zotero.
+- Added native macOS `PDFKit` fallback for difficult publisher PDFs, improved two-column layout recovery, added a compact figure gallery with lightbox zoom, and sped up library/paper loading with gzip, 304 caching, and parallel requests.
+- Replaced the top-right progress bar with a live bottom-right floating translation progress dock that starts immediately when opening a paper.
 
-## 0.2.8
+## 0.1.0
+- Forked from [OpenPaper](https://github.com/sionic-ai/openpaper) for macOS.
+- Added Gemini API and Antigravity CLI model support alongside Claude CLI, Codex CLI, and OpenAI-compatible endpoints.
+- Added Zotero Web API v3 integration with local `~/Zotero/storage` and WebDAV (`.zip` + `.prop`) PDF support.
+- Added Zotero-compatible highlights, underlines, and margin notes with PDF coordinate mapping (`PdfMap`) and bidirectional sync.
 
-- Roadmap, next to Summarize: what to read before and after a paper, built from its real references and the papers that cite it. In AI search you can also just ask for a roadmap.
-- Hover a paper in the sidebar and click the check to mark it read. Click it again to clear it.
-- Backups in Model settings stay folded until you open them.
-
-## 0.2.7
-
-- Buttons, menus and messages follow the language you translate into: Korean, Japanese, Chinese, Spanish, French, German or Portuguese.
-- The translation column shows the language's own name.
-
-## 0.2.6
-
-- Backups in Model settings: when your model hits a usage limit or can't run, the next backup you picked takes over by itself.
-- The sidebar shows which model is answering, and Model settings says why a backup took over. The usual model is tried again within 20 minutes.
-
-## 0.2.5
-
-- Connect through OpenGateway: one API key for Claude, GPT, Gemini, DeepSeek and more. It works as soon as the key is saved.
-- API key fields link to the page where you create a key.
-- Model lists from API services leave out models that can't chat, such as image models.
-
-## 0.2.4
-
-- Model settings show the model in use and each service's logo. Pick the model from a list instead of typing its name.
-- Codex lists the models your ChatGPT login can use.
-- The Update button asks before it installs, and the app shows what changed after an update.
-
-## 0.2.3
-
-- Run OpenPaper on Codex, the Anthropic API, or any OpenAI-compatible API such as OpenRouter, DeepSeek, Gemini or Ollama, as well as on Claude Code.
-- The app runs on Windows, with its own setup program and updates.
-- Reopen a paper where you stopped reading.
-- Find text in both columns with ⌘F (Ctrl+F on Windows).
+## Temporarily Disabled (Parked Features)
+_Implemented in codebase and preserved intact; gated behind `ENABLE_RESEARCH_WORKSPACES = false` in `src/features.ts` (hidden from Activity Rail, Command Palette, and `Settings → Agent prompts`). Flip to `true` to re-enable._
+- **Literature Matrix (`MatrixView.tsx` · `matrix_extract.md`)**: Persistent multi-matrix CRUD workspace (`Table | Cards` view, grounded evidence jumps, schema presets, AI column extraction, Markdown/LaTeX/CSV export).
+- **Universal Research Notebook / Synthesis Notes (`SynthesisView.tsx` · `synthesis.md`)**: Multi-template research note IDE (blank memo, single-paper deep analysis, conference peer review, cross-paper synthesis, research idea) with clickable `[[paperId|anchor]]` backlinks, highlight insertion, and AI claim verification.
+- **Experiment Lab (`ExperimentView.tsx` · `experiment_plan.md`)**: Standalone experiment analysis, reproduction guide, and comparison planning workspace with claim verification and extracted GitHub/Hugging Face resource badges.

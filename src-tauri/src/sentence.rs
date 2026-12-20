@@ -7,7 +7,9 @@ const ABBREVIATIONS: &[&str] = &[
 ];
 
 fn starts_sentence(c: char) -> bool {
-    c.is_uppercase() || c.is_ascii_digit() || matches!(c, '(' | '[' | '"' | '“' | '‘' | '⟦')
+    c.is_uppercase()
+        || c.is_ascii_digit()
+        || matches!(c, '(' | '[' | '"' | '“' | '‘' | '⟦' | '*' | '`')
 }
 
 fn ends_with_abbreviation(before: &[char]) -> bool {
@@ -44,7 +46,7 @@ pub fn split(text: &str) -> Vec<String> {
             continue;
         }
         let mut end = i + 1;
-        while end < n && matches!(chars[end], ')' | ']' | '"' | '\'' | '”' | '’') {
+        while end < n && matches!(chars[end], ')' | ']' | '"' | '\'' | '”' | '’' | '*' | '`') {
             end += 1;
         }
         if end < n && chars[end].is_whitespace() {

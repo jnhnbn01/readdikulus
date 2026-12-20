@@ -1,28 +1,56 @@
-# Dependencies and build output
+# Dependencies and frontend build output
 node_modules/
 dist/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+.cache/
+.parcel-cache/
+
+# Rust / Tauri build artifacts and installers
 src-tauri/target/
 src-tauri/gen/
+src-tauri/WixTools/
+*.dmg
+*.app/
+*.pkg
 
-# Local tooling and scratch
+# Logs and temporary files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+*.tmp
+*.bak
+*.orig
+
+# Secrets and signing keys
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+*.cert
+*.mobileprovision
+
+# macOS / OS metadata and editors
+**/.DS_Store
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Local agent settings and scratch directories
+.claude/settings.local.json
+.cursor/
 .omc/
 .hermes/
 public-mock/
 video/
-*.log
-
-# Secrets
-.env
-.env.*
-
-# OS and editors
-.DS_Store
-.vscode/
-.idea/
-*.swp
-
-# Local agent settings and key material
-.claude/settings.local.json
-*.pem
-*.p12
-*.key

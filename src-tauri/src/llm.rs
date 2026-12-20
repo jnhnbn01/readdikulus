@@ -1,7 +1,7 @@
 //! Model backends. Every model call (translation, ask, summary, AI finder) goes through a
-//! [`Backend`]: the Claude Code CLI (the default), the Codex CLI, the Anthropic API, or any
-//! OpenAI-compatible API (OpenGateway, OpenAI, OpenRouter, DeepSeek, Gemini, a local Ollama, or a
-//! custom URL).
+//! [`Backend`]: the Claude Code CLI (the default), the Codex CLI, the Antigravity CLI (`agy`),
+//! the Anthropic API, the Google Gemini API, or any OpenAI-compatible API (OpenGateway, OpenAI,
+//! OpenRouter, DeepSeek, a local Ollama, or a custom URL).
 //!
 //! The choice lives in `settings.json` in the app data folder. API keys live apart from it in
 //! `keys.json` (owner-only on macOS) and are never sent back to the webview.
@@ -13,7 +13,7 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -22,7 +22,10 @@ pub enum Provider {
     #[default]
     ClaudeCode,
     Codex,
+    #[serde(alias = "gemini-cli")]
+    Antigravity,
     Anthropic,
+    Gemini,
     Openai,
 }
 
@@ -103,6 +106,10 @@ const ANTHROPIC_KEYS: &str = "https://console.anthropic.com/settings/keys";
 /// Output budget for one Anthropic reply; a translation batch needs a few thousand tokens.
 const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
 
+const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com";
+const GEMINI_MODEL: &str = "gemini-2.5-flash";
+const GEMINI_KEYS: &str = "https://aistudio.google.com/apikey";
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -117,6 +124,9 @@ pub struct Settings {
     /// Model per slot (see [`Settings::slot`]); a missing entry means the slot's default.
     #[serde(default)]
     pub models: HashMap<String, String>,
+    /// Reasoning effort per slot (`""` = default, or `none|low|medium|high|xhigh|max`).
+    #[serde(default)]
+    pub efforts: HashMap<String, String>,
     /// Backup slots, in order. A call goes to the next one when the chosen backend hits a usage
     /// limit or can't run.
     #[serde(default)]
@@ -128,13 +138,15 @@ fn default_preset() -> String {
 }
 
 impl Settings {
-    /// Key and model slot of the current choice: `claude-code`, `codex`, `anthropic`, or
-    /// `openai:<preset>`.
+    /// Key and model slot of the current choice: `claude-code`, `codex`, `antigravity`,
+    /// `anthropic`, `gemini`, or `openai:<preset>`.
     pub fn slot(&self) -> String {
         match self.provider {
             Provider::ClaudeCode => "claude-code".into(),
             Provider::Codex => "codex".into(),
+            Provider::Antigravity => "antigravity".into(),
             Provider::Anthropic => "anthropic".into(),
+            Provider::Gemini => "gemini".into(),
             Provider::Openai => format!("openai:{}", self.preset),
         }
     }
@@ -144,7 +156,9 @@ impl Settings {
         let (provider, preset) = match slot {
             "claude-code" => (Provider::ClaudeCode, None),
             "codex" => (Provider::Codex, None),
+            "antigravity" | "gemini-cli" => (Provider::Antigravity, None),
             "anthropic" => (Provider::Anthropic, None),
+            "gemini" => (Provider::Gemini, None),
             _ => {
                 let preset = slot.strip_prefix("openai:")?;
                 PRESETS.iter().find(|p| p.id == preset)?;
@@ -171,9 +185,27 @@ impl Settings {
         match self.provider {
             Provider::ClaudeCode => translate::MODEL.into(),
             Provider::Anthropic => ANTHROPIC_MODEL.into(),
-            // Codex uses the account's default model; most OpenAI-compatible APIs need a pick.
-            Provider::Codex => String::new(),
+            Provider::Gemini => GEMINI_MODEL.into(),
+            // Codex and Antigravity CLI use the account's default model unless one is picked.
+            Provider::Codex | Provider::Antigravity => String::new(),
             Provider::Openai => self.preset().model.into(),
+        }
+    }
+
+    /// Configured reasoning effort for the active slot, or empty for the backend's default.
+    pub fn effort(&self) -> String {
+        let e = self
+            .efforts
+            .get(&self.slot())
+            .map(|v| v.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            e.as_str(),
+            "none" | "low" | "medium" | "high" | "xhigh" | "max"
+        ) {
+            e
+        } else {
+            String::new()
         }
     }
 
@@ -198,8 +230,9 @@ impl Settings {
     /// Web page where the user creates a key for the current choice, if it takes one.
     pub fn key_page(&self) -> Option<&'static str> {
         let page = match self.provider {
-            Provider::ClaudeCode | Provider::Codex => "",
+            Provider::ClaudeCode | Provider::Codex | Provider::Antigravity => "",
             Provider::Anthropic => ANTHROPIC_KEYS,
+            Provider::Gemini => GEMINI_KEYS,
             Provider::Openai => self.preset().keys,
         };
         (!page.is_empty()).then_some(page)
@@ -207,8 +240,8 @@ impl Settings {
 
     pub fn needs_key(&self) -> bool {
         match self.provider {
-            Provider::ClaudeCode | Provider::Codex => false,
-            Provider::Anthropic => true,
+            Provider::ClaudeCode | Provider::Codex | Provider::Antigravity => false,
+            Provider::Anthropic | Provider::Gemini => true,
             Provider::Openai => self.preset().needs_key,
         }
     }
@@ -294,6 +327,7 @@ impl Store {
             provider: b.provider,
             label: label(&b),
             model: b.model(),
+            effort: b.effort(),
             preset: b.preset.clone(),
             reason,
         })
@@ -312,6 +346,13 @@ impl Store {
     }
 
     fn keys(&self) -> HashMap<String, String> {
+        if crate::keychain::is_active() {
+            if let Some(raw) = crate::keychain::get_secret(crate::keychain::ACCOUNT_LLM_KEYS) {
+                if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&raw) {
+                    return map;
+                }
+            }
+        }
         std::fs::read(&self.keys_path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -335,6 +376,18 @@ impl Store {
             Some(k) => keys.insert(slot.to_string(), k.to_string()),
             None => keys.remove(slot),
         };
+        if crate::keychain::is_active() {
+            let saved = if keys.is_empty() {
+                crate::keychain::delete_secret(crate::keychain::ACCOUNT_LLM_KEYS)
+            } else {
+                let json = serde_json::to_string(&keys).unwrap();
+                crate::keychain::set_secret(crate::keychain::ACCOUNT_LLM_KEYS, &json)
+            };
+            if saved.is_ok() {
+                let _ = std::fs::remove_file(&self.keys_path);
+                return Ok(());
+            }
+        }
         write_private(&self.keys_path, &serde_json::to_vec_pretty(&keys).unwrap())
             .map_err(|_| "Couldn't save the API key".to_string())
     }
@@ -383,20 +436,35 @@ pub enum Backend {
     ClaudeCode {
         path: PathBuf,
         model: String,
+        effort: String,
     },
     Codex {
         path: PathBuf,
         model: String,
+        effort: String,
+    },
+    Antigravity {
+        path: PathBuf,
+        model: String,
+        effort: String,
     },
     Anthropic {
         base: String,
         key: String,
         model: String,
+        effort: String,
+    },
+    Gemini {
+        base: String,
+        key: String,
+        model: String,
+        effort: String,
     },
     Openai {
         base: String,
         key: Option<String>,
         model: String,
+        effort: String,
     },
     /// The chosen backend, then its backups in order. `unready` says why the chosen one couldn't
     /// even be set up (it is then missing from `links`).
@@ -411,11 +479,15 @@ pub enum Backend {
 impl std::fmt::Debug for Backend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Backend::ClaudeCode { path, model } => {
+            Backend::ClaudeCode { path, model, .. } => {
                 write!(f, "ClaudeCode({}, {model})", path.display())
             }
-            Backend::Codex { path, model } => write!(f, "Codex({}, {model})", path.display()),
+            Backend::Codex { path, model, .. } => write!(f, "Codex({}, {model})", path.display()),
+            Backend::Antigravity { path, model, .. } => {
+                write!(f, "Antigravity({}, {model})", path.display())
+            }
             Backend::Anthropic { base, model, .. } => write!(f, "Anthropic({base}, {model})"),
+            Backend::Gemini { base, model, .. } => write!(f, "Gemini({base}, {model})"),
             Backend::Openai { base, model, .. } => write!(f, "Openai({base}, {model})"),
             Backend::Chain { links, .. } => f.debug_list().entries(links).finish(),
         }
@@ -440,6 +512,8 @@ pub struct Status {
     pub label: String,
     /// The model calls use, or empty for the CLI's own default (Codex).
     pub model: String,
+    /// Reasoning effort (`none|low|medium|high|xhigh|max`), or empty for default.
+    pub effort: String,
     /// OpenAI-compatible preset id, so the app can show that service's mark.
     pub preset: String,
     pub problem: Option<Problem>,
@@ -455,21 +529,25 @@ pub struct Backup {
     pub provider: Provider,
     pub label: String,
     pub model: String,
+    pub effort: String,
     pub preset: String,
     /// Why the chosen backend didn't answer.
     pub reason: String,
 }
 
 const CODEX_MISSING: &str = "Couldn't find the Codex CLI. Install Codex or the ChatGPT app, or pick another model in Model settings";
+const AGY_MISSING: &str = "Couldn't find the Antigravity CLI (agy). Install Antigravity CLI, or pick another model in Model settings";
 const NO_KEY: &str = "Add an API key in Model settings";
 const NO_MODEL: &str = "Pick a model in Model settings";
 const BAD_URL: &str = "Add the API address in Model settings. It must start with https:// (plain http:// only for this computer or without a key)";
 
 pub fn label(s: &Settings) -> String {
     match s.provider {
-        Provider::ClaudeCode => "Claude Code".into(),
-        Provider::Codex => "Codex".into(),
+        Provider::ClaudeCode => "Claude CLI".into(),
+        Provider::Codex => "Codex CLI".into(),
+        Provider::Antigravity => "Antigravity CLI".into(),
         Provider::Anthropic => "Anthropic API".into(),
+        Provider::Gemini => "Google Gemini".into(),
         Provider::Openai => s.preset().name.to_string(),
     }
 }
@@ -577,18 +655,27 @@ fn run_chain(
 /// The chosen backend alone, without backups.
 pub fn backend_one(s: &Settings, store: &Store) -> Result<Backend, String> {
     let model = s.model();
-    if matches!(s.provider, Provider::ClaudeCode | Provider::Codex) && !model_ok(&model) {
+    let effort = s.effort();
+    if matches!(
+        s.provider,
+        Provider::ClaudeCode | Provider::Codex | Provider::Antigravity | Provider::Gemini
+    ) && !model_ok(&model)
+    {
         return Err(BAD_MODEL.into());
     }
     match s.provider {
         Provider::ClaudeCode => {
             let path =
                 translate::find_claude().ok_or_else(|| translate::NOT_INSTALLED.to_string())?;
-            Ok(Backend::ClaudeCode { path, model })
+            Ok(Backend::ClaudeCode { path, model, effort })
         }
         Provider::Codex => {
             let path = find_codex().ok_or_else(|| CODEX_MISSING.to_string())?;
-            Ok(Backend::Codex { path, model })
+            Ok(Backend::Codex { path, model, effort })
+        }
+        Provider::Antigravity => {
+            let path = find_antigravity().ok_or_else(|| AGY_MISSING.to_string())?;
+            Ok(Backend::Antigravity { path, model, effort })
         }
         Provider::Anthropic => {
             let key = store.key(&s.slot()).ok_or_else(|| NO_KEY.to_string())?;
@@ -596,6 +683,19 @@ pub fn backend_one(s: &Settings, store: &Store) -> Result<Backend, String> {
                 base: ANTHROPIC_BASE.into(),
                 key,
                 model,
+                effort,
+            })
+        }
+        Provider::Gemini => {
+            let key = store.key(&s.slot()).ok_or_else(|| NO_KEY.to_string())?;
+            if model.is_empty() {
+                return Err(NO_MODEL.into());
+            }
+            Ok(Backend::Gemini {
+                base: GEMINI_BASE.into(),
+                key,
+                model,
+                effort,
             })
         }
         Provider::Openai => {
@@ -610,7 +710,12 @@ pub fn backend_one(s: &Settings, store: &Store) -> Result<Backend, String> {
             if model.is_empty() {
                 return Err(NO_MODEL.into());
             }
-            Ok(Backend::Openai { base, key, model })
+            Ok(Backend::Openai {
+                base,
+                key,
+                model,
+                effort,
+            })
         }
     }
 }
@@ -628,7 +733,20 @@ pub fn status(s: &Settings, store: &Store) -> Status {
             None => Some(Problem::Missing),
             Some(p) => (!codex_logged_in(&p)).then_some(Problem::LoggedOut),
         },
+        Provider::Antigravity => match find_antigravity() {
+            None => Some(Problem::Missing),
+            Some(p) => (!antigravity_logged_in(&p)).then_some(Problem::LoggedOut),
+        },
         Provider::Anthropic => store.key(&s.slot()).is_none().then_some(Problem::NoKey),
+        Provider::Gemini => {
+            if store.key(&s.slot()).is_none() {
+                Some(Problem::NoKey)
+            } else if s.model().is_empty() {
+                Some(Problem::NoModel)
+            } else {
+                None
+            }
+        }
         Provider::Openai => {
             if !base_allowed(&s.openai_base(), store.key(&s.slot()).is_some()) {
                 Some(Problem::BadUrl)
@@ -645,6 +763,7 @@ pub fn status(s: &Settings, store: &Store) -> Status {
         provider: s.provider,
         label: label(s),
         model: s.model(),
+        effort: s.effort(),
         preset: s.preset.clone(),
         problem,
         backup: store.serving(s),
@@ -659,6 +778,19 @@ pub fn status(s: &Settings, store: &Store) -> Status {
 }
 
 impl Backend {
+    /// Parallel worker count suited to this backend for batch paper translation.
+    pub fn recommended_workers(&self) -> usize {
+        match self {
+            Backend::Gemini { .. } | Backend::Anthropic { .. } | Backend::Openai { .. } => 6,
+            Backend::Antigravity { .. } => 5,
+            Backend::ClaudeCode { .. } | Backend::Codex { .. } => 4,
+            Backend::Chain { links, .. } => links
+                .first()
+                .map(|(_, b)| b.recommended_workers())
+                .unwrap_or(4),
+        }
+    }
+
     /// One reply for `input` under `system`.
     pub fn complete(
         &self,
@@ -666,10 +798,110 @@ impl Backend {
         input: &str,
         cancel: &AtomicBool,
     ) -> Result<String, String> {
+        self.complete_inner(system, input, cancel, false, None)
+    }
+
+    /// Fast, low-reasoning JSON-oriented reply for high-throughput batch translation.
+    pub fn complete_fast(
+        &self,
+        system: &str,
+        input: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        self.complete_inner(system, input, cancel, true, None)
+    }
+
+    /// One call, measured in the usage ledger at the backend that answers (a chain only hands
+    /// the call on, so each link measures itself).
+    fn complete_inner(
+        &self,
+        system: &str,
+        input: &str,
+        cancel: &AtomicBool,
+        fast_json: bool,
+        agy_pool: Option<&mut Option<AgySession>>,
+    ) -> Result<String, String> {
+        if matches!(self, Backend::Chain { .. }) {
+            return self.complete_inner_raw(system, input, cancel, fast_json, agy_pool);
+        }
+        crate::usage::metered(&self.usage_label(), system, input, || {
+            self.complete_inner_raw(system, input, cancel, fast_json, agy_pool)
+        })
+    }
+
+    /// The model name the usage ledger files a call under.
+    pub fn usage_label(&self) -> String {
+        let (provider, model) = match self {
+            Backend::ClaudeCode { model, .. } => ("Claude CLI", model),
+            Backend::Codex { model, .. } => ("Codex CLI", model),
+            Backend::Antigravity { model, .. } => ("Antigravity CLI", model),
+            Backend::Anthropic { model, .. } => ("Anthropic", model),
+            Backend::Gemini { model, .. } => ("Gemini", model),
+            Backend::Openai { model, .. } => ("OpenAI-compatible", model),
+            Backend::Chain { chosen, .. } => return chosen.clone(),
+        };
+        if model.trim().is_empty() {
+            provider.to_string()
+        } else {
+            format!("{provider} · {model}")
+        }
+    }
+
+    fn complete_inner_raw(
+        &self,
+        system: &str,
+        input: &str,
+        cancel: &AtomicBool,
+        fast_json: bool,
+        mut agy_pool: Option<&mut Option<AgySession>>,
+    ) -> Result<String, String> {
         match self {
-            Backend::ClaudeCode { path, model } => {
-                translate::run_claude_with(path, model, system, input, cancel)
+            Backend::ClaudeCode {
+                path,
+                model,
+                effort,
+            } => {
+                let eff = if effort == "xhigh" { "max" } else { effort.as_str() };
+                translate::run_claude_with(path, model, eff, system, input, cancel)
             }
+            Backend::Antigravity {
+                path,
+                model,
+                effort,
+            } => {
+                if let Some(slot) = agy_pool.as_deref_mut() {
+                    run_antigravity_pooled(
+                        slot, path, model, effort, system, input, fast_json, cancel,
+                    )
+                } else {
+                    run_antigravity(
+                        path,
+                        model,
+                        effort,
+                        system,
+                        input,
+                        fast_json,
+                        cancel,
+                        |_| {},
+                    )
+                }
+            }
+            Backend::Gemini {
+                base,
+                key,
+                model,
+                effort,
+            } => run_gemini(
+                base,
+                key,
+                model,
+                effort,
+                system,
+                input,
+                fast_json,
+                cancel,
+                |_| {},
+            ),
             Backend::Chain {
                 chosen,
                 unready,
@@ -681,7 +913,7 @@ impl Backend {
                 links,
                 switch,
                 cancel,
-                &mut |b, _| b.complete(system, input, cancel),
+                &mut |b, _| b.complete_inner(system, input, cancel, fast_json, agy_pool.as_deref_mut()),
                 &mut |_| {},
             ),
             _ => self.stream(system, input, cancel, |_| {}),
@@ -691,6 +923,21 @@ impl Backend {
     /// Like [`Backend::complete`], calling `on_delta` with each piece as it arrives. Codex
     /// delivers its answer in one piece at the end.
     pub fn stream(
+        &self,
+        system: &str,
+        input: &str,
+        cancel: &AtomicBool,
+        on_delta: impl FnMut(&str),
+    ) -> Result<String, String> {
+        if matches!(self, Backend::Chain { .. }) {
+            return self.stream_raw(system, input, cancel, on_delta);
+        }
+        crate::usage::metered(&self.usage_label(), system, input, || {
+            self.stream_raw(system, input, cancel, on_delta)
+        })
+    }
+
+    fn stream_raw(
         &self,
         system: &str,
         input: &str,
@@ -712,20 +959,56 @@ impl Backend {
                 &mut |b, f| b.stream(system, input, cancel, f),
                 &mut on_delta,
             ),
-            Backend::ClaudeCode { path, model } => {
-                translate::run_claude_stream(path, model, system, input, cancel, on_delta)
+            Backend::ClaudeCode {
+                path,
+                model,
+                effort,
+            } => {
+                let eff = if effort == "xhigh" { "max" } else { effort.as_str() };
+                translate::run_claude_stream(path, model, eff, system, input, cancel, on_delta)
             }
-            Backend::Codex { path, model } => {
-                run_codex(path, model, system, input, cancel, on_delta)
-            }
-            Backend::Anthropic { base, key, model } => {
-                let body = serde_json::json!({
+            Backend::Codex {
+                path,
+                model,
+                effort,
+            } => run_codex(path, model, effort, system, input, cancel, on_delta),
+            Backend::Antigravity {
+                path,
+                model,
+                effort,
+            } => run_antigravity(path, model, effort, system, input, false, cancel, on_delta),
+            Backend::Anthropic {
+                base,
+                key,
+                model,
+                effort,
+            } => {
+                let mut body = serde_json::json!({
                     "model": model,
                     "max_tokens": ANTHROPIC_MAX_TOKENS,
                     "system": system,
                     "messages": [{ "role": "user", "content": input }],
                     "stream": true,
                 });
+                let lower = model.to_ascii_lowercase();
+                if !effort.is_empty()
+                    && effort != "none"
+                    && (lower.contains("sonnet") || lower.contains("opus"))
+                {
+                    let budget = match effort.as_str() {
+                        "low" => 1024,
+                        "medium" => 4096,
+                        "high" => 8192,
+                        "xhigh" | "max" => 12000,
+                        _ => 0,
+                    };
+                    if budget > 0 {
+                        body["thinking"] = serde_json::json!({
+                            "type": "enabled",
+                            "budget_tokens": budget,
+                        });
+                    }
+                }
                 let req = |http: &reqwest::blocking::Client| {
                     http.post(format!("{base}/v1/messages"))
                         .header("x-api-key", key)
@@ -735,8 +1018,21 @@ impl Backend {
                 };
                 run_sse(req, parse_anthropic, true, cancel, on_delta)
             }
-            Backend::Openai { base, key, model } => {
-                let body = serde_json::json!({
+            Backend::Gemini {
+                base,
+                key,
+                model,
+                effort,
+            } => run_gemini(
+                base, key, model, effort, system, input, false, cancel, on_delta,
+            ),
+            Backend::Openai {
+                base,
+                key,
+                model,
+                effort,
+            } => {
+                let mut body = serde_json::json!({
                     "model": model,
                     "messages": [
                         { "role": "system", "content": system },
@@ -744,6 +1040,20 @@ impl Backend {
                     ],
                     "stream": true,
                 });
+                let lower = model.to_ascii_lowercase();
+                let supports_effort = lower.contains("o1")
+                    || lower.contains("o3")
+                    || lower.contains("o4")
+                    || lower.contains("gpt-5")
+                    || lower.contains("codex");
+                if !effort.is_empty() && supports_effort {
+                    let eff = match effort.as_str() {
+                        "none" => "low",
+                        "max" => "high",
+                        other => other,
+                    };
+                    body["reasoning_effort"] = serde_json::Value::String(eff.into());
+                }
                 let req = |http: &reqwest::blocking::Client| {
                     let mut r = http
                         .post(format!("{base}/chat/completions"))
@@ -765,17 +1075,109 @@ impl Backend {
     }
 }
 
+// ---- Per-worker reusable translation session ------------------------------------------------
+
+/// Reusable worker state for batch translation. Keeps a warm `agy` process alive across batches
+/// so workers avoid paying the 3–4s CLI startup cost on every batch.
+pub struct WorkerSession<'a> {
+    backend: &'a Backend,
+    agy: Option<AgySession>,
+}
+
+impl<'a> WorkerSession<'a> {
+    pub fn new(backend: &'a Backend) -> Self {
+        Self { backend, agy: None }
+    }
+
+    pub fn complete_fast(
+        &mut self,
+        system: &str,
+        input: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        self.backend
+            .complete_inner(system, input, cancel, true, Some(&mut self.agy))
+    }
+
+    /// Drops any warm child session (for instance after a malformed reply).
+    pub fn reset(&mut self) {
+        self.agy = None;
+    }
+}
+
 // ---- HTTP APIs ------------------------------------------------------------------------------
 
+fn run_gemini(
+    base: &str,
+    key: &str,
+    model: &str,
+    effort: &str,
+    system: &str,
+    input: &str,
+    fast_json: bool,
+    cancel: &AtomicBool,
+    on_delta: impl FnMut(&str),
+) -> Result<String, String> {
+    let mut body = serde_json::json!({
+        "systemInstruction": {
+            "parts": [{ "text": system }]
+        },
+        "contents": [
+            { "role": "user", "parts": [{ "text": input }] }
+        ]
+    });
+    let lower = model.to_ascii_lowercase();
+    let mut cfg = serde_json::Map::new();
+    if fast_json {
+        cfg.insert(
+            "responseMimeType".into(),
+            serde_json::Value::String("application/json".into()),
+        );
+    }
+    if lower.starts_with("gemini-2.5-") {
+        let budget = match effort {
+            "none" => Some(if lower.starts_with("gemini-2.5-pro") { 128 } else { 0 }),
+            "low" => Some(1024),
+            "medium" => Some(8192),
+            "high" => Some(16384),
+            "xhigh" | "max" => Some(24576),
+            _ if fast_json => Some(if lower.starts_with("gemini-2.5-pro") { 128 } else { 0 }),
+            _ => None,
+        };
+        if let Some(b) = budget {
+            cfg.insert(
+                "thinkingConfig".into(),
+                serde_json::json!({ "thinkingBudget": b }),
+            );
+        }
+    }
+    if !cfg.is_empty() {
+        body["generationConfig"] = serde_json::Value::Object(cfg);
+    }
+    let url = format!("{base}/v1beta/models/{model}:streamGenerateContent?alt=sse");
+    let req = |http: &reqwest::blocking::Client| {
+        http.post(&url)
+            .header("x-goog-api-key", key)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string())
+    };
+    run_sse(req, parse_gemini, false, cancel, on_delta)
+}
+
 fn http() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let c = reqwest::blocking::Client::builder()
         .user_agent(concat!("openpaper/", env!("CARGO_PKG_VERSION")))
         // An API key must never follow a redirect to another host.
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .timeout(translate::TIMEOUT)
         .build()
-        .map_err(|_| "Couldn't start a network connection".to_string())
+        .map_err(|_| "Couldn't start a network connection".to_string())?;
+    Ok(CLIENT.get_or_init(|| c).clone())
 }
 
 /// One parsed `data:` line of a server-sent event stream.
@@ -826,6 +1228,36 @@ fn parse_openai(data: &str) -> Event {
         Some(t) if !t.is_empty() => Event::Text(t.to_string()),
         _ => Event::Other,
     }
+}
+
+/// Parses one `data:` line from Google Gemini's `streamGenerateContent?alt=sse` endpoint.
+/// Skips thinking parts (`"thought": true`) so JSON translation outputs stay clean.
+fn parse_gemini(data: &str) -> Event {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
+        return Event::Other;
+    };
+    if let Some(msg) = v["error"]["message"].as_str() {
+        return Event::Error(msg.to_string());
+    }
+    let candidate = &v["candidates"][0];
+    let mut text = String::new();
+    if let Some(parts) = candidate["content"]["parts"].as_array() {
+        for p in parts {
+            if p["thought"].as_bool() == Some(true) {
+                continue;
+            }
+            if let Some(t) = p["text"].as_str() {
+                text.push_str(t);
+            }
+        }
+    }
+    if !text.is_empty() {
+        return Event::Text(text);
+    }
+    if candidate["finishReason"].as_str() == Some("MAX_TOKENS") {
+        return Event::Error(CUT_OFF.into());
+    }
+    Event::Other
 }
 
 const CUT_OFF: &str = "the reply was cut off at the model's length limit";
@@ -957,7 +1389,7 @@ fn run_sse(
 
 /// Model ids the endpoint lists, sorted. Uses the saved key of the current slot.
 /// One choice in the model picker. `name` and `note` are set when the source has them (Codex).
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ModelOption {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -976,11 +1408,17 @@ impl ModelOption {
     }
 }
 
-/// Models to pick from: the API's model list, or the models Codex lists for this login (read
-/// from its local cache, no network). Claude Code has a fixed list in the app.
+/// Models to pick from: the API's model list, Codex's local cache, or Antigravity CLI's
+/// `agy models` list. Claude Code has a fixed list in the app.
 pub fn models(s: &Settings, store: &Store) -> Result<Vec<ModelOption>, String> {
     if s.provider == Provider::Codex {
         return Ok(codex_models());
+    }
+    if s.provider == Provider::Antigravity {
+        let Some(path) = find_antigravity() else {
+            return Err(AGY_MISSING.into());
+        };
+        return antigravity_models(&path);
     }
     let http = http()?;
     let key = store.key(&s.slot());
@@ -990,6 +1428,23 @@ pub fn models(s: &Settings, store: &Store) -> Result<Vec<ModelOption>, String> {
             http.get(format!("{ANTHROPIC_BASE}/v1/models?limit=100"))
                 .header("x-api-key", key)
                 .header("anthropic-version", "2023-06-01")
+        }
+        Provider::Gemini => {
+            let key = key.ok_or_else(|| NO_KEY.to_string())?;
+            let r = http
+                .get(format!("{GEMINI_BASE}/v1beta/models?pageSize=200"))
+                .header("x-goog-api-key", key)
+                .timeout(Duration::from_secs(20))
+                .send()
+                .map_err(|_| {
+                    "Couldn't reach the API. Check your connection and the address".to_string()
+                })?;
+            let code = r.status().as_u16();
+            let body = r.text().unwrap_or_default();
+            if !(200..300).contains(&code) {
+                return Err(http_error(code, &body));
+            }
+            return Ok(gemini_model_list(&body));
         }
         Provider::Openai => {
             let base = s.openai_base();
@@ -1041,6 +1496,53 @@ fn model_ids(body: &str) -> Vec<String> {
             .collect()
     })
     .unwrap_or_default()
+}
+
+/// Parses Google Gemini's `/v1beta/models` response, keeping models that support `generateContent`
+/// and aren't embedding/imagen/veo/tts models.
+fn gemini_model_list(body: &str) -> Vec<ModelOption> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(items) = v["models"].as_array() else {
+        return Vec::new();
+    };
+    let mut out: Vec<ModelOption> = items
+        .iter()
+        .filter(|m| {
+            m["supportedGenerationMethods"]
+                .as_array()
+                .is_some_and(|methods| methods.iter().any(|x| x == "generateContent"))
+        })
+        .filter_map(|m| {
+            let raw = m["name"].as_str()?;
+            let id = raw.trim_start_matches("models/").to_string();
+            let lower = id.to_ascii_lowercase();
+            if !model_ok(&id)
+                || lower.contains("embedding")
+                || lower.contains("imagen")
+                || lower.contains("veo")
+                || lower.contains("tts")
+                || lower.contains("aqa")
+            {
+                return None;
+            }
+            let name = m["displayName"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            let note = m["description"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(120).collect());
+            Some(ModelOption { id, name, note })
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out.dedup_by(|a, b| a.id == b.id);
+    out
 }
 
 // ---- Codex CLI ------------------------------------------------------------------------------
@@ -1095,7 +1597,6 @@ pub fn find_codex() -> Option<PathBuf> {
         .find(|p| translate::is_program(p))
 }
 
-#[cfg(not(windows))]
 fn codex_candidates() -> Vec<PathBuf> {
     let mut c: Vec<PathBuf> = Vec::new();
     if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) {
@@ -1109,23 +1610,6 @@ fn codex_candidates() -> Vec<PathBuf> {
     }
     // The ChatGPT desktop app ships the Codex CLI.
     c.push("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex".into());
-    c
-}
-
-#[cfg(windows)]
-fn codex_candidates() -> Vec<PathBuf> {
-    // `codex.exe`, or npm's `codex.cmd`. The prompt goes over stdin and every argument is fixed
-    // or a checked model name, so running the `.cmd` through `cmd.exe` is safe.
-    let mut c: Vec<PathBuf> = Vec::new();
-    if let Some(path) = std::env::var_os("PATH") {
-        for d in std::env::split_paths(&path) {
-            c.push(d.join("codex.exe"));
-            c.push(d.join("codex.cmd"));
-        }
-    }
-    if let Some(a) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        c.push(a.join(r"npm\codex.cmd"));
-    }
     c
 }
 
@@ -1261,6 +1745,7 @@ const CODEX_FAILED: &str =
 fn run_codex(
     codex: &Path,
     model: &str,
+    effort: &str,
     system: &str,
     input: &str,
     cancel: &AtomicBool,
@@ -1274,8 +1759,17 @@ fn run_codex(
     let mut cmd = codex_command(codex, Some(&dir));
     cmd.current_dir(&dir)
         .args(lockdown)
-        .args(["-c", "web_search=\"disabled\""])
-        .args([
+        .args(["-c", "web_search=\"disabled\""]);
+    let codex_effort = match effort {
+        "none" => "low",
+        "max" => "xhigh",
+        "low" | "medium" | "high" | "xhigh" => effort,
+        _ => "",
+    };
+    if !codex_effort.is_empty() {
+        cmd.args(["-c", &format!("model_reasoning_effort=\"{codex_effort}\"")]);
+    }
+    cmd.args([
             "exec",
             "--json",
             "--ephemeral",
@@ -1357,6 +1851,586 @@ fn run_codex(
                 Ok(m)
             }
             _ => Err(CODEX_FAILED.into()),
+        }
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+// ---- Antigravity CLI (`agy`) ----------------------------------------------------------------
+
+pub fn find_antigravity() -> Option<PathBuf> {
+    antigravity_candidates()
+        .into_iter()
+        .find(|p| translate::is_program(p))
+}
+
+fn antigravity_candidates() -> Vec<PathBuf> {
+    let mut c: Vec<PathBuf> = Vec::new();
+    if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) {
+        c.push(h.join(".local/bin/agy"));
+        c.push(h.join(".npm-global/bin/agy"));
+    }
+    c.push("/opt/homebrew/bin/agy".into());
+    c.push("/usr/local/bin/agy".into());
+    if let Some(path) = std::env::var_os("PATH") {
+        c.extend(std::env::split_paths(&path).map(|d| d.join("agy")));
+    }
+    c
+}
+
+fn agy_command(agy: &Path, tmp: Option<&Path>) -> Command {
+    let mut cmd = Command::new(agy);
+    translate::scrub_env(&mut cmd, agy, tmp);
+    cmd
+}
+
+/// `agy login --status` exits 0 when signed in, 1 otherwise. Cached for 60s so window focus
+/// events never spawn a slow CLI subprocess repeatedly.
+fn antigravity_logged_in(agy: &Path) -> bool {
+    static CACHE: OnceLock<Mutex<Option<(PathBuf, Instant, bool)>>> = OnceLock::new();
+    let lock = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock() {
+        if let Some((ref p, at, ok)) = *guard {
+            if p == agy && at.elapsed() < Duration::from_secs(60) {
+                return ok;
+            }
+        }
+    }
+    let ok = agy_command(agy, None)
+        .args(["login", "--status"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some((agy.to_path_buf(), Instant::now(), ok));
+    }
+    ok
+}
+
+static AGY_MODELS_CACHE: OnceLock<Mutex<Option<(PathBuf, Instant, Vec<ModelOption>)>>> =
+    OnceLock::new();
+
+/// Clears cached CLI model lists so the next request fetches fresh entries.
+pub fn clear_caches() {
+    if let Some(lock) = AGY_MODELS_CACHE.get() {
+        if let Ok(mut g) = lock.lock() {
+            *g = None;
+        }
+    }
+}
+
+fn antigravity_cached_ids() -> Vec<String> {
+    AGY_MODELS_CACHE
+        .get()
+        .and_then(|m| m.lock().ok())
+        .and_then(|g| {
+            g.as_ref()
+                .map(|(_, _, list)| list.iter().map(|m| m.id.clone()).collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Lists models available on the user's Antigravity account via `agy models` (cached for 5 min).
+fn antigravity_models(agy: &Path) -> Result<Vec<ModelOption>, String> {
+    let lock = AGY_MODELS_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock() {
+        if let Some((ref p, at, ref list)) = *guard {
+            if p == agy && at.elapsed() < Duration::from_secs(300) {
+                return Ok(list.clone());
+            }
+        }
+    }
+    let out = agy_command(agy, None)
+        .arg("models")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| "Couldn't run Antigravity CLI".to_string())?;
+    if !out.status.success() {
+        return Err("Couldn't list Antigravity models. Check that you are logged in (`agy login`)".into());
+    }
+    let list = parse_antigravity_models(&String::from_utf8_lossy(&out.stdout));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some((agy.to_path_buf(), Instant::now(), list.clone()));
+    }
+    Ok(list)
+}
+
+const EFFORT_SUFFIXES: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];
+
+/// Resolves `(model, effort, fast)` into `(--model, --effort)` CLI arguments for `agy`.
+/// `agy` rejects passing `--effort` alongside an effort-suffixed `--model`, so suffixed model
+/// families are always folded into `--model <base>-<effort>` with `--effort` omitted.
+fn resolve_antigravity_args_with_known(
+    model: &str,
+    effort: &str,
+    fast: bool,
+    known_ids: &[String],
+) -> (Option<String>, Option<String>) {
+    let model = model.trim();
+    let effort = effort.trim().to_ascii_lowercase();
+    if model.is_empty() {
+        let eff = if !effort.is_empty() {
+            Some(effort)
+        } else if fast {
+            Some("low".into())
+        } else {
+            None
+        };
+        return (None, eff);
+    }
+    // Already carries an explicit effort suffix: never combine with `--effort`.
+    if EFFORT_SUFFIXES
+        .iter()
+        .any(|s| model.ends_with(&format!("-{s}")))
+    {
+        return (Some(model.to_string()), None);
+    }
+    // Check if this base model has effort-suffixed variants in `agy models` (or built-in table).
+    let mut supported: Vec<&str> = EFFORT_SUFFIXES
+        .iter()
+        .copied()
+        .filter(|s| known_ids.iter().any(|id| id == &format!("{model}-{s}")))
+        .collect();
+    if supported.is_empty() {
+        supported = match model {
+            "gemini-4-neon" | "gemini-4-hydrogen" => vec!["low", "medium", "high", "xhigh"],
+            "gemini-4-carbon" | "claude-opus-5-5" | "claude-sonnet-5-5" => {
+                vec!["low", "medium", "high"]
+            }
+            _ => Vec::new(),
+        };
+    }
+    if !supported.is_empty() {
+        let desired = if !effort.is_empty() {
+            effort.as_str()
+        } else if fast {
+            "low"
+        } else {
+            "medium"
+        };
+        let pick = |cand: &str| supported.iter().copied().find(|s| *s == cand);
+        let chosen = pick(desired)
+            .or_else(|| match desired {
+                "none" => pick("low"),
+                "max" => pick("xhigh").or_else(|| pick("high")),
+                "xhigh" => pick("high"),
+                _ => None,
+            })
+            .or_else(|| pick("medium"))
+            .unwrap_or(supported[0]);
+        return (Some(format!("{model}-{chosen}")), None);
+    }
+    // Standalone model (e.g. `gemini-pro-orchestrator`) or custom model id.
+    let eff = if !effort.is_empty() {
+        Some(effort)
+    } else {
+        None
+    };
+    (Some(model.to_string()), eff)
+}
+
+fn resolve_antigravity_args(
+    model: &str,
+    effort: &str,
+    fast: bool,
+) -> (Option<String>, Option<String>) {
+    let known = antigravity_cached_ids();
+    resolve_antigravity_args_with_known(model, effort, fast, &known)
+}
+
+fn parse_antigravity_models(output: &str) -> Vec<ModelOption> {
+    let mut out = Vec::new();
+    for raw_line in output.lines() {
+        // Ignore spinner frames prefixed by carriage returns.
+        let line = raw_line.rsplit('\r').next().unwrap_or(raw_line).trim();
+        if line.is_empty() || line.contains("Fetching available models") {
+            continue;
+        }
+        let mut parts = line.splitn(2, char::is_whitespace);
+        let Some(id) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !model_ok(id) || !id.contains('-') {
+            continue;
+        }
+        let name = parts
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        out.push(ModelOption {
+            id: id.to_string(),
+            name,
+            note: None,
+        });
+    }
+    out
+}
+
+#[derive(Debug, PartialEq)]
+enum AgyLine {
+    Delta(String),
+    Result(String),
+    Error(String),
+    Other,
+}
+
+fn parse_antigravity_line(line: &str) -> AgyLine {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return AgyLine::Other;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return AgyLine::Other;
+    };
+    match v["event"].as_str() {
+        Some("step_update") => {
+            let su = &v["step_update"];
+            if su["step_type"] == "agent_response" {
+                if let Some(delta) = su["text_delta"].as_str() {
+                    if !delta.is_empty() {
+                        return AgyLine::Delta(delta.to_string());
+                    }
+                }
+            }
+            AgyLine::Other
+        }
+        Some("result") => {
+            let res = &v["result"];
+            let status = res["status"].as_str().unwrap_or_default();
+            if status != "SUCCESS" {
+                let msg = res["error"]
+                    .as_str()
+                    .or_else(|| res["error"]["message"].as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Antigravity CLI failed");
+                return AgyLine::Error(msg.to_string());
+            }
+            if let Some(resp) = res["response"].as_str() {
+                if !resp.is_empty() {
+                    return AgyLine::Result(resp.to_string());
+                }
+            }
+            AgyLine::Other
+        }
+        _ => AgyLine::Other,
+    }
+}
+
+const AGY_FAILED: &str =
+    "Antigravity CLI failed. Check that you are logged in (run `agy login`) and within your usage limit";
+
+const AGY_MAX_TURNS: usize = 6;
+
+/// Persistent `agy --input-format stream-json --output-format stream-json` process reused across
+/// up to [`AGY_MAX_TURNS`] translation batches on one worker thread.
+struct AgySession {
+    path: PathBuf,
+    model: String,
+    effort: String,
+    system: String,
+    dir: PathBuf,
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+    rx: mpsc::Receiver<AgyLine>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    turns: usize,
+    dead: bool,
+}
+
+impl Drop for AgySession {
+    fn drop(&mut self) {
+        self.stdin.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(h) = self.reader.take() {
+            let _ = h.join();
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl AgySession {
+    fn spawn(
+        agy: &Path,
+        model: &str,
+        effort: &str,
+        system: &str,
+        fast: bool,
+    ) -> Result<Self, String> {
+        let dir = translate::private_dir()?;
+        let mut cmd = agy_command(agy, Some(&dir));
+        cmd.current_dir(&dir).args([
+            "--disable-slash-commands",
+            "--sandbox",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+        ]);
+        let (resolved_model, resolved_effort) = resolve_antigravity_args(model, effort, fast);
+        if let Some(m) = resolved_model {
+            cmd.args(["--model", &m]);
+        }
+        if let Some(e) = resolved_effort {
+            cmd.args(["--effort", &e]);
+        }
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err("Couldn't run Antigravity CLI".to_string());
+            }
+        };
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().expect("piped stdout");
+        let (tx, rx) = mpsc::channel::<AgyLine>();
+        let reader = std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let parsed = parse_antigravity_line(&line);
+                if parsed != AgyLine::Other && tx.send(parsed).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            path: agy.to_path_buf(),
+            model: model.to_string(),
+            effort: effort.to_string(),
+            system: system.to_string(),
+            dir,
+            child,
+            stdin,
+            rx,
+            reader: Some(reader),
+            turns: 0,
+            dead: false,
+        })
+    }
+
+    fn matches(&self, agy: &Path, model: &str, effort: &str, system: &str) -> bool {
+        !self.dead
+            && self.turns < AGY_MAX_TURNS
+            && self.path == agy
+            && self.model == model
+            && self.effort == effort
+            && self.system == system
+    }
+
+    fn send_turn(&mut self, input: &str, cancel: &AtomicBool) -> Result<String, String> {
+        let content = if self.turns == 0 {
+            codex_prompt(&self.system, input)
+        } else {
+            format!(
+                "Translate this next batch following the exact same rules and JSON format. Reply with ONLY the JSON object:\n\n{input}"
+            )
+        };
+        let mut payload = serde_json::json!({
+            "event": "user",
+            "message": { "content": content }
+        })
+        .to_string();
+        payload.push('\n');
+        let Some(stdin) = self.stdin.as_mut() else {
+            self.dead = true;
+            return Err(AGY_FAILED.into());
+        };
+        if stdin.write_all(payload.as_bytes()).is_err() || stdin.flush().is_err() {
+            self.dead = true;
+            return Err(AGY_FAILED.into());
+        }
+        let started = Instant::now();
+        let mut text = String::new();
+        loop {
+            if cancel.load(Ordering::Relaxed) || started.elapsed() > translate::TIMEOUT {
+                self.dead = true;
+                return Err(if cancel.load(Ordering::Relaxed) {
+                    "Canceled".into()
+                } else {
+                    "Antigravity CLI timed out".into()
+                });
+            }
+            match self.rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(AgyLine::Delta(d)) => {
+                    if text.len() < translate::MAX_OUTPUT {
+                        text.push_str(&d);
+                    }
+                }
+                Ok(AgyLine::Result(r)) => {
+                    self.turns += 1;
+                    let out = if !r.trim().is_empty() { r } else { text };
+                    return if out.trim().is_empty() {
+                        self.dead = true;
+                        Err(AGY_FAILED.into())
+                    } else {
+                        Ok(out)
+                    };
+                }
+                Ok(AgyLine::Error(m)) => {
+                    self.dead = true;
+                    return Err(format!(
+                        "Antigravity CLI failed: {}",
+                        m.chars().take(200).collect::<String>()
+                    ));
+                }
+                Ok(AgyLine::Other) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.dead = true;
+                    return if !text.trim().is_empty() {
+                        Ok(text)
+                    } else {
+                        Err(AGY_FAILED.into())
+                    };
+                }
+            }
+        }
+    }
+}
+
+fn run_antigravity_pooled(
+    slot: &mut Option<AgySession>,
+    agy: &Path,
+    model: &str,
+    effort: &str,
+    system: &str,
+    input: &str,
+    fast: bool,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let reuse = slot
+        .as_ref()
+        .is_some_and(|s| s.matches(agy, model, effort, system));
+    if !reuse {
+        *slot = Some(AgySession::spawn(agy, model, effort, system, fast)?);
+    }
+    let res = slot.as_mut().unwrap().send_turn(input, cancel);
+    if res.is_err() || slot.as_ref().is_some_and(|s| s.dead || s.turns >= AGY_MAX_TURNS) {
+        *slot = None;
+    }
+    res
+}
+
+/// Runs headless `agy --disable-slash-commands --sandbox --input-format stream-json --output-format stream-json`
+/// in an empty private folder. The prompt goes over stdin as a single NDJSON `user` event so paper
+/// text never touches argv.
+fn run_antigravity(
+    agy: &Path,
+    model: &str,
+    effort: &str,
+    system: &str,
+    input: &str,
+    fast: bool,
+    cancel: &AtomicBool,
+    mut on_delta: impl FnMut(&str),
+) -> Result<String, String> {
+    let dir = translate::private_dir()?;
+    let mut cmd = agy_command(agy, Some(&dir));
+    cmd.current_dir(&dir).args([
+        "--disable-slash-commands",
+        "--sandbox",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+    ]);
+    let (resolved_model, resolved_effort) = resolve_antigravity_args(model, effort, fast);
+    if let Some(m) = resolved_model {
+        cmd.args(["--model", &m]);
+    }
+    if let Some(e) = resolved_effort {
+        cmd.args(["--effort", &e]);
+    }
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let result = (|| {
+        let mut child = cmd
+            .spawn()
+            .map_err(|_| "Couldn't run Antigravity CLI".to_string())?;
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        let content = codex_prompt(system, input);
+        let mut payload = serde_json::json!({
+            "event": "user",
+            "message": { "content": content }
+        })
+        .to_string();
+        payload.push('\n');
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(payload.as_bytes());
+        });
+        let stdout = child.stdout.take().expect("piped stdout");
+        let (tx, rx) = mpsc::channel::<AgyLine>();
+        let reader = std::thread::spawn(move || {
+            let mut read = 0usize;
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                read += line.len();
+                if read > translate::MAX_OUTPUT {
+                    break;
+                }
+                let parsed = parse_antigravity_line(&line);
+                if parsed != AgyLine::Other && tx.send(parsed).is_err() {
+                    break;
+                }
+            }
+        });
+        let started = Instant::now();
+        let mut text = String::new();
+        let mut final_result: Option<String> = None;
+        let mut failed: Option<String> = None;
+        loop {
+            if cancel.load(Ordering::Relaxed) || started.elapsed() > translate::TIMEOUT {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = writer.join();
+                let _ = reader.join();
+                return Err(if cancel.load(Ordering::Relaxed) {
+                    "Canceled".into()
+                } else {
+                    "Antigravity CLI timed out".into()
+                });
+            }
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(AgyLine::Delta(d)) => {
+                    text.push_str(&d);
+                    on_delta(&d);
+                }
+                Ok(AgyLine::Result(r)) => {
+                    final_result = Some(r);
+                }
+                Ok(AgyLine::Error(m)) => failed = Some(m),
+                Ok(AgyLine::Other) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let status = child
+            .wait()
+            .map_err(|_| "Couldn't check on Antigravity CLI".to_string())?;
+        let _ = writer.join();
+        let _ = reader.join();
+        if let Some(m) = failed {
+            return Err(format!(
+                "Antigravity CLI failed: {}",
+                m.chars().take(200).collect::<String>()
+            ));
+        }
+        if !text.trim().is_empty() && status.success() {
+            return Ok(text);
+        }
+        match final_result.filter(|r| !r.trim().is_empty()) {
+            Some(r) if status.success() => {
+                on_delta(&r);
+                Ok(r)
+            }
+            _ => Err(AGY_FAILED.into()),
         }
     })();
     let _ = std::fs::remove_dir_all(&dir);
@@ -1479,6 +2553,7 @@ mod tests {
             base: ANTHROPIC_BASE.into(),
             key: "sk-ant-secret".into(),
             model: "m".into(),
+            effort: String::new(),
         };
         assert!(!format!("{b:?}").contains("secret"));
     }
@@ -1596,6 +2671,7 @@ mod tests {
             base: "http://localhost:1/v1".into(),
             key: None,
             model: model.into(),
+            effort: String::new(),
         }
     }
 
@@ -1795,5 +2871,135 @@ mod tests {
         store.set_key("anthropic", None).unwrap();
         assert_eq!(store.key("anthropic"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_native_gemini_stream_and_skips_thought_parts() {
+        assert_eq!(
+            parse_gemini(
+                r#"{"candidates":[{"content":{"parts":[{"text":"thinking...","thought":true},{"text":"Hello"}]}}]}"#
+            ),
+            Event::Text("Hello".into())
+        );
+        assert_eq!(
+            parse_gemini(
+                r#"{"candidates":[{"content":{"parts":[{"text":"only thought","thought":true}]}}]}"#
+            ),
+            Event::Other
+        );
+        assert_eq!(
+            parse_gemini(r#"{"candidates":[{"finishReason":"MAX_TOKENS"}]}"#),
+            Event::Error(CUT_OFF.into())
+        );
+        assert_eq!(
+            parse_gemini(r#"{"error":{"message":"API key not valid"}}"#),
+            Event::Error("API key not valid".into())
+        );
+    }
+
+    #[test]
+    fn parses_gemini_model_list_and_antigravity_cli_events() {
+        let body = r#"{"models":[
+            {"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","description":"Fast model","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/text-embedding-004","displayName":"Embedding","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/imagen-3.0","displayName":"Imagen","supportedGenerationMethods":["generateContent"]}
+        ]}"#;
+        let list = gemini_model_list(body);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "gemini-2.5-flash");
+        assert_eq!(list[0].name.as_deref(), Some("Gemini 2.5 Flash"));
+        assert_eq!(
+            parse_antigravity_line(
+                r#"{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Hi"}}"#
+            ),
+            AgyLine::Delta("Hi".into())
+        );
+        assert_eq!(
+            parse_antigravity_line(
+                r#"{"event":"result","result":{"status":"SUCCESS","response":"OK"}}"#
+            ),
+            AgyLine::Result("OK".into())
+        );
+        assert_eq!(
+            parse_antigravity_line(
+                r#"{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"#
+            ),
+            AgyLine::Error("quota exceeded".into())
+        );
+        let parsed_models = parse_antigravity_models(
+            "\r⠋ Fetching available models...\rgemini-4-neon-high    Gemini 4 Neon (High)\ngemini-4-hydrogen-low  Gemini 4 Hydrogen (Low)\n",
+        );
+        assert_eq!(parsed_models.len(), 2);
+        assert_eq!(parsed_models[0].id, "gemini-4-neon-high");
+        assert_eq!(parsed_models[0].name.as_deref(), Some("Gemini 4 Neon (High)"));
+
+        let mut s = Settings {
+            provider: Provider::Gemini,
+            ..Settings::default()
+        };
+        assert_eq!(s.slot(), "gemini");
+        assert_eq!(s.model(), GEMINI_MODEL);
+        assert!(s.needs_key());
+        assert_eq!(s.key_page(), Some(GEMINI_KEYS));
+        s.provider = Provider::Antigravity;
+        assert_eq!(s.slot(), "antigravity");
+        assert_eq!(s.model(), "");
+        assert!(!s.needs_key());
+        assert_eq!(s.with_slot("gemini").unwrap().provider, Provider::Gemini);
+        assert_eq!(s.with_slot("antigravity").unwrap().provider, Provider::Antigravity);
+        // Legacy "gemini-cli" settings deserialize seamlessly to Antigravity.
+        let migrated: Settings = serde_json::from_str(r#"{"provider":"gemini-cli"}"#).unwrap();
+        assert_eq!(migrated.provider, Provider::Antigravity);
+    }
+
+    #[test]
+    fn resolves_antigravity_model_and_effort_without_flag_conflicts() {
+        let known: Vec<String> = [
+            "gemini-4-hydrogen-low",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-high",
+            "gemini-4-hydrogen-xhigh",
+            "claude-sonnet-5-5-low",
+            "claude-sonnet-5-5-medium",
+            "claude-sonnet-5-5-high",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        // Default model + fast -> --effort low
+        assert_eq!(
+            resolve_antigravity_args_with_known("", "", true, &known),
+            (None, Some("low".into()))
+        );
+        // Default model + explicit effort -> --effort high
+        assert_eq!(
+            resolve_antigravity_args_with_known("", "high", true, &known),
+            (None, Some("high".into()))
+        );
+        // Base model + explicit effort -> folded into --model <base>-<effort>, no --effort flag
+        assert_eq!(
+            resolve_antigravity_args_with_known("gemini-4-hydrogen", "xhigh", false, &known),
+            (Some("gemini-4-hydrogen-xhigh".into()), None)
+        );
+        // Base model + default effort on fast batch -> folded to -low
+        assert_eq!(
+            resolve_antigravity_args_with_known("gemini-4-hydrogen", "", true, &known),
+            (Some("gemini-4-hydrogen-low".into()), None)
+        );
+        // Clamps unsupported xhigh -> high for claude-sonnet-5-5
+        assert_eq!(
+            resolve_antigravity_args_with_known("claude-sonnet-5-5", "xhigh", false, &known),
+            (Some("claude-sonnet-5-5-high".into()), None)
+        );
+        // Already suffixed legacy saved model never adds --effort
+        assert_eq!(
+            resolve_antigravity_args_with_known("gemini-4-neon-high", "low", false, &known),
+            (Some("gemini-4-neon-high".into()), None)
+        );
+        // Standalone model passes --effort through when set
+        assert_eq!(
+            resolve_antigravity_args_with_known("gemini-pro-orchestrator", "high", false, &known),
+            (Some("gemini-pro-orchestrator".into()), Some("high".into()))
+        );
     }
 }

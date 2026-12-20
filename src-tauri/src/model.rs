@@ -1,6 +1,7 @@
 use crate::sentence;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 
 /// A translatable piece of text, already split into sentences.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -47,6 +48,9 @@ pub struct Doc {
     pub blocks: Vec<Block>,
     /// TeX sources referenced from text as `⟦M<index>⟧`.
     pub math: Vec<String>,
+    /// Optional HTML element `id` -> `blocks` index map for direct internal cross-reference links.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub anchors: HashMap<String, usize>,
 }
 
 impl Doc {
@@ -86,7 +90,46 @@ pub fn content_id(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Repairs characters that PDF extraction and some HTML renderings leave behind: typographic
+/// ligatures (`ﬁ` → `fi`), soft hyphens and zero-width marks, stray control characters,
+/// replacement characters and `(cid:123)` glyph placeholders from fonts without a Unicode map.
+pub fn clean_chars(text: &str) -> std::borrow::Cow<'_, str> {
+    let needs = text.chars().any(|c| {
+        matches!(c, '\u{FB00}'..='\u{FB06}' | '\u{AD}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{FFFD}')
+            || (c.is_control() && !c.is_whitespace())
+    }) || text.contains("(cid:");
+    if !needs {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("(cid:") {
+            let digits = after.chars().take_while(|c| c.is_ascii_digit()).count();
+            if digits > 0 && after[digits..].starts_with(')') {
+                rest = &after[digits + 1..];
+                continue;
+            }
+        }
+        let c = rest.chars().next().unwrap();
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '\u{FB00}' => out.push_str("ff"),
+            '\u{FB01}' => out.push_str("fi"),
+            '\u{FB02}' => out.push_str("fl"),
+            '\u{FB03}' => out.push_str("ffi"),
+            '\u{FB04}' => out.push_str("ffl"),
+            '\u{FB05}' | '\u{FB06}' => out.push_str("st"),
+            '\u{AD}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{FFFD}' => {}
+            c if c.is_control() && !c.is_whitespace() => {}
+            c => out.push(c),
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 pub fn normalize(text: &str) -> String {
+    let text = clean_chars(text);
     let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
     // Removed footnote markers leave "word ." behind.
     let mut out = String::with_capacity(joined.len());
@@ -119,6 +162,7 @@ pub struct Builder {
     pub title: String,
     pub blocks: Vec<Block>,
     pub math: Vec<String>,
+    pub anchors: HashMap<String, usize>,
     /// List marker waiting to be attached to the next paragraph.
     pub prefix: Option<String>,
     next: u32,
@@ -171,6 +215,13 @@ impl Builder {
         }
     }
 
+    pub fn register_anchor(&mut self, id: &str, block_idx: usize) {
+        let id = id.trim();
+        if !id.is_empty() {
+            self.anchors.entry(id.to_string()).or_insert(block_idx);
+        }
+    }
+
     pub fn translatable_count(&self) -> u32 {
         self.next
     }
@@ -182,6 +233,7 @@ impl Builder {
             source: source.to_string(),
             blocks: self.blocks,
             math: self.math,
+            anchors: self.anchors,
         }
     }
 }
@@ -189,6 +241,13 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_repairs_extraction_artifacts() {
+        assert_eq!(normalize("e\u{FB03}cient \u{FB01}eld"), "efficient field");
+        assert_eq!(normalize("hy\u{AD}phen\u{200B}ated"), "hyphenated");
+        assert_eq!(normalize("a(cid:31)b (cid:x) c\u{FFFD}"), "ab (cid:x) c");
+    }
 
     #[test]
     fn normalize_drops_space_before_punctuation() {

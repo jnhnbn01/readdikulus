@@ -1,21 +1,31 @@
 //! Tauri commands and the translation job runner.
 
+use crate::annotations::{
+    self, Annotation, CreateAnnotationInput, SyncState, SyncSummary, UpdateAnnotationInput,
+    ZoteroLink,
+};
 use crate::lang::{self, Lang, LangInfo};
 use crate::library::{Folder, Library, Meta};
 use crate::model::{self, Doc};
 use crate::translate::Mode;
-use crate::{arxiv, ask, llm, pdf, recommend, roadmap, search, translate, update};
-use serde::Serialize;
+use crate::{
+    artifact, arxiv, ask, experiment, graph, hotpapers, hybrid, llm, matrix, pdf, prompts,
+    recommend, resources, roadmap, search, storage, synthesis, translate, update, zotero,
+};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::State;
 
-const WORKERS: usize = 3;
-
 #[derive(Default)]
 pub(crate) struct Job {
+    title: String,
+    /// Units already translated before this job started (0 on redo).
+    base: usize,
+    /// Total translatable units in the paper (or pending count on redo).
+    paper_total: usize,
     /// Units to translate in this job and units finished so far.
     total: usize,
     done: usize,
@@ -26,10 +36,25 @@ pub(crate) struct Job {
     cancel: Arc<AtomicBool>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveJob {
+    pub id: String,
+    pub title: String,
+    pub mode: Mode,
+    pub lang: Lang,
+    pub done: usize,
+    pub total: usize,
+    pub redo: bool,
+}
+
 pub struct AppState {
+    pub app_data: PathBuf,
     pub library: Library,
     /// Model settings and API keys, next to the library in the app data folder.
     pub llm: llm::Store,
+    /// Zotero settings and API key, next to the library in the app data folder.
+    pub zotero: zotero::Store,
     /// Keyed by paper id, mode and language; a translation and an easy explanation, or two
     /// languages, can run at once.
     pub(crate) jobs: Mutex<HashMap<(String, Mode, Lang), Job>>,
@@ -41,9 +66,16 @@ impl AppState {
             .parent()
             .map(PathBuf::from)
             .unwrap_or_else(|| root.clone());
+        // Initialize the encrypted local vault (mode 0600, zero macOS Keychain prompts)
+        // and silently migrate any legacy plaintext secret files into it.
+        crate::keychain::init(&app_data);
+        crate::prompts::init(&app_data);
+        crate::usage::init(&app_data);
         Ok(Self {
             library: Library::open(root)?,
             llm: llm::Store::new(&app_data),
+            zotero: zotero::Store::new(&app_data),
+            app_data,
             jobs: Mutex::new(HashMap::new()),
         })
     }
@@ -53,8 +85,14 @@ impl AppState {
         llm::backend(&self.llm.settings(), &self.llm)
     }
 
+    /// The translation jobs. A worker that panicked while holding the lock must not take every
+    /// later status, start or cancel call down with it, so a poisoned lock is recovered.
+    pub(crate) fn jobs(&self) -> std::sync::MutexGuard<'_, HashMap<(String, Mode, Lang), Job>> {
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn cancel_all(&self) {
-        for job in self.jobs.lock().unwrap().values() {
+        for job in self.jobs().values() {
             job.cancel.store(true, Ordering::Relaxed);
         }
     }
@@ -89,13 +127,15 @@ pub fn languages() -> Vec<LangInfo> {
 }
 
 #[tauri::command]
-pub fn library_list(state: State<'_, Arc<AppState>>) -> Vec<Meta> {
-    state.library.list()
+pub async fn library_list(state: State<'_, Arc<AppState>>) -> Result<Vec<Meta>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(state.library.list())).await
 }
 
 #[tauri::command]
-pub fn library_get(state: State<'_, Arc<AppState>>, id: String) -> Result<Doc, String> {
-    state.library.doc(&id)
+pub async fn library_get(state: State<'_, Arc<AppState>>, id: String) -> Result<Doc, String> {
+    let state = state.inner().clone();
+    blocking(move || state.library.doc(&id)).await
 }
 
 #[tauri::command]
@@ -123,7 +163,7 @@ pub fn library_set_read(
 
 #[tauri::command]
 pub fn library_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
-    state.jobs.lock().unwrap().retain(|(doc, _, _), job| {
+    state.jobs().retain(|(doc, _, _), job| {
         if *doc == id {
             job.cancel.store(true, Ordering::Relaxed);
         }
@@ -134,12 +174,27 @@ pub fn library_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<(),
 
 #[tauri::command]
 /// Opens a paper from an arXiv ID or link, or from another site's paper link or DOI (see `link`).
-pub async fn open_arxiv(state: State<'_, Arc<AppState>>, input: String) -> Result<Meta, String> {
+/// When Zotero is configured, adds the paper (and its PDF) to Zotero first so it stays synced.
+pub async fn open_arxiv(
+    state: State<'_, Arc<AppState>>,
+    input: String,
+    collection: Option<String>,
+    collections: Option<Vec<String>>,
+) -> Result<Meta, String> {
     if arxiv::parse_id(&input).is_none() && !crate::link::looks_like(&input) {
         return Err("Enter an arXiv ID or arxiv.org link (for example 1706.03762)".to_string());
     }
+    let mut cols: Vec<String> = collections.unwrap_or_default();
+    if let Some(c) = collection {
+        if !c.is_empty() && !cols.contains(&c) {
+            cols.push(c);
+        }
+    }
     let state = state.inner().clone();
     blocking(move || {
+        if state.zotero.is_configured() {
+            return zotero::add_arxiv_to_zotero(&state.library, &state.zotero, &input, &cols);
+        }
         let doc = crate::link::fetch(&input)?;
         state.library.save(&doc)
     })
@@ -288,8 +343,11 @@ pub async fn ai_recommend(
 ) -> Result<recommend::Answer, String> {
     let state = state.inner().clone();
     let roadmap = mode.as_deref() == Some("roadmap");
-    blocking(move || recommend::recommend(&state.backend()?, &request, &history, lang, roadmap))
-        .await
+    blocking(move || {
+        let _usage = crate::usage::scope(None, if roadmap { "roadmap" } else { "search" });
+        recommend::recommend(&state.backend()?, &request, &history, lang, roadmap)
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -316,7 +374,11 @@ pub async fn gloss_selection(
     lang: Lang,
 ) -> Result<ask::Gloss, String> {
     let state = state.inner().clone();
-    blocking(move || ask::gloss(&state.backend()?, &text, &context, lang)).await
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "gloss");
+        ask::gloss(&state.backend()?, &text, &context, lang)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -331,6 +393,7 @@ pub async fn ask_claude(
 ) -> Result<AskReply, String> {
     let state = state.inner().clone();
     blocking(move || {
+        let _usage = crate::usage::scope(doc_id.as_deref(), "ask");
         ask_paper_stream(
             &state,
             &question,
@@ -348,6 +411,80 @@ pub async fn ask_claude(
     .await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryAskReply {
+    pub reply: String,
+    pub sources: Vec<ask::LibraryExcerpt>,
+}
+
+/// Opt-in library Q&A: retrieves a few passages across all saved papers with the local hybrid
+/// search, then asks the model to answer only from them, citing them by number.
+#[tauri::command]
+pub async fn library_ask(
+    state: State<'_, Arc<AppState>>,
+    question: String,
+    history: Vec<recommend::Turn>,
+    lang: Lang,
+    on_event: tauri::ipc::Channel<AskEvent>,
+) -> Result<LibraryAskReply, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "library");
+        let sources = library_excerpts(&state, &question, lang);
+        let backend = state.backend()?;
+        let reply = ask::ask_library_stream(&backend, &sources, &question, &history, lang, |d| {
+            let _ = on_event.send(AskEvent::Delta { text: d.to_string() });
+        })?;
+        Ok(LibraryAskReply { reply, sources })
+    })
+    .await
+}
+
+/// The passages a library question is answered from: best hybrid-search hits, widened to their
+/// whole paragraph, at most three per paper and `ask::LIBRARY_CHARS` in all.
+fn library_excerpts(state: &AppState, question: &str, lang: Lang) -> Vec<ask::LibraryExcerpt> {
+    let hits = crate::hybrid::search_hybrid(&state.library, question, lang, 40);
+    let mut docs: HashMap<String, Option<Doc>> = HashMap::new();
+    let mut per_doc: HashMap<String, usize> = HashMap::new();
+    let mut seen: std::collections::HashSet<(String, Option<u32>)> = std::collections::HashSet::new();
+    let mut out: Vec<ask::LibraryExcerpt> = Vec::new();
+    let mut total = 0usize;
+    for h in hits {
+        if out.len() >= ask::LIBRARY_EXCERPTS || total >= ask::LIBRARY_CHARS {
+            break;
+        }
+        if h.match_kind == "title" {
+            continue;
+        }
+        let n_doc = per_doc.entry(h.doc_id.clone()).or_insert(0);
+        if *n_doc >= 3 || !seen.insert((h.doc_id.clone(), h.unit_id)) {
+            continue;
+        }
+        let paragraph = h.unit_id.and_then(|u| {
+            docs.entry(h.doc_id.clone())
+                .or_insert_with(|| state.library.doc(&h.doc_id).ok())
+                .as_ref()
+                .and_then(|d| ask::unit_paragraph(d, u))
+        });
+        let text = ask::clip_chars(paragraph.as_deref().unwrap_or(&h.snippet), 1_100);
+        if text.trim().len() < 30 {
+            continue;
+        }
+        *n_doc += 1;
+        total += text.chars().count();
+        out.push(ask::LibraryExcerpt {
+            n: out.len() + 1,
+            doc_id: h.doc_id,
+            title: h.title,
+            unit_id: h.unit_id,
+            sentence_index: h.sentence_index,
+            text,
+        });
+    }
+    out
+}
+
 pub fn ask_paper(
     state: &Arc<AppState>,
     question: &str,
@@ -357,6 +494,30 @@ pub fn ask_paper(
     lang: Lang,
 ) -> Result<AskReply, String> {
     ask_paper_stream(state, question, quote, doc_id, history, lang, |_| {})
+}
+
+fn paper_annotation_snippets(state: &AppState, doc_id: &str) -> Vec<String> {
+    let mut out: Vec<String> = state
+        .library
+        .annotations(doc_id)
+        .into_iter()
+        .filter_map(|a| {
+            let s = if a.comment.is_empty() {
+                a.text
+            } else if a.text.is_empty() {
+                a.comment
+            } else {
+                format!("{} (Note: {})", a.text, a.comment)
+            };
+            (!s.trim().is_empty()).then_some(s)
+        })
+        .collect();
+    for n in zotero::load_local_notes(&state.library, doc_id) {
+        if !n.markdown.trim().is_empty() {
+            out.push(n.markdown);
+        }
+    }
+    out
 }
 
 pub fn ask_paper_stream(
@@ -377,12 +538,16 @@ pub fn ask_paper_stream(
         ),
         None => None,
     };
+    let ann = doc_id
+        .map(|id| paper_annotation_snippets(state, id))
+        .unwrap_or_default();
     let backend = state.backend()?;
     let reply = ask::ask_stream(
         &backend,
         doc.as_ref(),
         question,
         quote,
+        &ann,
         history,
         lang,
         on_delta,
@@ -420,6 +585,7 @@ pub async fn paper_roadmap(
                 return Ok(saved);
             }
         }
+        let _usage = crate::usage::scope(Some(&doc_id), "roadmap");
         let doc = state.library.doc(&doc_id)?;
         let made = roadmap::build(&state.backend()?, &doc, lang, |step| {
             let _ = on_event.send(RoadmapEvent::Step { step });
@@ -442,6 +608,7 @@ pub async fn summarize_paper(
 ) -> Result<SummaryReply, String> {
     let state = state.inner().clone();
     blocking(move || {
+        let _usage = crate::usage::scope(Some(&doc_id), "summary");
         summarize(&state, &doc_id, fresh, lang, |d| {
             let _ = on_event.send(AskEvent::Delta {
                 text: d.to_string(),
@@ -467,7 +634,8 @@ pub fn summarize(
         .library
         .doc(doc_id)
         .map_err(|_| "Couldn't find the paper".to_string())?;
-    let reply = ask::summarize_stream(&state.backend()?, &doc, lang, on_delta)?;
+    let ann = paper_annotation_snippets(state, doc_id);
+    let reply = ask::summarize_stream(&state.backend()?, &doc, &ann, lang, on_delta)?;
     state.library.set_summary(doc_id, lang, &reply)?;
     Ok(SummaryReply {
         reply,
@@ -513,6 +681,22 @@ pub fn open_arxiv_page(app: tauri::AppHandle, id: String) -> Result<(), String> 
         .map_err(|_| "Couldn't open the browser".to_string())
 }
 
+/// Opens an external `http://`, `https://`, or `mailto:` link from a paper in the default browser.
+#[tauri::command]
+pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://")
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("mailto:"))
+    {
+        return Err("Unsupported link scheme".to_string());
+    }
+    app.opener()
+        .open_url(trimmed.to_string(), None::<&str>)
+        .map_err(|_| "Couldn't open the browser".to_string())
+}
+
 /// Opens the page where the user creates an API key for the chosen backend.
 #[tauri::command]
 pub fn llm_open_key_page(
@@ -534,8 +718,16 @@ pub fn llm_open_key_page(
 pub async fn open_pdf(
     app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
+    collection: Option<String>,
+    collections: Option<Vec<String>>,
 ) -> Result<Option<Meta>, String> {
     use tauri_plugin_dialog::DialogExt;
+    let mut cols: Vec<String> = collections.unwrap_or_default();
+    if let Some(c) = collection {
+        if !c.is_empty() && !cols.contains(&c) {
+            cols.push(c);
+        }
+    }
     let state = state.inner().clone();
     blocking(move || {
         let Some(picked) = app
@@ -550,26 +742,45 @@ pub async fn open_pdf(
             .into_path()
             .map_err(|_| "Couldn't read the file path".to_string())?;
         let bytes = std::fs::read(&path).map_err(|_| "Couldn't read the file".to_string())?;
-        let mut builder = pdf::parse(&bytes)?;
-        if builder.title.is_empty() {
-            builder.title = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "PDF".into());
-        }
+        let fallback_title = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "PDF".into());
         let name = path
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .unwrap_or_else(|| "paper.pdf".into());
+        if state.zotero.is_configured() {
+            return zotero::add_pdf_to_zotero(
+                &state.library,
+                &state.zotero,
+                &bytes,
+                &name,
+                &fallback_title,
+                &cols,
+            )
+            .map(Some);
+        }
+        let (mut builder, map) = pdf::parse_with_map(&bytes)?;
+        if builder.title.is_empty() {
+            builder.title = fallback_title;
+        }
         let doc = builder.finish(format!("pdf-{}", model::content_id(&bytes)), &name);
-        state.library.save(&doc).map(Some)
+        let meta = state.library.save(&doc)?;
+        if let Ok(pdf_path) = state.library.pdf_cache_path(&doc.id) {
+            let _ = std::fs::write(pdf_path, &bytes);
+        }
+        if let Some(m) = map {
+            let _ = state.library.set_pdf_map(&doc.id, &m);
+        }
+        Ok(Some(meta))
     })
     .await
 }
 
 #[tauri::command]
 pub fn translation_cancel(state: State<'_, Arc<AppState>>, id: String, mode: Mode, lang: Lang) {
-    if let Some(job) = state.jobs.lock().unwrap().get(&(id, mode, lang)) {
+    if let Some(job) = state.jobs().get(&(id, mode, lang)) {
         job.cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -585,24 +796,64 @@ pub fn translation_start(
     start_translation(state.inner(), id, mode, lang, false)
 }
 
-/// Translates the whole paper again in the current style, replacing units as they arrive.
+/// Reloads document components (figures, math, inline HTML formatting) and then translates the
+/// whole paper again with the currently selected model, replacing units as they arrive.
 #[tauri::command]
-pub fn translation_redo(
+pub async fn translation_redo(
     state: State<'_, Arc<AppState>>,
     id: String,
+    mode: Option<Mode>,
     lang: Lang,
-) -> Result<(), String> {
-    start_translation(state.inner(), id, Mode::Plain, lang, true)
+) -> Result<Doc, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let doc = match storage::reload_components(&state.library, &state.zotero, &id) {
+            Ok(fresh) => fresh,
+            Err(_) => state.library.doc(&id)?,
+        };
+        start_translation(&state, id, mode.unwrap_or(Mode::Plain), lang, true)?;
+        Ok(doc)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn translation_status(
+pub async fn translation_status(
     state: State<'_, Arc<AppState>>,
     id: String,
     mode: Mode,
     lang: Lang,
 ) -> Result<Status, String> {
-    Ok(status(state.inner(), &id, mode, lang))
+    let state = state.inner().clone();
+    blocking(move || Ok(status(&state, &id, mode, lang))).await
+}
+
+/// All currently running translation jobs across all papers (pure in-memory lookup, no disk I/O).
+#[tauri::command]
+pub fn translation_active(state: State<'_, Arc<AppState>>) -> Vec<ActiveJob> {
+    let jobs = state.jobs();
+    let mut out: Vec<ActiveJob> = jobs
+        .iter()
+        .filter(|(_, j)| j.running)
+        .map(|((id, mode, lang), j)| {
+            let (done, total) = if j.redo {
+                (j.done, j.total)
+            } else {
+                ((j.base + j.done).min(j.paper_total), j.paper_total)
+            };
+            ActiveJob {
+                id: id.clone(),
+                title: j.title.clone(),
+                mode: *mode,
+                lang: *lang,
+                done,
+                total,
+                redo: j.redo,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.title.cmp(&b.title));
+    out
 }
 
 /// Only the Korean plain translation has older styles; everything else started at the current one.
@@ -612,7 +863,7 @@ fn has_styles(mode: Mode, lang: Lang) -> bool {
 
 pub fn status(state: &Arc<AppState>, id: &str, mode: Mode, lang: Lang) -> Status {
     let units = state.library.translations(id, mode, lang);
-    let jobs = state.jobs.lock().unwrap();
+    let jobs = state.jobs();
     let job = jobs.get(&(id.to_string(), mode, lang));
     Status {
         total: job.map_or(0, |j| j.total),
@@ -637,8 +888,10 @@ pub fn start_translation(
     let backend = state.backend()?;
     let doc = state.library.doc(&id)?;
     let have = state.library.translations(&id, mode, lang);
-    let pending: Vec<model::Unit> = doc
-        .units()
+    let all_units = doc.units();
+    let paper_total = all_units.len();
+    let base = if redo { 0 } else { have.len() };
+    let pending: Vec<model::Unit> = all_units
         .into_iter()
         .filter(|u| redo || !have.contains_key(&u.id))
         .cloned()
@@ -647,14 +900,23 @@ pub fn start_translation(
     let headings = doc.heading_ids();
     let cancel = Arc::new(AtomicBool::new(false));
     {
-        let mut jobs = state.jobs.lock().unwrap();
+        let mut jobs = state.jobs();
         let key = (id.clone(), mode, lang);
-        if jobs.get(&key).is_some_and(|j| j.running) {
-            return Ok(());
+        if let Some(existing) = jobs.get(&key) {
+            if existing.running {
+                if !redo {
+                    return Ok(());
+                }
+                // Cancel the old job so a manual retranslate with a newly chosen model starts immediately.
+                existing.cancel.store(true, Ordering::Relaxed);
+            }
         }
         jobs.insert(
             key,
             Job {
+                title: doc.title.clone(),
+                base,
+                paper_total,
                 total: pending.len(),
                 done: 0,
                 running: !batches.is_empty(),
@@ -672,37 +934,48 @@ pub fn start_translation(
     if has_styles(mode, lang) && have.is_empty() {
         state.library.set_style(&id, translate::STYLE)?;
     }
+    let glossary = state.library.glossary(&id, lang);
+    let workers = backend.recommended_workers().min(batches.len().max(1));
     let state = state.clone();
     std::thread::spawn(move || {
         let queue = Mutex::new(batches.into_iter());
         let first_error: Mutex<Option<String>> = Mutex::new(None);
-        std::thread::scope(|scope| {
-            for _ in 0..WORKERS {
+        // A worker panic would otherwise unwind out of this thread and leave the job marked as
+        // running forever, so the paper could never be retranslated until the app restarted.
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| std::thread::scope(|scope| {
+            for _ in 0..workers {
                 scope.spawn(|| {
+                    let _usage = crate::usage::scope(Some(&id), "translate");
+                    let mut session = llm::WorkerSession::new(&backend);
                     loop {
                         if cancel.load(Ordering::Relaxed) {
                             return;
                         }
-                        let Some(batch) = queue.lock().unwrap().next() else {
+                        let Some(batch) = queue.lock().unwrap_or_else(|e| e.into_inner()).next() else {
                             return;
                         };
-                        match translate::translate_batch(
-                            &backend, &doc.title, &batch, &headings, mode, lang, &cancel,
+                        match translate::translate_batch_with_glossary(
+                            &mut session,
+                            &doc.title,
+                            &batch,
+                            &headings,
+                            mode,
+                            lang,
+                            &glossary,
+                            &cancel,
                         ) {
                             Ok(units) => {
                                 let _ = state.library.add_translations(&id, mode, lang, &units);
                                 if let Some(job) =
-                                    state
-                                        .jobs
-                                        .lock()
-                                        .unwrap()
-                                        .get_mut(&(id.clone(), mode, lang))
+                                    state.jobs().get_mut(&(id.clone(), mode, lang))
                                 {
-                                    job.done += batch.len();
+                                    if Arc::ptr_eq(&job.cancel, &cancel) {
+                                        job.done += batch.len();
+                                    }
                                 }
                             }
                             Err(e) => {
-                                first_error.lock().unwrap().get_or_insert(e);
+                                first_error.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
                                 cancel.store(true, Ordering::Relaxed);
                                 return;
                             }
@@ -710,20 +983,1956 @@ pub fn start_translation(
                     }
                 });
             }
-        });
-        let error = first_error.into_inner().unwrap();
+        })));
+        let mut error = first_error.into_inner().unwrap_or_else(|e| e.into_inner());
+        if crashed.is_err() {
+            cancel.store(true, Ordering::Relaxed);
+            error.get_or_insert_with(|| "Translation stopped unexpectedly. Try again".to_string());
+        }
         if has_styles(mode, lang) && redo && error.is_none() && !cancel.load(Ordering::Relaxed) {
             let _ = state.library.set_style(&id, translate::STYLE);
         }
-        if let Some(job) = state
-            .jobs
-            .lock()
-            .unwrap()
-            .get_mut(&(id.clone(), mode, lang))
-        {
-            job.running = false;
-            job.error = error;
+        if let Some(job) = state.jobs().get_mut(&(id.clone(), mode, lang)) {
+            if Arc::ptr_eq(&job.cancel, &cancel) {
+                job.running = false;
+                job.error = error;
+            }
         }
     });
+    Ok(())
+}
+
+// ---- Zotero integration & annotations -------------------------------------------------------
+
+#[tauri::command]
+pub fn zotero_config(state: State<'_, Arc<AppState>>) -> zotero::Config {
+    state.zotero.config()
+}
+
+#[tauri::command]
+pub fn zotero_set_settings(
+    state: State<'_, Arc<AppState>>,
+    settings: zotero::Settings,
+) -> Result<zotero::Config, String> {
+    state.zotero.save_settings(&settings)?;
+    Ok(state.zotero.config())
+}
+
+/// Saves (or with an empty string, removes) the Zotero API key. When a new key is saved, queries
+/// `/keys/{key}` to auto-populate the user ID and username when possible.
+#[tauri::command]
+pub async fn zotero_set_key(
+    state: State<'_, Arc<AppState>>,
+    key: String,
+) -> Result<zotero::Config, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let trimmed = key.trim();
+        if trimmed.is_empty() {
+            state.zotero.set_key(None)?;
+            return Ok(state.zotero.config());
+        }
+        state.zotero.set_key(Some(trimmed))?;
+        if let Ok(info) = zotero::verify_key(trimmed) {
+            let mut s = state.zotero.settings();
+            s.user_id = info.user_id;
+            s.username = info.username;
+            let _ = state.zotero.save_settings(&s);
+        }
+        Ok(state.zotero.config())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn zotero_pick_local_dir(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<zotero::Config>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let state = state.inner().clone();
+    blocking(move || {
+        let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|_| "Couldn't read the folder path".to_string())?;
+        let mut s = state.zotero.settings();
+        s.local_dir = path.display().to_string();
+        state.zotero.save_settings(&s)?;
+        Ok(Some(state.zotero.config()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn zotero_open_key_page(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(zotero::ZOTERO_KEY_PAGE, None::<&str>)
+        .map_err(|_| "Couldn't open the browser".to_string())
+}
+
+#[tauri::command]
+pub fn zotero_set_webdav_password(
+    state: State<'_, Arc<AppState>>,
+    password: String,
+) -> Result<zotero::Config, String> {
+    state
+        .zotero
+        .set_webdav_password((!password.is_empty()).then_some(password.as_str()))?;
+    Ok(state.zotero.config())
+}
+
+#[tauri::command]
+pub async fn zotero_test_webdav(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::test_webdav(&state.zotero)).await
+}
+
+#[tauri::command]
+pub async fn zotero_test(state: State<'_, Arc<AppState>>) -> Result<zotero::KeyInfo, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let key = state
+            .zotero
+            .key()
+            .ok_or_else(|| "Add a Zotero API key in Zotero settings".to_string())?;
+        let info = zotero::verify_key(&key)?;
+        let mut s = state.zotero.settings();
+        if s.user_id.trim().is_empty() || s.user_id != info.user_id {
+            s.user_id = info.user_id.clone();
+            s.username = info.username.clone();
+            let _ = state.zotero.save_settings(&s);
+        }
+        Ok(info)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn zotero_collections(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<zotero::Collection>, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::list_collections(&state.zotero)).await
+}
+
+#[tauri::command]
+pub async fn zotero_items(
+    state: State<'_, Arc<AppState>>,
+    collection: Option<String>,
+    query: Option<String>,
+    start: usize,
+    limit: Option<usize>,
+) -> Result<zotero::ItemsPage, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        zotero::list_items(
+            &state.zotero,
+            collection.as_deref(),
+            query.as_deref(),
+            start,
+            limit.unwrap_or(40),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn zotero_update_item(
+    state: State<'_, Arc<AppState>>,
+    item_key: String,
+    patch: zotero::UpdateItemInput,
+) -> Result<zotero::ZoteroItem, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::update_item(&state.library, &state.zotero, &item_key, patch)).await
+}
+
+#[tauri::command]
+pub async fn zotero_delete_item(
+    state: State<'_, Arc<AppState>>,
+    item_key: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
+        {
+            let jobs = state.jobs();
+            for ((id, _, _), job) in jobs.iter() {
+                if id == &doc_id {
+                    job.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        zotero::delete_item(&state.library, &state.zotero, &item_key)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn zotero_restore_item(
+    state: State<'_, Arc<AppState>>,
+    item_key: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::restore_item(&state.zotero, &item_key)).await
+}
+
+#[tauri::command]
+pub async fn zotero_delete_item_permanently(
+    state: State<'_, Arc<AppState>>,
+    item_key: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::delete_item_permanently(&state.library, &state.zotero, &item_key))
+        .await
+}
+
+#[tauri::command]
+pub async fn zotero_empty_trash(state: State<'_, Arc<AppState>>) -> Result<usize, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::empty_trash(&state.library, &state.zotero)).await
+}
+
+#[tauri::command]
+pub async fn zotero_all_items(
+    state: State<'_, Arc<AppState>>,
+    force: Option<bool>,
+) -> Result<Vec<zotero::ZoteroItem>, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::list_all_items(&state.zotero, force.unwrap_or(false))).await
+}
+
+#[tauri::command]
+pub async fn zotero_merge_duplicates(
+    state: State<'_, Arc<AppState>>,
+    primary_key: String,
+    trash_keys: Vec<String>,
+    patch: zotero::UpdateItemInput,
+) -> Result<zotero::ZoteroItem, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        zotero::merge_duplicates(&state.library, &state.zotero, &primary_key, trash_keys, patch)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoteroSavedDoc {
+    pub meta: Meta,
+    pub item: zotero::ZoteroItem,
+}
+
+#[tauri::command]
+pub async fn zotero_add_existing_doc(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    collections: Vec<String>,
+) -> Result<ZoteroSavedDoc, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let (meta, item) =
+            zotero::add_existing_doc_to_zotero(&state.library, &state.zotero, &doc_id, &collections)?;
+        artifact::migrate_doc_id(&state.app_data, &doc_id, &meta.id);
+        Ok(ZoteroSavedDoc { meta, item })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn zotero_batch_modify(
+    state: State<'_, Arc<AppState>>,
+    input: zotero::BatchModifyInput,
+) -> Result<Vec<zotero::ZoteroItem>, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::batch_modify_items(&state.zotero, input)).await
+}
+
+#[tauri::command]
+pub async fn zotero_batch_delete(
+    state: State<'_, Arc<AppState>>,
+    item_keys: Vec<String>,
+) -> Result<usize, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        {
+            let jobs = state.jobs();
+            for k in &item_keys {
+                let doc_id = format!("zotero-{}", k.to_ascii_lowercase());
+                for ((id, _, _), job) in jobs.iter() {
+                    if id == &doc_id {
+                        job.cancel.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        zotero::batch_delete_items(&state.library, &state.zotero, item_keys)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_text_file(
+    app: tauri::AppHandle,
+    default_name: String,
+    content: String,
+    ext: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let mut builder = app.dialog().file().set_file_name(&default_name);
+        if let Some(ref e) = ext {
+            let clean = e.trim().trim_start_matches('.');
+            if !clean.is_empty() {
+                builder = builder.add_filter(clean.to_uppercase(), &[clean]);
+            }
+        }
+        let Some(picked) = builder.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|_| "Couldn't read the chosen file path".to_string())?;
+        std::fs::write(&path, content.as_bytes())
+            .map_err(|_| "Couldn't save the file".to_string())?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn zotero_create_collection(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+    parent_key: Option<String>,
+) -> Result<zotero::Collection, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::create_collection(&state.zotero, &name, parent_key.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn zotero_rename_collection(
+    state: State<'_, Arc<AppState>>,
+    col_key: String,
+    name: String,
+) -> Result<zotero::Collection, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::rename_collection(&state.zotero, &col_key, &name)).await
+}
+
+#[tauri::command]
+pub async fn zotero_delete_collection(
+    state: State<'_, Arc<AppState>>,
+    col_key: String,
+    delete_items: Option<bool>,
+) -> Result<zotero::DeleteCollectionResult, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let res = zotero::delete_collection(
+            &state.library,
+            &state.zotero,
+            &col_key,
+            delete_items.unwrap_or(false),
+        )?;
+        if !res.deleted_items.is_empty() {
+            let deleted: std::collections::HashSet<&str> =
+                res.deleted_items.iter().map(String::as_str).collect();
+            let jobs = state.jobs();
+            for ((id, _, _), job) in jobs.iter() {
+                if deleted.contains(id.as_str()) {
+                    job.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        Ok(res)
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+pub enum ZoteroImportEvent {
+    Stage { stage: String },
+}
+
+#[tauri::command]
+pub async fn zotero_import(
+    state: State<'_, Arc<AppState>>,
+    item_key: String,
+    attachment_key: Option<String>,
+    title: Option<String>,
+    arxiv_id: Option<String>,
+    doi: Option<String>,
+    url: Option<String>,
+    on_event: tauri::ipc::Channel<ZoteroImportEvent>,
+) -> Result<zotero::ImportResult, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        zotero::import_item_with_progress(
+            &state.library,
+            &state.zotero,
+            &item_key,
+            attachment_key.as_deref(),
+            title.as_deref(),
+            arxiv_id.as_deref(),
+            doi.as_deref(),
+            url.as_deref(),
+            |stage| {
+                let _ = on_event.send(ZoteroImportEvent::Stage {
+                    stage: stage.to_string(),
+                });
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn paper_zotero_link(state: State<'_, Arc<AppState>>, doc_id: String) -> Option<ZoteroLink> {
+    state.library.zotero_link(&doc_id)
+}
+
+#[tauri::command]
+pub fn annotations_list(state: State<'_, Arc<AppState>>, doc_id: String) -> Vec<Annotation> {
+    state
+        .library
+        .annotations(&doc_id)
+        .into_iter()
+        .filter(|a| a.sync_state != SyncState::PendingDelete)
+        .collect()
+}
+
+#[tauri::command]
+pub fn annotation_create(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    input: CreateAnnotationInput,
+) -> Result<Annotation, String> {
+    let link = state.library.zotero_link(&doc_id);
+    let pdf_map = state.library.pdf_map(&doc_id);
+    let created = annotations::create_local(input, link.as_ref(), pdf_map.as_ref());
+    let mut all = state.library.annotations(&doc_id);
+    all.push(created.clone());
+    state.library.set_annotations(&doc_id, &all)?;
+    Ok(created)
+}
+
+#[tauri::command]
+pub fn annotation_update(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    id: String,
+    patch: UpdateAnnotationInput,
+) -> Result<Annotation, String> {
+    let mut all = state.library.annotations(&doc_id);
+    let Some(ann) = all.iter_mut().find(|a| a.id == id) else {
+        return Err("Couldn't find the annotation".into());
+    };
+    if let Some(kind) = patch.annotation_type {
+        ann.annotation_type = kind;
+    }
+    if let Some(c) = patch.color {
+        ann.color = annotations::normalize_color(&c);
+    }
+    if let Some(c) = patch.comment {
+        ann.comment = c.trim().to_string();
+    }
+    if let Some(t) = patch.text {
+        ann.text = t.trim().to_string();
+    }
+    if let Some(tags) = patch.tags {
+        ann.tags = tags
+            .into_iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+    }
+    ann.date_modified = annotations::now_iso();
+    if ann.zotero_key.is_some() && ann.sync_state == SyncState::Synced {
+        ann.sync_state = SyncState::PendingUpdate;
+    }
+    let updated = ann.clone();
+    state.library.set_annotations(&doc_id, &all)?;
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn annotation_delete(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    id: String,
+) -> Result<(), String> {
+    let mut all = state.library.annotations(&doc_id);
+    let mut found = false;
+    all.retain_mut(|ann| {
+        if ann.id != id {
+            return true;
+        }
+        found = true;
+        if ann.zotero_key.is_some() {
+            ann.sync_state = SyncState::PendingDelete;
+            ann.date_modified = annotations::now_iso();
+            true
+        } else {
+            false
+        }
+    });
+    if !found {
+        return Err("Couldn't find the annotation".into());
+    }
+    state.library.set_annotations(&doc_id, &all)
+}
+
+#[tauri::command]
+pub async fn annotations_sync(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+) -> Result<SyncSummary, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::sync_paper_annotations(&state.library, &state.zotero, &doc_id)).await
+}
+
+// ---- Storage & cache management -------------------------------------------------------------
+
+#[tauri::command]
+pub async fn storage_summary(
+    state: State<'_, Arc<AppState>>,
+) -> Result<storage::StorageSummary, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(storage::inspect(&state.library))).await
+}
+
+#[tauri::command]
+pub async fn storage_clear_cache(
+    state: State<'_, Arc<AppState>>,
+    target: String,
+    paper_id: Option<String>,
+    keep_unsynced_notes: Option<bool>,
+) -> Result<storage::ClearResult, String> {
+    let state = state.inner().clone();
+    blocking(move || match target.as_str() {
+        "images" => Ok(storage::clear_images(&state.library, paper_id.as_deref())),
+        "ai" => Ok(storage::clear_ai_cache(&state.library, paper_id.as_deref())),
+        "translations" => {
+            if let Some(ref pid) = paper_id {
+                let jobs = state.jobs();
+                for ((id, _, _), job) in jobs.iter() {
+                    if id == pid {
+                        job.cancel.store(true, Ordering::Relaxed);
+                    }
+                }
+            } else {
+                state.cancel_all();
+            }
+            Ok(storage::clear_translations(
+                &state.library,
+                paper_id.as_deref(),
+            ))
+        }
+        "memory" => {
+            zotero::clear_caches();
+            llm::clear_caches();
+            Ok(storage::ClearResult {
+                removed_files: 0,
+                freed_bytes: 0,
+                summary: storage::inspect(&state.library),
+            })
+        }
+        "all-papers" => {
+            state.cancel_all();
+            Ok(storage::clear_all_papers(
+                &state.library,
+                keep_unsynced_notes.unwrap_or(true),
+            ))
+        }
+        _ => Err("Unknown cache target".into()),
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn storage_restore_images(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<Option<Doc>, String> {
+    let state = state.inner().clone();
+    blocking(move || storage::restore_images(&state.library, &state.zotero, &id)).await
+}
+
+#[tauri::command]
+pub async fn paper_reload_components(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<Doc, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        // Sync annotations with Zotero first so no local highlights/notes are lost during reload.
+        if state.library.zotero_link(&id).is_some() {
+            let _ = zotero::sync_paper_annotations(&state.library, &state.zotero, &id);
+        }
+        storage::reload_components(&state.library, &state.zotero, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn paper_refetch_source(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<Doc, String> {
+    // Cancel any active translation jobs for this paper before replacing its cached document.
+    {
+        let jobs = state.jobs();
+        for ((doc_id, _, _), job) in jobs.iter() {
+            if doc_id == &id {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    let state = state.inner().clone();
+    blocking(move || {
+        // Always sync annotations with Zotero first before re-fetching the original source.
+        if state.library.zotero_link(&id).is_some() {
+            let _ = zotero::sync_paper_annotations(&state.library, &state.zotero, &id);
+        }
+        storage::refetch_source(&state.library, &state.zotero, &id)
+    })
+    .await
+}
+
+/// Returns a formatted BibTeX citation for a library paper: prefers Zotero's official BibTeX
+/// export (when linked), then arXiv's official `/bibtex/<id>`, with an offline synthesized fallback.
+#[tauri::command]
+pub async fn paper_bibtex(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let doc = state.library.doc(&doc_id)?;
+        if let Some(link) = state.library.zotero_link(&doc_id) {
+            if let Some(bib) = zotero::fetch_item_bibtex(&state.zotero, &link.item_key) {
+                return Ok(bib);
+            }
+        }
+        let arxiv_id = doc_id
+            .strip_prefix("arxiv-")
+            .map(|s| s.replace('_', "/"))
+            .or_else(|| arxiv::parse_id(&doc.source))
+            .or_else(|| arxiv::find_id_in_text(&doc.source));
+        if let Some(ref aid) = arxiv_id {
+            if let Some(bib) = arxiv::fetch_bibtex(aid) {
+                return Ok(bib);
+            }
+        }
+        // Offline / local PDF fallback: synthesize a clean, valid BibTeX entry.
+        let key_base: String = doc
+            .title
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(24)
+            .collect::<String>()
+            .to_lowercase();
+        let cite_key = if key_base.is_empty() {
+            "paper".to_string()
+        } else {
+            key_base
+        };
+        let clean_title = doc.title.replace(['{', '}'], "");
+        if let Some(aid) = arxiv_id {
+            Ok(format!(
+                "@misc{{{cite_key},\n  title={{{{{clean_title}}}}},\n  eprint={{{aid}}},\n  archivePrefix={{arXiv}},\n  url={{https://arxiv.org/abs/{aid}}}\n}}"
+            ))
+        } else {
+            Ok(format!(
+                "@misc{{{cite_key},\n  title={{{{{clean_title}}}}}\n}}"
+            ))
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn storage_open_folder(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = state
+        .library
+        .root()
+        .parent()
+        .unwrap_or_else(|| state.library.root());
+    app.opener()
+        .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|_| "Couldn't open the data folder".to_string())
+}
+
+// ---- Native macOS PDFKit embedded PDFView ---------------------------------------------------
+
+#[tauri::command]
+pub async fn paper_pdf_native_open(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    dark: bool,
+) -> Result<usize, String> {
+    let state = state.inner().clone();
+    let path = blocking(move || {
+        zotero::resolve_pdf_file_for_doc(&state.library, &state.zotero, &doc_id)
+    })
+    .await?;
+    crate::pdfkit::pdfview_open(&window, &path, x, y, w, h, dark)
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_frame(
+    window: tauri::WebviewWindow,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    hidden: bool,
+    dark: bool,
+) {
+    crate::pdfkit::pdfview_set_frame(&window, x, y, w, h, hidden, dark);
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_zoom(window: tauri::WebviewWindow, action: i32) {
+    crate::pdfkit::pdfview_zoom(&window, action);
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_close(window: tauri::WebviewWindow) {
+    crate::pdfkit::pdfview_close(&window);
+}
+
+#[tauri::command]
+pub async fn paper_pdf_open_external(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let state = state.inner().clone();
+    let path = blocking(move || {
+        zotero::resolve_pdf_file_for_doc(&state.library, &state.zotero, &doc_id)
+    })
+    .await?;
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|_| "Couldn't open the PDF in Preview".to_string())
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_selection(
+    window: tauri::WebviewWindow,
+    clear_after: Option<bool>,
+) -> Result<Option<crate::pdfkit::PdfSelection>, String> {
+    crate::pdfkit::pdfview_get_selection(&window, clear_after.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_find(window: tauri::WebviewWindow, needles: Vec<String>) -> Result<u32, String> {
+    crate::pdfkit::pdfview_find(&window, &needles)
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_visible_text(
+    window: tauri::WebviewWindow,
+) -> Result<Option<crate::pdfkit::PdfVisibleText>, String> {
+    crate::pdfkit::pdfview_visible_text(&window)
+}
+
+#[tauri::command]
+pub fn paper_pdf_native_set_annotations(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+) {
+    let anns = state.library.annotations(&doc_id);
+    crate::pdfkit::pdfview_set_annotations(&window, &anns);
+}
+
+// ---- Zotero Rich Child Notes (HTML <-> Markdown) -------------------------------------------
+
+#[tauri::command]
+pub async fn paper_notes_list(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+) -> Result<Vec<zotero::PaperNote>, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::list_paper_notes(&state.library, &state.zotero, &doc_id)).await
+}
+
+#[tauri::command]
+pub async fn paper_note_save(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    note_id: Option<String>,
+    markdown: String,
+) -> Result<zotero::PaperNote, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        zotero::save_paper_note(
+            &state.library,
+            &state.zotero,
+            &doc_id,
+            note_id.as_deref(),
+            &markdown,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn paper_note_delete(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    note_id: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::delete_paper_note(&state.library, &state.zotero, &doc_id, &note_id))
+        .await
+}
+
+// ---- Browser Connector Export (Chrome/Arc/Brave Manifest V3) -------------------------------
+
+#[tauri::command]
+pub fn install_browser_connector(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let base = state
+        .library
+        .root()
+        .parent()
+        .unwrap_or_else(|| state.library.root());
+    let dir = base.join("browser-connector");
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| "Couldn't create browser connector folder".to_string())?;
+    let manifest = r#"{
+  "manifest_version": 3,
+  "name": "Save to Readdikulus",
+  "version": "1.0.0",
+  "description": "One-click save the current arXiv / DOI / PDF paper into Readdikulus & Zotero.",
+  "permissions": ["activeTab"],
+  "action": {
+    "default_title": "Save to Readdikulus"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
+"#;
+    let bg = r#"chrome.action.onClicked.addListener((tab) => {
+  if (!tab || !tab.url) return;
+  const target = "readdikulus://add?url=" + encodeURIComponent(tab.url);
+  chrome.tabs.update(tab.id, { url: target });
+});
+"#;
+    std::fs::write(dir.join("manifest.json"), manifest)
+        .and_then(|_| std::fs::write(dir.join("background.js"), bg))
+        .map_err(|_| "Couldn't write browser connector files".to_string())?;
+    let path_str = dir.to_string_lossy().into_owned();
+    let _ = app.opener().open_path(path_str.clone(), None::<&str>);
+    Ok(path_str)
+}
+
+// ---- Global Full-Text Search ---------------------------------------------------------------
+
+#[tauri::command]
+pub async fn library_search_fulltext(
+    state: State<'_, Arc<AppState>>,
+    query: String,
+    lang: String,
+    limit: Option<usize>,
+) -> Result<Vec<storage::FullTextHit>, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    let state = state.inner().clone();
+    blocking(move || Ok(storage::search_fulltext(&state.library, &query, lang, limit.unwrap_or(30))))
+        .await
+}
+
+// ---- Multi-Paper Comparison AI Survey ------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareRequestPaper {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub year: String,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    #[serde(default)]
+    pub venue: String,
+    #[serde(default)]
+    pub doi: String,
+    #[serde(default)]
+    pub url: String,
+}
+
+#[tauri::command]
+pub async fn ai_compare_papers(
+    state: State<'_, Arc<AppState>>,
+    papers: Vec<CompareRequestPaper>,
+    question: String,
+    history: Vec<recommend::Turn>,
+    lang: String,
+    on_event: tauri::ipc::Channel<AskEvent>,
+) -> Result<AskReply, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    let state = state.inner().clone();
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "compare");
+        let backend = state.backend()?;
+        let mut inputs: Vec<ask::ComparePaperInput> = Vec::with_capacity(papers.len());
+        for p in papers.into_iter().take(6) {
+            let text = match state.library.doc(&p.id) {
+                Ok(doc) => ask::doc_digest(&doc),
+                Err(_) => format!(
+                    "Title: {}\nAuthors: {}\nYear: {}\nVenue: {}\nDOI: {}\nURL: {}\n(Full text not downloaded locally yet; compare based on bibliographic info and note what is missing.)",
+                    p.title,
+                    p.authors.join(", "),
+                    p.year,
+                    p.venue,
+                    p.doi,
+                    p.url
+                ),
+            };
+            let mut highlights: Vec<String> = state
+                .library
+                .annotations(&p.id)
+                .into_iter()
+                .filter_map(|a| {
+                    let s = if a.comment.is_empty() {
+                        a.text
+                    } else if a.text.is_empty() {
+                        a.comment
+                    } else {
+                        format!("{} (Note: {})", a.text, a.comment)
+                    };
+                    (!s.trim().is_empty()).then_some(s)
+                })
+                .collect();
+            for n in zotero::load_local_notes(&state.library, &p.id) {
+                if !n.markdown.trim().is_empty() {
+                    highlights.push(n.markdown);
+                }
+            }
+            inputs.push(ask::ComparePaperInput {
+                id: p.id,
+                title: p.title,
+                year: p.year,
+                authors: p.authors,
+                venue: p.venue,
+                text,
+                highlights,
+            });
+        }
+        let reply = ask::compare_papers_stream(&backend, &inputs, &question, &history, lang, |chunk| {
+            let _ = on_event.send(AskEvent::Delta {
+                text: chunk.to_string(),
+            });
+        })?;
+        Ok(AskReply { reply })
+    })
+    .await
+}
+
+// ---- Per-Paper Translation Glossary & Single-Unit Retry ------------------------------------
+
+#[tauri::command]
+pub fn glossary_get(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: String,
+) -> Result<Vec<translate::GlossaryEntry>, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    Ok(state.library.glossary(&doc_id, lang))
+}
+
+#[tauri::command]
+pub fn glossary_set(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: String,
+    entries: Vec<translate::GlossaryEntry>,
+) -> Result<Vec<translate::GlossaryEntry>, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    let clean: Vec<translate::GlossaryEntry> = entries
+        .into_iter()
+        .filter(|e| !e.term.trim().is_empty() && !e.translation.trim().is_empty())
+        .map(|e| translate::GlossaryEntry {
+            term: e.term.trim().to_string(),
+            translation: e.translation.trim().to_string(),
+        })
+        .collect();
+    state.library.set_glossary(&doc_id, lang, &clean)?;
+    Ok(clean)
+}
+
+#[tauri::command]
+pub async fn glossary_extract(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: String,
+) -> Result<Vec<translate::GlossaryEntry>, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    let state = state.inner().clone();
+    blocking(move || {
+        let _usage = crate::usage::scope(Some(&doc_id), "glossary");
+        let doc = state.library.doc(&doc_id)?;
+        let backend = state.backend()?;
+        let sample = ask::doc_digest(&doc);
+        let extracted = translate::extract_glossary(&backend, &doc.title, &sample, lang)?;
+        state.library.set_glossary(&doc_id, lang, &extracted)?;
+        Ok(extracted)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn translation_retry_unit(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    unit_id: u32,
+    mode: Mode,
+    lang: String,
+) -> Result<Vec<String>, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    let state = state.inner().clone();
+    blocking(move || {
+        let _usage = crate::usage::scope(Some(&id), "translate");
+        let doc = state.library.doc(&id)?;
+        let unit = doc
+            .units()
+            .into_iter()
+            .find(|u| u.id == unit_id)
+            .cloned()
+            .ok_or_else(|| "Paragraph not found".to_string())?;
+        let headings = doc.heading_ids();
+        let glossary = state.library.glossary(&id, lang);
+        let backend = state.backend()?;
+        let mut session = llm::WorkerSession::new(&backend);
+        let cancel = AtomicBool::new(false);
+        let out = translate::translate_batch_with_glossary(
+            &mut session,
+            &doc.title,
+            std::slice::from_ref(&unit),
+            &headings,
+            mode,
+            lang,
+            &glossary,
+            &cancel,
+        )?;
+        let translated = out
+            .into_iter()
+            .next()
+            .ok_or_else(|| "Translation returned empty".to_string())?;
+        state
+            .library
+            .add_translations(&id, mode, lang, std::slice::from_ref(&translated))?;
+        Ok(translated.sentences)
+    })
+    .await
+}
+
+// ---- Security (Keychain), Settings Backup/Restore & Diagnostics -----------------------------
+
+#[tauri::command]
+pub async fn keychain_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::keychain::KeychainStatus, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let app_data = state
+            .library
+            .root()
+            .parent()
+            .unwrap_or_else(|| state.library.root());
+        Ok(crate::keychain::status(app_data))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn keychain_import_legacy(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::keychain::KeychainStatus, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let app_data = state
+            .library
+            .root()
+            .parent()
+            .unwrap_or_else(|| state.library.root());
+        let _ = crate::keychain::import_legacy_keychain()?;
+        Ok(crate::keychain::status(app_data))
+    })
+    .await
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsBackup {
+    pub app: String,
+    pub version: String,
+    pub exported_at: u64,
+    pub llm_settings: llm::Settings,
+    pub zotero_settings: zotero::Settings,
+    #[serde(default)]
+    pub client_prefs: serde_json::Value,
+}
+
+#[tauri::command]
+pub fn settings_backup_export(
+    state: State<'_, Arc<AppState>>,
+    client_prefs: serde_json::Value,
+) -> Result<String, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup = SettingsBackup {
+        app: "Readdikulus".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        exported_at: now,
+        llm_settings: state.llm.settings(),
+        zotero_settings: state.zotero.settings(),
+        client_prefs,
+    };
+    serde_json::to_string_pretty(&backup).map_err(|_| "Couldn't serialize settings backup".into())
+}
+
+#[tauri::command]
+pub fn settings_backup_import(
+    state: State<'_, Arc<AppState>>,
+    json: String,
+) -> Result<serde_json::Value, String> {
+    let backup: SettingsBackup = serde_json::from_str(&json)
+        .map_err(|_| "Invalid Readdikulus backup file (expected JSON)".to_string())?;
+    state.llm.save_settings(&backup.llm_settings)?;
+    state.llm.reset_switch();
+    state.zotero.save_settings(&backup.zotero_settings)?;
+    Ok(backup.client_prefs)
+}
+
+#[tauri::command]
+pub async fn diagnostics_report(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let app_data = state
+            .library
+            .root()
+            .parent()
+            .unwrap_or_else(|| state.library.root());
+        let kc = crate::keychain::status(app_data);
+        let llm_s = state.llm.settings();
+        let llm_st = llm::status(&llm_s, &state.llm);
+        let z_cfg = state.zotero.config();
+        let storage_sum = storage::inspect(&state.library);
+        let os_ver = std::process::Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| std::env::consts::OS.to_string());
+
+        let mb = |b: u64| format!("{:.2} MB", b as f64 / (1024.0 * 1024.0));
+        let lines = vec![
+            "# Readdikulus Diagnostics Report".to_string(),
+            String::new(),
+            format!("- **Version**: v{}", env!("CARGO_PKG_VERSION")),
+            "- **Bundle ID**: `app.readdikulus.desktop`".to_string(),
+            format!("- **Platform**: macOS {} ({})", os_ver, std::env::consts::ARCH),
+            format!("- **Data directory**: `{}`", app_data.display()),
+            String::new(),
+            "## Security & Credential Vault".to_string(),
+            format!("- **Encrypted local vault active**: {}", kc.active),
+            format!(
+                "- **Stored vault accounts**: {}",
+                if kc.stored_accounts.is_empty() {
+                    "none".into()
+                } else {
+                    kc.stored_accounts.join(", ")
+                }
+            ),
+            format!(
+                "- **Legacy plaintext secret files remaining**: {}",
+                kc.plaintext_files_remaining
+            ),
+            String::new(),
+            "## AI Backend".to_string(),
+            format!("- **Provider**: {:?} ({})", llm_st.provider, llm_st.label),
+            format!(
+                "- **Model**: {}",
+                if llm_st.model.is_empty() {
+                    "default"
+                } else {
+                    llm_st.model.as_str()
+                }
+            ),
+            format!(
+                "- **Effort**: {}",
+                if llm_st.effort.is_empty() {
+                    "default"
+                } else {
+                    llm_st.effort.as_str()
+                }
+            ),
+            format!("- **Configured backups**: {}", llm_s.backups.len()),
+            format!(
+                "- **Problem**: {}",
+                llm_st
+                    .problem
+                    .map(|p| format!("{p:?}"))
+                    .unwrap_or_else(|| "none".into())
+            ),
+            String::new(),
+            "## Zotero Integration".to_string(),
+            format!("- **Configured**: {}", state.zotero.is_configured()),
+            format!("- **User ID set**: {}", !z_cfg.settings.user_id.trim().is_empty()),
+            format!("- **Local Zotero storage found**: {}", z_cfg.local_storage_found),
+            format!("- **WebDAV configured**: {}", z_cfg.webdav_configured),
+            format!("- **Auto-sync annotations**: {}", z_cfg.settings.auto_sync),
+            String::new(),
+            "## Local Cache & Library".to_string(),
+            format!("- **Total disk usage**: {}", mb(storage_sum.total_bytes)),
+            format!(
+                "- **Documents**: {} ({})",
+                storage_sum.documents_count,
+                mb(storage_sum.documents_bytes)
+            ),
+            format!(
+                "- **Embedded images**: {} ({})",
+                storage_sum.images_count,
+                mb(storage_sum.images_bytes)
+            ),
+            format!(
+                "- **Translations**: {} ({})",
+                storage_sum.translations_count,
+                mb(storage_sum.translations_bytes)
+            ),
+            format!(
+                "- **AI summaries/roadmaps**: {} ({})",
+                storage_sum.ai_cache_count,
+                mb(storage_sum.ai_cache_bytes)
+            ),
+            format!(
+                "- **Annotations**: {} ({})",
+                storage_sum.annotations_count,
+                mb(storage_sum.annotations_bytes)
+            ),
+            String::new(),
+            "*(No API keys, passwords, or private document contents are included in this report.)*"
+                .to_string(),
+        ];
+        Ok(lines.join("\n"))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn set_window_appearance(window: tauri::WebviewWindow, dark: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        crate::glass::set_window_appearance(&window, dark);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, dark);
+    }
+}
+
+#[tauri::command]
+pub async fn prompts_list(lang: Lang) -> Result<Vec<prompts::PromptDoc>, String> {
+    blocking(move || Ok(prompts::list(lang))).await
+}
+
+#[tauri::command]
+pub async fn prompt_revise(
+    state: State<'_, Arc<AppState>>,
+    id: prompts::PromptId,
+    feedback: String,
+    lang: Lang,
+) -> Result<prompts::PromptRevision, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let backend = state.backend()?;
+        prompts::revise_with_agent(id, &feedback, lang, &backend)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn prompt_undo(id: prompts::PromptId, lang: Lang) -> Result<prompts::PromptDoc, String> {
+    blocking(move || prompts::undo(id, lang)).await
+}
+
+#[tauri::command]
+pub async fn prompt_reset(id: prompts::PromptId, lang: Lang) -> Result<prompts::PromptDoc, String> {
+    blocking(move || prompts::reset(id, lang)).await
+}
+
+#[tauri::command]
+pub async fn prompts_reset_all(lang: Lang) -> Result<Vec<prompts::PromptDoc>, String> {
+    blocking(move || prompts::reset_all(lang)).await
+}
+
+// ---- v1.2.0 Hybrid Local Semantic Search ----------------------------------------------------
+
+#[tauri::command]
+pub async fn library_search_hybrid(
+    state: State<'_, Arc<AppState>>,
+    query: String,
+    lang: Lang,
+    limit: Option<usize>,
+) -> Result<Vec<hybrid::HybridHit>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(hybrid::search_hybrid(&state.library, &query, lang, limit.unwrap_or(30)))).await
+}
+
+// ---- v1.5.0 AI Resources, Literature Matrix, Synthesis Notes & Citation Graph ---------------
+
+#[tauri::command]
+pub async fn paper_resources(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+) -> Result<Vec<resources::PaperResource>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let doc = state.library.doc(&doc_id)?;
+        Ok(resources::extract_resources(&doc))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn matrix_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<matrix::MatrixSummary>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(matrix::list(&state.app_data))).await
+}
+
+#[tauri::command]
+pub async fn matrix_delete(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || matrix::delete(&state.app_data, &id)).await
+}
+
+#[tauri::command]
+pub async fn matrix_load(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    name: String,
+) -> Result<matrix::LiteratureMatrix, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(matrix::load(&state.app_data, &id, &name))).await
+}
+
+#[tauri::command]
+pub async fn matrix_save(
+    state: State<'_, Arc<AppState>>,
+    matrix: matrix::LiteratureMatrix,
+) -> Result<matrix::LiteratureMatrix, String> {
+    let state = state.inner().clone();
+    blocking(move || matrix::save(&state.app_data, matrix)).await
+}
+
+#[tauri::command]
+pub async fn matrix_extract_row(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    columns: Vec<matrix::MatrixColumn>,
+    lang: Lang,
+) -> Result<HashMap<String, matrix::MatrixCell>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let doc = state
+            .library
+            .doc(&doc_id)
+            .map_err(|_| "Paper is not downloaded locally yet — open it once first".to_string())?;
+        let backend = state.backend()?;
+        matrix::extract_row(&backend, &doc, &columns, lang)
+    })
+    .await
+}
+
+fn gather_evidence_snippets(state: &AppState, paper_ids: &[String]) -> Vec<synthesis::EvidenceSnippet> {
+    let mut out = Vec::new();
+    let metas: HashMap<String, Meta> = state
+        .library
+        .list()
+        .into_iter()
+        .map(|m| (m.id.clone(), m))
+        .collect();
+    for pid in paper_ids {
+        let title = metas
+            .get(pid)
+            .map(|m| m.title.clone())
+            .unwrap_or_else(|| pid.clone());
+        let year = pid
+            .strip_prefix("arxiv-")
+            .and_then(|s| s.get(..2))
+            .and_then(|yy| yy.parse::<i32>().ok())
+            .map(|yy| if yy >= 90 { format!("{}", 1900 + yy) } else { format!("{}", 2000 + yy) })
+            .unwrap_or_default();
+        for ann in state.library.annotations(pid) {
+            if ann.text.trim().is_empty() && ann.comment.trim().is_empty() {
+                continue;
+            }
+            let anchor = if !ann.page_label.trim().is_empty() {
+                format!("p. {}", ann.page_label.trim())
+            } else {
+                format!("ann:{}", ann.id)
+            };
+            out.push(synthesis::EvidenceSnippet {
+                paper_id: pid.clone(),
+                title: title.clone(),
+                year: year.clone(),
+                anchor,
+                quote: ann.text,
+                comment: ann.comment,
+            });
+        }
+        for note in zotero::load_local_notes(&state.library, pid) {
+            if note.markdown.trim().is_empty() {
+                continue;
+            }
+            out.push(synthesis::EvidenceSnippet {
+                paper_id: pid.clone(),
+                title: title.clone(),
+                year: year.clone(),
+                anchor: "note".into(),
+                quote: note.markdown,
+                comment: String::new(),
+            });
+        }
+        // If no highlights/notes exist yet for this paper, include its abstract/lead snippet so drafting still works!
+        if !out.iter().any(|s| s.paper_id == *pid) {
+            if let Ok(doc) = state.library.doc(pid) {
+                let lead: String = ask::doc_digest(&doc).chars().take(1200).collect();
+                if !lead.trim().is_empty() {
+                    out.push(synthesis::EvidenceSnippet {
+                        paper_id: pid.clone(),
+                        title: doc.title,
+                        year,
+                        anchor: "§1".into(),
+                        quote: lead,
+                        comment: String::new(),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn synthesis_list(state: State<'_, Arc<AppState>>) -> Result<Vec<synthesis::SynthesisNote>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(synthesis::list(&state.app_data))).await
+}
+
+#[tauri::command]
+pub async fn synthesis_save(
+    state: State<'_, Arc<AppState>>,
+    note: synthesis::SynthesisNote,
+) -> Result<synthesis::SynthesisNote, String> {
+    let state = state.inner().clone();
+    blocking(move || synthesis::save(&state.app_data, note)).await
+}
+
+#[tauri::command]
+pub async fn synthesis_delete(state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || synthesis::delete(&state.app_data, &id)).await
+}
+
+fn gather_paper_contexts(state: &AppState, paper_ids: &[String], prefer_tables: bool) -> Vec<synthesis::PaperContext> {
+    let ids: Vec<&String> = paper_ids.iter().take(8).collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let budget_total = if prefer_tables { 36_000 } else { 28_000 };
+    let per_paper_budget = (budget_total / ids.len()).clamp(4_000, budget_total);
+    let mut out = Vec::new();
+    for pid in ids {
+        let Ok(doc) = state.library.doc(pid) else {
+            continue;
+        };
+        let year = pid
+            .strip_prefix("arxiv-")
+            .and_then(|s| s.get(..2))
+            .and_then(|yy| yy.parse::<i32>().ok())
+            .map(|yy| if yy >= 90 { format!("{}", 1900 + yy) } else { format!("{}", 2000 + yy) })
+            .unwrap_or_default();
+        let raw = if prefer_tables {
+            matrix::matrix_digest(&doc)
+        } else {
+            ask::doc_digest(&doc)
+        };
+        let digest: String = raw.chars().take(per_paper_budget).collect();
+        let res_links: Vec<synthesis::PaperResourceRef> = resources::extract_resources(&doc)
+            .into_iter()
+            .map(|r| synthesis::PaperResourceRef {
+                kind: r.kind,
+                url: r.url,
+            })
+            .collect();
+        if !digest.trim().is_empty() {
+            out.push(synthesis::PaperContext {
+                paper_id: pid.clone(),
+                title: doc.title,
+                year,
+                digest,
+                resources: res_links,
+            });
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn synthesis_draft(
+    state: State<'_, Arc<AppState>>,
+    topic: String,
+    paper_ids: Vec<String>,
+    lang: Lang,
+    kind: Option<String>,
+    instruction: Option<String>,
+    existing_note: Option<String>,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let kind_str = kind.as_deref().unwrap_or("note");
+        let prefer_tables = matches!(kind_str, "experiment" | "analysis" | "review");
+        let papers = gather_paper_contexts(&state, &paper_ids, prefer_tables);
+        let snippets = gather_evidence_snippets(&state, &paper_ids);
+        let backend = state.backend()?;
+        synthesis::draft_with_agent(
+            &backend,
+            &topic,
+            kind_str,
+            instruction.as_deref().unwrap_or(""),
+            existing_note.as_deref().unwrap_or(""),
+            &papers,
+            &snippets,
+            lang,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn synthesis_verify(
+    state: State<'_, Arc<AppState>>,
+    markdown: String,
+    paper_ids: Vec<String>,
+    lang: Lang,
+) -> Result<Vec<synthesis::ClaimCheck>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let papers = gather_paper_contexts(&state, &paper_ids, true);
+        let snippets = gather_evidence_snippets(&state, &paper_ids);
+        let backend = state.backend()?;
+        synthesis::verify_with_agent(&backend, &markdown, &papers, &snippets, lang)
+    })
+    .await
+}
+
+// ---- Interactive Paper Visual Explainer Artifacts ------------------------------------------
+
+#[tauri::command]
+pub async fn artifact_load(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: Lang,
+) -> Result<Option<artifact::PaperArtifact>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(artifact::load(&state.app_data, &doc_id, lang))).await
+}
+
+#[tauri::command]
+pub async fn artifact_generate(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: Lang,
+    instruction: Option<String>,
+    theme: Option<String>,
+    fresh: Option<bool>,
+) -> Result<artifact::PaperArtifact, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let doc = state
+            .library
+            .doc(&doc_id)
+            .map_err(|_| "Paper is not downloaded locally yet — open it once first".to_string())?;
+        let _usage = crate::usage::scope(Some(&doc_id), "artifact");
+        let backend = state.backend()?;
+        artifact::generate_or_revise(
+            &state.app_data,
+            &backend,
+            &doc,
+            lang,
+            instruction.as_deref().unwrap_or(""),
+            theme.as_deref().unwrap_or("light"),
+            fresh.unwrap_or(false),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn artifact_undo(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: Lang,
+) -> Result<Option<artifact::PaperArtifact>, String> {
+    let state = state.inner().clone();
+    blocking(move || artifact::undo(&state.app_data, &doc_id, lang)).await
+}
+
+#[tauri::command]
+pub async fn artifact_delete(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: Lang,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || artifact::delete(&state.app_data, &doc_id, lang)).await
+}
+
+// ---- Dedicated 0→1 Experiment Analysis & Reproduction Playbook Workspace -------------------
+
+#[tauri::command]
+pub async fn experiment_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<experiment::ExperimentPlan>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(experiment::list(&state.app_data))).await
+}
+
+#[tauri::command]
+pub async fn experiment_save(
+    state: State<'_, Arc<AppState>>,
+    plan: experiment::ExperimentPlan,
+) -> Result<experiment::ExperimentPlan, String> {
+    let state = state.inner().clone();
+    blocking(move || experiment::save(&state.app_data, plan)).await
+}
+
+#[tauri::command]
+pub async fn experiment_delete(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || experiment::delete(&state.app_data, &id)).await
+}
+
+#[tauri::command]
+pub async fn experiment_generate(
+    state: State<'_, Arc<AppState>>,
+    topic: String,
+    paper_ids: Vec<String>,
+    lang: Lang,
+    focus: Option<String>,
+    instruction: Option<String>,
+    existing_note: Option<String>,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let papers = gather_paper_contexts(&state, &paper_ids, true);
+        let snippets = gather_evidence_snippets(&state, &paper_ids);
+        let backend = state.backend()?;
+        experiment::generate_with_agent(
+            &backend,
+            &topic,
+            focus.as_deref().unwrap_or("full"),
+            instruction.as_deref().unwrap_or(""),
+            existing_note.as_deref().unwrap_or(""),
+            &papers,
+            &snippets,
+            lang,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn experiment_verify(
+    state: State<'_, Arc<AppState>>,
+    markdown: String,
+    paper_ids: Vec<String>,
+    lang: Lang,
+) -> Result<Vec<synthesis::ClaimCheck>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let papers = gather_paper_contexts(&state, &paper_ids, true);
+        let snippets = gather_evidence_snippets(&state, &paper_ids);
+        let backend = state.backend()?;
+        experiment::verify_with_agent(&backend, &markdown, &papers, &snippets, lang)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRoadmapSummary {
+    pub doc_id: String,
+    pub seed_title: String,
+    pub title: String,
+    pub stage_count: usize,
+    pub item_count: usize,
+    pub created_at: u64,
+}
+
+#[tauri::command]
+pub async fn roadmap_list(
+    state: State<'_, Arc<AppState>>,
+    lang: Lang,
+) -> Result<Vec<SavedRoadmapSummary>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let metas: HashMap<String, String> = state
+            .library
+            .list()
+            .into_iter()
+            .map(|m| (m.id, m.title))
+            .collect();
+        let list = state
+            .library
+            .list_roadmaps(lang)
+            .into_iter()
+            .map(|(doc_id, rm)| {
+                let item_count = rm.stages.iter().map(|s| s.items.len()).sum();
+                let seed_title = metas
+                    .get(&doc_id)
+                    .cloned()
+                    .unwrap_or_else(|| rm.title.clone());
+                SavedRoadmapSummary {
+                    doc_id,
+                    seed_title,
+                    title: rm.title,
+                    stage_count: rm.stages.len(),
+                    item_count,
+                    created_at: rm.created_at,
+                }
+            })
+            .collect();
+        Ok(list)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn ai_chat_load(state: State<'_, Arc<AppState>>) -> Result<Option<String>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let path = state.app_data.join("ai_chat.json");
+        match std::fs::read_to_string(&path) {
+            Ok(s) if !s.trim().is_empty() => Ok(Some(s)),
+            _ => Ok(None),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn ai_chat_save(
+    state: State<'_, Arc<AppState>>,
+    payload: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let path = state.app_data.join("ai_chat.json");
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, payload.as_bytes())
+            .map_err(|_| "Couldn't write AI chat history".to_string())?;
+        std::fs::rename(&tmp, &path)
+            .map_err(|_| "Couldn't save AI chat history".to_string())?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn library_citation_graph(
+    state: State<'_, Arc<AppState>>,
+    zotero_items: Option<Vec<graph::ZoteroGraphSeed>>,
+    collection_key: Option<String>,
+    fetch_remote: Option<bool>,
+    retry_ids: Option<Vec<String>>,
+) -> Result<graph::CitationGraph, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let items = zotero_items.unwrap_or_default();
+        let retries = retry_ids.unwrap_or_default();
+        let configured = state.zotero.settings().local_dir;
+        let local_dir = if configured.trim().is_empty() {
+            crate::zotero::detect_local_dir().unwrap_or_default()
+        } else {
+            configured
+        };
+        Ok(graph::build_full_graph(
+            &state.app_data,
+            &state.library,
+            &items,
+            collection_key.as_deref(),
+            fetch_remote.unwrap_or(false),
+            &retries,
+            Some(local_dir.as_str()),
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn graph_openalex_key_status() -> Result<bool, String> {
+    blocking(|| Ok(graph::openalex_key_set())).await
+}
+
+#[tauri::command]
+pub async fn graph_set_openalex_key(key: String) -> Result<bool, String> {
+    blocking(move || {
+        graph::set_openalex_key(&key)?;
+        Ok(graph::openalex_key_set())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn graph_add_manual_edge(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    target: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || graph::add_manual_edge(&state.app_data, &source, &target)).await
+}
+
+#[tauri::command]
+pub async fn graph_remove_manual_edge(
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    target: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || graph::remove_manual_edge(&state.app_data, &source, &target)).await
+}
+
+#[tauri::command]
+pub async fn graph_set_subfield(
+    state: State<'_, Arc<AppState>>,
+    paper_id: String,
+    subfield: String,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || graph::set_subfield_override(&state.app_data, &paper_id, &subfield)).await
+}
+
+#[tauri::command]
+pub async fn graph_ai_domains_load(
+    state: State<'_, Arc<AppState>>,
+) -> Result<graph::AiDomainPlan, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(graph::load_ai_domains(&state.app_data))).await
+}
+
+#[tauri::command]
+pub async fn graph_ai_classify(
+    state: State<'_, Arc<AppState>>,
+    papers: Vec<graph::ClassifyPaperInput>,
+    lang: String,
+) -> Result<graph::AiDomainPlan, String> {
+    let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
+    let state = state.inner().clone();
+    blocking(move || {
+        let backend = state.backend()?;
+        graph::ai_classify_domains(&state.app_data, &backend, &papers, lang)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn graph_custom_domains_load(
+    state: State<'_, Arc<AppState>>,
+) -> Result<graph::CustomDomainConfig, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(graph::load_custom_domains(&state.app_data))).await
+}
+
+#[tauri::command]
+pub async fn graph_custom_domains_save(
+    state: State<'_, Arc<AppState>>,
+    config: graph::CustomDomainConfig,
+) -> Result<graph::CustomDomainConfig, String> {
+    let state = state.inner().clone();
+    blocking(move || graph::save_custom_domains(&state.app_data, &config)).await
+}
+
+#[tauri::command]
+pub async fn hot_papers_fetch(
+    interval: Option<String>,
+) -> Result<hotpapers::HotPapersFeed, String> {
+    let iv = interval.unwrap_or_else(|| "7d".to_string());
+    blocking(move || Ok(hotpapers::fetch_hot_papers(&iv))).await
+}
+
+/// AI usage estimates: this run, all time, by model and feature, and one paper's calls.
+#[tauri::command]
+pub async fn usage_summary(doc_id: Option<String>, limit: Option<usize>) -> Result<crate::usage::Summary, String> {
+    blocking(move || Ok(crate::usage::summary(doc_id.as_deref(), limit.unwrap_or(80).min(600)))).await
+}
+
+/// Forgets the recorded AI usage.
+#[tauri::command]
+pub async fn usage_clear() -> Result<(), String> {
+    blocking(|| {
+        crate::usage::clear();
+        Ok(())
+    })
+    .await
+}
+
+/// Opens a paper in a window of its own (a tab dragged out of the main window).
+#[tauri::command]
+pub async fn open_paper_window(app: tauri::AppHandle, doc_id: String, title: String) -> Result<(), String> {
+    use std::sync::atomic::AtomicUsize;
+    use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+    static SEQ: AtomicUsize = AtomicUsize::new(1);
+    let label = format!("paper-{}", SEQ.fetch_add(1, Ordering::Relaxed));
+    let init = format!(
+        "window.__READDIKULUS_DETACHED__ = {};",
+        serde_json::json!({ "docId": doc_id, "title": title })
+    );
+    let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+        .title(if title.trim().is_empty() { "Readdikulus" } else { title.trim() })
+        .inner_size(1120.0, 840.0)
+        .min_inner_size(820.0, 560.0)
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .transparent(true)
+        .initialization_script(&init)
+        .build()
+        .map_err(|e| format!("Couldn't open a new window: {e}"))?;
+    crate::glass::apply_window_glass(&win);
     Ok(())
 }

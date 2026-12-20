@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 static NUMBERED_HEADING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[A-H](?:\.\d{1,2}){0,2}|[IVX]{1,5}\.)\s+[A-Z][^.!?]*$",
+        r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[A-H](?:\.\d{1,2}){0,2}\.?|[IVX]{1,5}\.)\s+[A-Z][^.!?]*$",
     )
     .unwrap()
 });
@@ -34,7 +34,57 @@ const NAMED_HEADINGS: &[&str] = &[
 ];
 
 fn is_reference_heading(s: &str) -> bool {
-    matches!(s.to_lowercase().as_str(), "references" | "bibliography")
+    let bare = s.trim().trim_end_matches([':', '.']).to_lowercase();
+    if matches!(
+        bare.as_str(),
+        "references" | "bibliography" | "reference list" | "references and notes"
+    ) {
+        return true;
+    }
+    // Also match numbered reference headings like `7 References` or `8. Bibliography`.
+    let rest = bare
+        .split_once(char::is_whitespace)
+        .filter(|(prefix, _)| {
+            let p = prefix.trim_end_matches('.');
+            !p.is_empty() && p.chars().all(|c| c.is_ascii_digit() || matches!(c, 'i' | 'v' | 'x' | 'l' | 'c'))
+        })
+        .map(|(_, r)| r.trim())
+        .unwrap_or("");
+    matches!(
+        rest,
+        "references" | "bibliography" | "reference list" | "references and notes"
+    )
+}
+
+/// True when a line inside the References section is a genuine post-references section heading
+/// (such as `Appendix`, `Supplementary Material`, or `A. Implementation Details`), NOT a numbered
+/// bibliography item (`1. Author...`) or author-initial line (`A. Vaswani, ...`).
+fn is_post_refs_heading(line: &str) -> Option<u8> {
+    let s = line.trim();
+    if s.is_empty() || s.len() > 80 {
+        return None;
+    }
+    let bare = s.trim_end_matches(':').to_lowercase();
+    if matches!(
+        bare.as_str(),
+        "appendix" | "supplementary" | "supplementary material" | "acknowledgments" | "acknowledgements"
+    ) {
+        return Some(2);
+    }
+    // Reject anything that looks like a bibliography entry (commas, 4-digit years, `[N]`, `N. `).
+    if s.starts_with('[')
+        || s.contains(',')
+        || s.chars().next().is_some_and(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    if s.split_whitespace().count() <= 8
+        && s.len() <= 70
+        && (bare.starts_with("appendix ") || bare.starts_with("supplementary "))
+    {
+        return Some(2);
+    }
+    None
 }
 
 fn heading_level(line: &str) -> Option<u8> {
@@ -151,7 +201,7 @@ fn looks_tabular(lines: &[&str]) -> bool {
     let text: String = lines.concat();
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let total = text.chars().filter(|c| !c.is_whitespace()).count().max(1);
-    avg < 28 || letters * 100 / total < 55
+    avg < 20 || letters * 100 / total < 50
 }
 
 fn looks_like_title(s: &str) -> bool {
@@ -271,15 +321,19 @@ fn assemble(mut b: Builder, vocab: &HashSet<String>, chunks: Vec<Chunk>) -> Buil
         let mut body = &lines[..];
         let is_abstract = first.trim_end_matches(':').eq_ignore_ascii_case("abstract");
         // Front matter (title, authors, affiliations) has no section headings before the abstract.
+        // Inside References, never let numbered bibliography entries (`1. Author...`) or author
+        // initials (`A. Vaswani, ...`) be misclassified as section headings.
         let level = if in_front && !is_abstract {
             None
+        } else if in_refs {
+            is_post_refs_heading(first)
         } else {
             heading_level(first)
         };
         if let Some(level) = level {
             in_front = false;
             b.heading(level, first);
-            in_refs = is_reference_heading(first) || (in_refs && level > 2);
+            in_refs = is_reference_heading(first);
             body = &lines[1..];
             if body.is_empty() {
                 continue;
@@ -302,12 +356,54 @@ fn assemble(mut b: Builder, vocab: &HashSet<String>, chunks: Vec<Chunk>) -> Buil
     b
 }
 
-/// Reads the PDF from glyph positions (see [`layout`]). `None` when that finds no text.
-fn from_layout(bytes: &[u8]) -> Option<Builder> {
-    let owned = bytes.to_vec();
-    let pages = std::panic::catch_unwind(move || layout::glyphs(&owned))
-        .ok()?
-        .ok()?;
+/// Lenient fallback when `structure()` classifies every chunk as front matter or tabular
+/// (e.g. short-line slide decks, CJK/symbol-dense PDFs, or PDFs with unusual formatting).
+fn structure_lenient(text: &str) -> Builder {
+    let text = text.replace('\u{c}', "\n\n").replace("\r\n", "\n");
+    let mut b = Builder::default();
+    let mut para_lines: Vec<&str> = Vec::new();
+    let flush = |b: &mut Builder, lines: &mut Vec<&str>| {
+        if lines.is_empty() {
+            return;
+        }
+        let joined = lines
+            .iter()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        lines.clear();
+        let norm = normalize(&joined);
+        if norm.is_empty() {
+            return;
+        }
+        if b.title.is_empty() && looks_like_title(&norm) {
+            b.title = norm.clone();
+            b.heading(1, &norm);
+        } else if is_reference_heading(&norm) {
+            b.heading(2, &norm);
+        } else {
+            b.para(&norm);
+        }
+    };
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            flush(&mut b, &mut para_lines);
+        } else if !PAGE_NOISE.is_match(trimmed) {
+            para_lines.push(trimmed);
+            if para_lines.len() >= 12 {
+                flush(&mut b, &mut para_lines);
+            }
+        }
+    }
+    flush(&mut b, &mut para_lines);
+    b
+}
+
+/// Builds structured blocks and a PDF word coordinate map from extracted page glyphs.
+fn assemble_from_pages(pages: Vec<layout::Page>) -> Option<(Builder, crate::pdfmap::PdfMap)> {
+    let map = crate::pdfmap::from_pages(&pages);
     let mut b = Builder::default();
     let items = layout::items(pages, &mut b);
     let text: String = items
@@ -319,22 +415,176 @@ fn from_layout(bytes: &[u8]) -> Option<Builder> {
         .collect();
     let vocab = vocabulary(&text);
     let b = assemble(b, &vocab, layout_chunks(&items));
-    (b.translatable_count() > 0).then_some(b)
+    (b.translatable_count() > 0).then_some((b, map))
+}
+
+/// Reads the PDF from glyph positions (see [`layout`]). `None` when that finds no text or panics.
+fn from_layout_with_map(bytes: &[u8]) -> Option<(Builder, crate::pdfmap::PdfMap)> {
+    let owned = bytes.to_vec();
+    std::panic::catch_unwind(move || {
+        let pages = layout::glyphs(&owned).ok()?;
+        assemble_from_pages(pages)
+    })
+    .ok()
+    .flatten()
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Builder, String> {
-    if let Some(b) = from_layout(bytes) {
-        return Ok(b);
+    Ok(parse_with_map(bytes)?.0)
+}
+
+/// Prose text of a parsed paper (translatable units plus static text), for quality checks.
+fn plain_of(b: &Builder) -> String {
+    let mut out = String::new();
+    for blk in &b.blocks {
+        match blk {
+            Block::Heading { unit, .. } | Block::Para { unit } => {
+                for s in &unit.sentences {
+                    out.push_str(s);
+                    out.push(' ');
+                }
+            }
+            Block::Static { text, code: false } => {
+                out.push_str(text);
+                out.push(' ');
+            }
+            _ => {}
+        }
     }
+    out
+}
+
+/// How readable extracted text looks, from 0 (garbage) to 1. Broken font maps show up as
+/// private-use glyphs or symbol soup, and lost word spacing as very long "words".
+fn text_quality(text: &str) -> f32 {
+    let mut total = 0usize;
+    let mut bad = 0usize;
+    for c in text.chars().filter(|c| !c.is_whitespace()) {
+        total += 1;
+        let odd = matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+            || (!c.is_alphanumeric() && !c.is_ascii_punctuation() && !"–—‘’“”•·…°±×÷≤≥≈∞∑∏∫√∂∇∈∉⊂⊆∪∩→←↔⇒⇔αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ⟦⟧€£¥§¶†‡′″‰№™©®".contains(c));
+        if odd {
+            bad += 1;
+        }
+    }
+    if total < 200 {
+        return if total == 0 { 0.0 } else { 0.5 };
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let long = words.iter().filter(|w| w.chars().count() > 28 && !w.contains("://")).count();
+    let odd_ratio = bad as f32 / total as f32;
+    let long_ratio = long as f32 / words.len().max(1) as f32;
+    (1.0 - odd_ratio * 4.0 - long_ratio * 6.0).clamp(0.0, 1.0)
+}
+
+struct Candidate {
+    builder: Builder,
+    map: Option<crate::pdfmap::PdfMap>,
+    quality: f32,
+    chars: usize,
+}
+
+impl Candidate {
+    fn new(builder: Builder, map: Option<crate::pdfmap::PdfMap>) -> Self {
+        let text = plain_of(&builder);
+        Candidate { quality: text_quality(&text), chars: text.chars().filter(|c| !c.is_whitespace()).count(), builder, map }
+    }
+    /// Readable text wins; between similarly readable results the one that kept more text does.
+    fn beats(&self, other: &Candidate) -> bool {
+        if (self.quality - other.quality).abs() > 0.08 {
+            return self.quality > other.quality;
+        }
+        self.chars as f32 > other.chars as f32 * 1.6
+    }
+}
+
+fn pdfkit_candidate(bytes: &[u8]) -> Option<Candidate> {
+    let extracted = crate::pdfkit::extract(bytes)?;
+    let map = crate::pdfmap::from_pages(&extracted.pages);
+    let has_words = map.pages.iter().any(|p| !p.words.is_empty());
+    let plain = extracted.plain_text.clone();
+    if let Some((b, layout_map)) = std::panic::catch_unwind(move || assemble_from_pages(extracted.pages))
+        .ok()
+        .flatten()
+    {
+        return Some(Candidate::new(b, Some(layout_map)));
+    }
+    if plain.trim().is_empty() {
+        return None;
+    }
+    let b = std::panic::catch_unwind(|| {
+        let b = structure(&plain);
+        if b.translatable_count() > 0 { b } else { structure_lenient(&plain) }
+    })
+    .ok()?;
+    (b.translatable_count() > 0).then(|| Candidate::new(b, has_words.then_some(map)))
+}
+
+fn pdf_extract_candidate(bytes: &[u8]) -> Result<Candidate, String> {
     let owned = bytes.to_vec();
     let text = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem(&owned))
         .map_err(|_| "Can't read this PDF".to_string())?
         .map_err(|_| "Can't read this PDF (it may be encrypted or damaged)".to_string())?;
-    let b = structure(&text);
+    let b = std::panic::catch_unwind(|| {
+        let b = structure(&text);
+        if b.translatable_count() > 0 { b } else { structure_lenient(&text) }
+    })
+    .map_err(|_| "Can't read this PDF".to_string())?;
     if b.translatable_count() == 0 {
         return Err("No text found in the PDF (it may be a scan)".into());
     }
-    Ok(b)
+    Ok(Candidate::new(b, None))
+}
+
+fn looks_encrypted(bytes: &[u8]) -> bool {
+    let tail = &bytes[bytes.len().saturating_sub(4096)..];
+    let head = &bytes[..bytes.len().min(4096)];
+    [tail, head].iter().any(|part| part.windows(8).any(|w| w == b"/Encrypt"))
+}
+
+/// Parses a PDF into OpenPaper blocks and also returns its PDF word coordinate map (when layout
+/// extraction succeeded) for Zotero annotation positioning.
+///
+/// Three extractors are tried: our glyph-layout reader, Apple's PDFKit (handles malformed content
+/// streams, unusual CMaps and Type3 fonts) and `pdf-extract`. The first readable result is used;
+/// when it looks damaged (broken font maps, lost spacing, or far less text than the pages hold)
+/// the next one is tried and the most readable wins.
+pub fn parse_with_map(bytes: &[u8]) -> Result<(Builder, Option<crate::pdfmap::PdfMap>), String> {
+    if bytes.len() < 5 || !bytes[..bytes.len().min(1024)].windows(5).any(|w| w == b"%PDF-") {
+        return Err("This file isn't a PDF".into());
+    }
+    let mut best: Option<Candidate> = from_layout_with_map(bytes).map(|(b, m)| Candidate::new(b, Some(m)));
+    let pages = best.as_ref().and_then(|c| c.map.as_ref()).map(|m| m.pages.len()).unwrap_or(0);
+    let good_enough = |c: &Candidate| c.quality >= 0.9 && (pages == 0 || c.chars >= pages * 300 || c.chars >= 20_000);
+    if best.as_ref().is_some_and(good_enough) {
+        let c = best.unwrap();
+        return Ok((c.builder, c.map));
+    }
+    if let Some(k) = pdfkit_candidate(bytes) {
+        if best.as_ref().is_none_or(|b| k.beats(b)) {
+            best = Some(k);
+        }
+    }
+    if best.as_ref().is_some_and(|c| c.quality >= 0.75) {
+        let c = best.unwrap();
+        return Ok((c.builder, c.map));
+    }
+    match pdf_extract_candidate(bytes) {
+        Ok(e) => {
+            if best.as_ref().is_none_or(|b| e.beats(b)) {
+                best = Some(e);
+            }
+        }
+        Err(err) if best.is_none() => {
+            if looks_encrypted(bytes) {
+                return Err("This PDF is password-protected or encrypted. Open it in Preview, export an unlocked copy, and try again".into());
+            }
+            return Err(err);
+        }
+        Err(_) => {}
+    }
+    let c = best.ok_or_else(|| "No text found in the PDF (it may be a scan)".to_string())?;
+    Ok((c.builder, c.map))
 }
 
 #[cfg(test)]
@@ -413,5 +663,41 @@ mod tests {
             join_lines(&["a task-", "specific head"], &vocab),
             "a task-specific head"
         );
+    }
+
+    #[test]
+    fn quality_flags_broken_font_maps_and_lost_spacing() {
+        let good = "The model learns a representation of each token and attends to the others. ".repeat(10);
+        assert!(text_quality(&good) > 0.95);
+        let pua: String = good.chars().map(|c| if c.is_alphabetic() { '\u{E021}' } else { c }).collect();
+        assert!(text_quality(&pua) < 0.3);
+        let glued = "Themodellearnsarepresentationofeachtokenandattendstotheothers ".repeat(10);
+        assert!(text_quality(&glued) < 0.5);
+    }
+
+    #[test]
+    fn rejects_files_that_are_not_pdfs() {
+        assert!(parse_with_map(b"<html><body>Not found</body></html>").is_err());
+    }
+
+    #[test]
+    fn lenient_structure_recovers_short_line_pdfs() {
+        let short_lines = "Slide One\nIntro text\n10 20 30\nModel A\nAccuracy 95%\nConclusion\n";
+        let b = structure_lenient(short_lines);
+        assert!(b.translatable_count() > 0);
+    }
+
+    #[test]
+    fn numbered_and_initial_references_stay_static_inside_refs() {
+        let sample = "A Great Paper\n\nAbstract\n\nWe test references.\n\n1 Introduction\n\nSee [1] and [2].\n\n7 References\n\n1. A. Vaswani, N. Shazeer,\nAttention Is All You Need, 2017.\n\n2. B. Mildenhall, P. Srinivasan,\nNeRF: Representing Scenes, 2020.\n";
+        let b = structure(sample);
+        let refs_idx = b
+            .blocks
+            .iter()
+            .position(|blk| matches!(blk, Block::Heading { unit, .. } if unit.sentences[0].contains("References")))
+            .expect("References heading present");
+        let after = &b.blocks[refs_idx + 1..];
+        assert_eq!(after.len(), 2);
+        assert!(after.iter().all(|blk| matches!(blk, Block::Static { code: false, .. })));
     }
 }

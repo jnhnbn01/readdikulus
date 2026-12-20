@@ -1,13 +1,8 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 use std::sync::Arc;
 use tauri::Manager;
 
-/// macOS: the default app menu, except that File holds New Tab (⌘T) and Close Tab (⌘W), and
-/// Window has no Close Window, so ⌘W always means Close Tab. Both go to the webview as a `menu`
-/// event; with one tab left, Close Tab closes the window there. Windows has no app menu; the
-/// webview handles Ctrl+T and Ctrl+W itself.
-#[cfg(target_os = "macos")]
+/// macOS app menu: Settings (⌘,), New Tab (⌘T), and Close Tab (⌘W) are routed to the webview as
+/// `menu` events; with one tab left, Close Tab closes the window.
 fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{
         AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem as P, Submenu,
@@ -28,6 +23,8 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
                 true,
                 &[
                     &P::about(app, None, Some(about))?,
+                    &P::separator(app)?,
+                    &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
                     &P::separator(app)?,
                     &P::services(app, None)?,
                     &P::separator(app)?,
@@ -51,7 +48,7 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
                 "Edit",
                 true,
                 &[
-                    &P::undo(app, None)?,
+                    &MenuItem::with_id(app, "undo", "Undo", true, Some("CmdOrCtrl+Z"))?,
                     &P::redo(app, None)?,
                     &P::separator(app)?,
                     &P::cut(app, None)?,
@@ -68,22 +65,47 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
                 true,
                 &[&P::minimize(app, None)?, &P::maximize(app, None)?],
             )?,
-            &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?,
+            &Submenu::with_id_and_items(
+                app,
+                HELP_SUBMENU_ID,
+                "Help",
+                true,
+                &[&MenuItem::with_id(
+                    app,
+                    "shortcuts",
+                    "Keyboard Shortcuts",
+                    true,
+                    Some("CmdOrCtrl+/"),
+                )?],
+            )?,
         ],
     )
 }
 
 fn main() {
-    let builder = tauri::Builder::default();
-    #[cfg(target_os = "macos")]
-    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
-        use tauri::Emitter;
-        let id = event.id().as_ref();
-        if id == "new-tab" || id == "close-tab" {
-            let _ = app.emit("menu", id);
-        }
-    });
-    builder
+    // Migrate WKWebView localStorage before Tauri initializes the WebView under the new bundle ID.
+    openpaper::library::migrate_legacy_webkit();
+    tauri::Builder::default()
+        .menu(app_menu)
+        .on_menu_event(|app, event| {
+            use tauri::Emitter;
+            let id = event.id().as_ref();
+            if matches!(id, "new-tab" | "close-tab" | "settings" | "shortcuts" | "undo") {
+                // Only the window in front acts on ⌘T/⌘W/…; papers can be open in several windows.
+                let focused = app
+                    .webview_windows()
+                    .into_values()
+                    .find(|w| w.is_focused().unwrap_or(false));
+                match focused {
+                    Some(w) => {
+                        let _ = w.emit("menu", id);
+                    }
+                    None => {
+                        let _ = app.emit_to("main", "menu", id);
+                    }
+                }
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -93,6 +115,9 @@ fn main() {
                 eprintln!("could not move the old library: {e}");
             }
             app.manage(Arc::new(openpaper::AppState::new(data.join("papers"))?));
+            if let Some(win) = app.get_webview_window("main") {
+                openpaper::glass::apply_window_glass(&win);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -118,20 +143,143 @@ fn main() {
             openpaper::commands::gloss_selection,
             openpaper::commands::llm_test,
             openpaper::commands::open_arxiv_page,
+            openpaper::commands::open_external_url,
             openpaper::commands::translation_start,
             openpaper::commands::translation_redo,
             openpaper::commands::translation_status,
+            openpaper::commands::usage_summary,
+            openpaper::commands::usage_clear,
+            openpaper::commands::open_paper_window,
+            openpaper::commands::translation_active,
             openpaper::commands::translation_cancel,
             openpaper::commands::update_check,
             openpaper::commands::update_install,
             openpaper::commands::ask_claude,
+            openpaper::commands::library_ask,
             openpaper::commands::summarize_paper,
+            openpaper::commands::zotero_config,
+            openpaper::commands::zotero_set_settings,
+            openpaper::commands::zotero_set_key,
+            openpaper::commands::zotero_set_webdav_password,
+            openpaper::commands::zotero_test_webdav,
+            openpaper::commands::zotero_pick_local_dir,
+            openpaper::commands::zotero_open_key_page,
+            openpaper::commands::zotero_test,
+            openpaper::commands::zotero_collections,
+            openpaper::commands::zotero_create_collection,
+            openpaper::commands::zotero_rename_collection,
+            openpaper::commands::zotero_delete_collection,
+            openpaper::commands::zotero_items,
+            openpaper::commands::zotero_update_item,
+            openpaper::commands::zotero_delete_item,
+            openpaper::commands::zotero_restore_item,
+            openpaper::commands::zotero_delete_item_permanently,
+            openpaper::commands::zotero_empty_trash,
+            openpaper::commands::zotero_all_items,
+            openpaper::commands::zotero_merge_duplicates,
+            openpaper::commands::zotero_add_existing_doc,
+            openpaper::commands::zotero_batch_modify,
+            openpaper::commands::zotero_batch_delete,
+            openpaper::commands::save_text_file,
+            openpaper::commands::zotero_import,
+            openpaper::commands::paper_zotero_link,
+            openpaper::commands::annotations_list,
+            openpaper::commands::annotation_create,
+            openpaper::commands::annotation_update,
+            openpaper::commands::annotation_delete,
+            openpaper::commands::annotations_sync,
+            openpaper::commands::storage_summary,
+            openpaper::commands::storage_clear_cache,
+            openpaper::commands::storage_restore_images,
+            openpaper::commands::paper_reload_components,
+            openpaper::commands::paper_refetch_source,
+            openpaper::commands::paper_bibtex,
+            openpaper::commands::paper_pdf_native_open,
+            openpaper::commands::paper_pdf_native_frame,
+            openpaper::commands::paper_pdf_native_zoom,
+            openpaper::commands::paper_pdf_native_close,
+            openpaper::commands::paper_pdf_native_selection,
+            openpaper::commands::paper_pdf_native_set_annotations,
+            openpaper::commands::paper_pdf_native_find,
+            openpaper::commands::paper_pdf_native_visible_text,
+            openpaper::commands::paper_pdf_open_external,
+            openpaper::commands::paper_notes_list,
+            openpaper::commands::paper_note_save,
+            openpaper::commands::paper_note_delete,
+            openpaper::commands::install_browser_connector,
+            openpaper::commands::library_search_fulltext,
+            openpaper::commands::ai_compare_papers,
+            openpaper::commands::glossary_get,
+            openpaper::commands::glossary_set,
+            openpaper::commands::glossary_extract,
+            openpaper::commands::translation_retry_unit,
+            openpaper::commands::keychain_status,
+            openpaper::commands::keychain_import_legacy,
+            openpaper::commands::settings_backup_export,
+            openpaper::commands::settings_backup_import,
+            openpaper::commands::diagnostics_report,
+            openpaper::commands::set_window_appearance,
+            openpaper::commands::storage_open_folder,
+            openpaper::commands::prompts_list,
+            openpaper::commands::prompt_revise,
+            openpaper::commands::prompt_undo,
+            openpaper::commands::prompt_reset,
+            openpaper::commands::prompts_reset_all,
+            openpaper::commands::library_search_hybrid,
+            openpaper::commands::paper_resources,
+            openpaper::commands::matrix_list,
+            openpaper::commands::matrix_delete,
+            openpaper::commands::matrix_load,
+            openpaper::commands::matrix_save,
+            openpaper::commands::matrix_extract_row,
+            openpaper::commands::synthesis_list,
+            openpaper::commands::synthesis_save,
+            openpaper::commands::synthesis_delete,
+            openpaper::commands::synthesis_draft,
+            openpaper::commands::synthesis_verify,
+            openpaper::commands::artifact_load,
+            openpaper::commands::artifact_generate,
+            openpaper::commands::artifact_undo,
+            openpaper::commands::artifact_delete,
+            openpaper::commands::experiment_list,
+            openpaper::commands::experiment_save,
+            openpaper::commands::experiment_delete,
+            openpaper::commands::experiment_generate,
+            openpaper::commands::experiment_verify,
+            openpaper::commands::roadmap_list,
+            openpaper::commands::ai_chat_load,
+            openpaper::commands::ai_chat_save,
+            openpaper::commands::library_citation_graph,
+            openpaper::commands::graph_add_manual_edge,
+            openpaper::commands::graph_remove_manual_edge,
+            openpaper::commands::graph_set_subfield,
+            openpaper::commands::graph_openalex_key_status,
+            openpaper::commands::graph_set_openalex_key,
+            openpaper::commands::graph_ai_domains_load,
+            openpaper::commands::graph_ai_classify,
+            openpaper::commands::graph_custom_domains_load,
+            openpaper::commands::graph_custom_domains_save,
+            openpaper::commands::hot_papers_fetch,
         ])
         .build(tauri::generate_context!())
-        .expect("openpaper failed to start")
+        .expect("readdikulus failed to start")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                app.state::<Arc<openpaper::AppState>>().cancel_all();
+            use tauri::Emitter;
+            match event {
+                tauri::RunEvent::Exit => {
+                    app.state::<Arc<openpaper::AppState>>().cancel_all();
+                }
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Opened { urls } => {
+                    let list: Vec<String> = urls.iter().map(|u| u.to_string()).collect();
+                    if !list.is_empty() {
+                        let _ = app.emit_to("main", "open-url", list);
+                    }
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.set_focus();
+                    }
+                }
+                _ => {}
             }
         });
 }

@@ -1,0 +1,1065 @@
+//! Disk usage inspection and safe cache cleanup for OpenPaper's local data directory.
+
+use crate::annotations::SyncState;
+use crate::lang::Lang;
+use crate::library::{Library, Meta, roadmap_suffix, summary_suffix, translation_suffix};
+use crate::model::{Block, Doc};
+use crate::translate::Mode;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperStorage {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub added_at: u64,
+    pub total_bytes: u64,
+    pub doc_bytes: u64,
+    pub images_bytes: u64,
+    pub images_count: usize,
+    pub translations_bytes: u64,
+    pub ai_cache_bytes: u64,
+    pub annotations_bytes: u64,
+    pub has_zotero_link: bool,
+    pub unsynced_annotations: usize,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageSummary {
+    pub data_dir: String,
+    pub total_bytes: u64,
+    pub documents_bytes: u64,
+    pub documents_count: usize,
+    pub images_bytes: u64,
+    pub images_count: usize,
+    pub translations_bytes: u64,
+    pub translations_count: usize,
+    pub ai_cache_bytes: u64,
+    pub ai_cache_count: usize,
+    pub annotations_bytes: u64,
+    pub annotations_count: usize,
+    pub other_bytes: u64,
+    pub papers: Vec<PaperStorage>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearResult {
+    pub removed_files: usize,
+    pub freed_bytes: u64,
+    pub summary: StorageSummary,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileKind {
+    Doc,
+    Translation,
+    AiCache,
+    Annotation,
+    Other,
+}
+
+fn known_suffixes() -> (HashSet<String>, HashSet<String>) {
+    let mut tr = HashSet::new();
+    let mut ai = HashSet::new();
+    tr.insert("style".to_string());
+    for lang in Lang::ALL {
+        tr.insert(translation_suffix(Mode::Plain, lang));
+        tr.insert(translation_suffix(Mode::Easy, lang));
+        ai.insert(summary_suffix(lang));
+        ai.insert(roadmap_suffix(lang));
+    }
+    (tr, ai)
+}
+
+/// Splits `<id>.<suffix>.json` into `(id, kind)`.
+fn classify_paper_file<'a>(
+    file_name: &'a str,
+    tr_suffixes: &HashSet<String>,
+    ai_suffixes: &HashSet<String>,
+) -> Option<(&'a str, FileKind)> {
+    let stem = file_name.strip_suffix(".json")?;
+    if stem == "folders" {
+        return None;
+    }
+    // Check two-segment suffixes first (`ja.easy`, `ja.summary`, `ko.roadmap`, etc.).
+    let parts: Vec<&str> = stem.rsplitn(3, '.').collect();
+    if parts.len() == 3 {
+        let two = format!("{}.{}", parts[1], parts[0]);
+        if tr_suffixes.contains(&two) {
+            return Some((parts[2], FileKind::Translation));
+        }
+        if ai_suffixes.contains(&two) {
+            return Some((parts[2], FileKind::AiCache));
+        }
+    }
+    let (id, suffix) = stem.rsplit_once('.')?;
+    if id.is_empty() {
+        return None;
+    }
+    let kind = match suffix {
+        "doc" | "meta" | "pdfmap" | "zotero" => FileKind::Doc,
+        "annotations" => FileKind::Annotation,
+        s if tr_suffixes.contains(s) => FileKind::Translation,
+        s if ai_suffixes.contains(s) => FileKind::AiCache,
+        _ => FileKind::Other,
+    };
+    Some((id, kind))
+}
+
+fn file_size(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+/// Measures embedded figure image bytes and count stored inside `<id>.doc.json`.
+fn measure_doc_images(path: &Path) -> (u64, usize) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return (0, 0);
+    };
+    let Ok(doc) = serde_json::from_slice::<Doc>(&bytes) else {
+        return (0, 0);
+    };
+    let mut img_bytes = 0u64;
+    let mut img_count = 0usize;
+    for block in &doc.blocks {
+        match block {
+            Block::Figure { images, .. } => {
+                for img in images {
+                    if !img.is_empty() {
+                        // Account for JSON quotes + comma overhead alongside the base64 payload.
+                        img_bytes += (img.len() + 3) as u64;
+                        img_count += 1;
+                    }
+                }
+            }
+            Block::Table { rows, .. } => {
+                for row in rows {
+                    for cell in row {
+                        let mut rest = cell.as_str();
+                        while let Some(start) = rest.find("⟦IMG:data:") {
+                            let after = &rest[start + "⟦IMG:".len()..];
+                            let Some(end) = after.find('⟧') else { break };
+                            img_bytes += end as u64;
+                            img_count += 1;
+                            rest = &after[end + '⟧'.len_utf8()..];
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (img_bytes.min(bytes.len() as u64), img_count)
+}
+
+pub fn inspect(library: &Library) -> StorageSummary {
+    let papers_dir = library.root();
+    let app_data = papers_dir.parent().unwrap_or(papers_dir);
+    let (tr_suffixes, ai_suffixes) = known_suffixes();
+
+    let metas: HashMap<String, Meta> = library
+        .list()
+        .into_iter()
+        .map(|m| (m.id.clone(), m))
+        .collect();
+
+    #[derive(Default)]
+    struct Acc {
+        doc: u64,
+        img: u64,
+        img_count: usize,
+        tr: u64,
+        ai: u64,
+        ann: u64,
+    }
+    let mut per_paper: HashMap<String, Acc> = HashMap::new();
+    for id in metas.keys() {
+        per_paper.entry(id.clone()).or_default();
+    }
+
+    let mut documents_bytes = 0u64;
+    let mut documents_count = 0usize;
+    let mut images_bytes = 0u64;
+    let mut images_count = 0usize;
+    let mut translations_bytes = 0u64;
+    let mut translations_count = 0usize;
+    let mut ai_cache_bytes = 0u64;
+    let mut ai_cache_count = 0usize;
+    let mut annotations_bytes = 0u64;
+    let mut annotations_count = 0usize;
+    let mut other_bytes = 0u64;
+
+    if let Ok(entries) = std::fs::read_dir(papers_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let size = file_size(&path);
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some((id, kind)) = classify_paper_file(&name, &tr_suffixes, &ai_suffixes) {
+                let acc = per_paper.entry(id.to_string()).or_default();
+                match kind {
+                    FileKind::Doc => {
+                        if name.ends_with(".doc.json") {
+                            let (ib, ic) = measure_doc_images(&path);
+                            let text_bytes = size.saturating_sub(ib);
+                            acc.doc += text_bytes;
+                            acc.img += ib;
+                            acc.img_count += ic;
+                            documents_bytes += text_bytes;
+                            images_bytes += ib;
+                            images_count += ic;
+                            documents_count += 1;
+                        } else {
+                            acc.doc += size;
+                            documents_bytes += size;
+                        }
+                    }
+                    FileKind::Translation => {
+                        acc.tr += size;
+                        translations_bytes += size;
+                        if !name.ends_with(".style.json") {
+                            translations_count += 1;
+                        }
+                    }
+                    FileKind::AiCache => {
+                        acc.ai += size;
+                        ai_cache_bytes += size;
+                        ai_cache_count += 1;
+                    }
+                    FileKind::Annotation => {
+                        acc.ann += size;
+                        annotations_bytes += size;
+                        annotations_count += 1;
+                    }
+                    FileKind::Other => {
+                        other_bytes += size;
+                    }
+                }
+            } else {
+                other_bytes += size;
+            }
+        }
+    }
+
+    // Count top-level config files in app_data (excluding `papers/`).
+    if app_data != papers_dir {
+        if let Ok(entries) = std::fs::read_dir(app_data) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    other_bytes += file_size(&path);
+                }
+            }
+        }
+    }
+
+    let mut papers: Vec<PaperStorage> = per_paper
+        .into_iter()
+        .filter_map(|(id, acc)| {
+            let total = acc.doc + acc.img + acc.tr + acc.ai + acc.ann;
+            let meta = metas.get(&id);
+            if meta.is_none() && total == 0 {
+                return None;
+            }
+            let has_zotero_link = library.zotero_link(&id).is_some();
+            let unsynced_annotations = if acc.ann > 0 {
+                library
+                    .annotations(&id)
+                    .into_iter()
+                    .filter(|a| a.sync_state != SyncState::Synced)
+                    .count()
+            } else {
+                0
+            };
+            Some(PaperStorage {
+                title: meta.map(|m| m.title.clone()).unwrap_or_else(|| id.clone()),
+                source: meta.map(|m| m.source.clone()).unwrap_or_default(),
+                added_at: meta.map(|m| m.added_at).unwrap_or(0),
+                id,
+                total_bytes: total,
+                doc_bytes: acc.doc,
+                images_bytes: acc.img,
+                images_count: acc.img_count,
+                translations_bytes: acc.tr,
+                ai_cache_bytes: acc.ai,
+                annotations_bytes: acc.ann,
+                has_zotero_link,
+                unsynced_annotations,
+            })
+        })
+        .collect();
+
+    papers.sort_by(|a, b| {
+        b.total_bytes
+            .cmp(&a.total_bytes)
+            .then_with(|| b.added_at.cmp(&a.added_at))
+    });
+
+    let total_bytes = documents_bytes
+        + images_bytes
+        + translations_bytes
+        + ai_cache_bytes
+        + annotations_bytes
+        + other_bytes;
+
+    StorageSummary {
+        data_dir: app_data.display().to_string(),
+        total_bytes,
+        documents_bytes,
+        documents_count,
+        images_bytes,
+        images_count,
+        translations_bytes,
+        translations_count,
+        ai_cache_bytes,
+        ai_cache_count,
+        annotations_bytes,
+        annotations_count,
+        other_bytes,
+        papers,
+    }
+}
+
+fn remove_matching(
+    library: &Library,
+    predicate: impl Fn(&str, FileKind) -> bool,
+) -> (usize, u64) {
+    let papers_dir = library.root();
+    let (tr_suffixes, ai_suffixes) = known_suffixes();
+    let mut removed_files = 0usize;
+    let mut freed_bytes = 0u64;
+
+    if let Ok(entries) = std::fs::read_dir(papers_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some((id, kind)) = classify_paper_file(&name, &tr_suffixes, &ai_suffixes) {
+                if predicate(id, kind) {
+                    let size = file_size(&path);
+                    if std::fs::remove_file(&path).is_ok() {
+                        removed_files += 1;
+                        freed_bytes += size;
+                    }
+                }
+            }
+        }
+    }
+    (removed_files, freed_bytes)
+}
+
+/// Strips embedded figure images from `*.doc.json` files while preserving all text, captions,
+/// translations, and annotations.
+pub fn clear_images(library: &Library, paper_id: Option<&str>) -> ClearResult {
+    let papers_dir = library.root();
+    let mut removed_images = 0usize;
+    let mut freed_bytes = 0u64;
+
+    if let Ok(entries) = std::fs::read_dir(papers_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".doc.json") else {
+                continue;
+            };
+            if paper_id.is_some_and(|p| p != id) {
+                continue;
+            }
+            let before_size = file_size(&path);
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let Ok(mut doc) = serde_json::from_slice::<Doc>(&bytes) else {
+                continue;
+            };
+            let mut stripped = 0usize;
+            for block in &mut doc.blocks {
+                match block {
+                    Block::Figure { images, .. } => {
+                        if !images.is_empty() {
+                            stripped += images.len();
+                            images.clear();
+                        }
+                    }
+                    Block::Table { rows, .. } => {
+                        for row in rows.iter_mut() {
+                            for cell in row.iter_mut() {
+                                if !cell.contains("⟦IMG:data:") {
+                                    continue;
+                                }
+                                let mut out = String::with_capacity(cell.len());
+                                let mut rest = cell.as_str();
+                                while let Some(start) = rest.find("⟦IMG:") {
+                                    out.push_str(&rest[..start]);
+                                    let after = &rest[start + "⟦IMG:".len()..];
+                                    let Some(end) = after.find('⟧') else {
+                                        out.push_str(&rest[start..]);
+                                        rest = "";
+                                        break;
+                                    };
+                                    let payload = &after[..end];
+                                    if payload.starts_with("data:") {
+                                        stripped += 1;
+                                        out.push_str("⟦IMG:⟧");
+                                    } else {
+                                        out.push_str("⟦IMG:");
+                                        out.push_str(payload);
+                                        out.push('⟧');
+                                    }
+                                    rest = &after[end + '⟧'.len_utf8()..];
+                                }
+                                out.push_str(rest);
+                                *cell = out;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if stripped == 0 {
+                continue;
+            }
+            let Ok(new_bytes) = serde_json::to_vec(&doc) else {
+                continue;
+            };
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, &new_bytes)
+                .and_then(|_| std::fs::rename(&tmp, &path))
+                .is_ok()
+            {
+                removed_images += stripped;
+                freed_bytes += before_size.saturating_sub(new_bytes.len() as u64);
+            }
+        }
+    }
+
+    ClearResult {
+        removed_files: removed_images,
+        freed_bytes,
+        summary: inspect(library),
+    }
+}
+
+/// Strips lightweight inline Markdown wrappers and collapses whitespace so two versions of the
+/// same unit (e.g. before/after HTML formatting preservation) still match for translation remapping.
+fn normalize_unit_key(sentences: &[String]) -> String {
+    let joined = sentences.join(" ");
+    let mut out = String::with_capacity(joined.len());
+    let mut prev_space = true;
+    for ch in joined.chars() {
+        if matches!(ch, '*' | '`') {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Fetches a fresh parsed [`Doc`] for `id` from the richest available source (arXiv HTML with
+/// figures & inline formatting → arXiv PDF → Zotero storage/WebDAV/Cloud PDF → cached local PDF).
+fn fetch_fresh_source_doc(
+    library: &Library,
+    zotero_store: &crate::zotero::Store,
+    id: &str,
+    existing: &Doc,
+) -> Option<Doc> {
+    let arxiv_id = id
+        .strip_prefix("arxiv-")
+        .map(|s| s.replace('_', "/"))
+        .or_else(|| crate::arxiv::parse_id(&existing.source))
+        .or_else(|| crate::arxiv::find_id_in_text(&existing.source));
+
+    let has_images = |d: &Doc| {
+        d.blocks.iter().any(|b| match b {
+            Block::Figure { images, .. } => !images.is_empty(),
+            Block::Table { rows, .. } => rows
+                .iter()
+                .any(|r| r.iter().any(|c| c.contains("⟦IMG:data:") || c.contains("⟦IMG:http"))),
+            _ => false,
+        })
+    };
+
+    let mut fresh: Option<Doc> = None;
+    if let Some(ref aid) = arxiv_id {
+        fresh = crate::arxiv::fetch_html_only(aid).or_else(|| crate::arxiv::fetch(aid).ok());
+        // If arXiv HTML still has any empty figure or dropped `\bibliography` (e.g., arXiv PDF
+        // download failed or timed out), repair them using the already-available local/Zotero PDF.
+        if let Some(ref mut d) = fresh {
+            let needs_fig_repair = d.blocks.iter().any(|b| {
+                matches!(
+                    b,
+                    Block::Figure {
+                        images,
+                        caption: Some(_),
+                    } if images.is_empty()
+                )
+            });
+            let needs_ref_repair = !crate::arxiv::has_references_section(d)
+                && crate::arxiv::has_unresolved_bibtex_cites(d);
+            if needs_fig_repair || needs_ref_repair {
+                if let Ok(pdf_bytes) =
+                    crate::zotero::resolve_pdf_bytes_for_doc(library, zotero_store, id)
+                {
+                    if needs_fig_repair {
+                        crate::arxiv::repair_missing_figures_from_pdf(d, &pdf_bytes);
+                    }
+                    if needs_ref_repair {
+                        crate::arxiv::repair_missing_references_from_pdf(d, &pdf_bytes);
+                    }
+                }
+            }
+        }
+    }
+    if fresh.as_ref().is_none_or(|d| !has_images(d)) {
+        if let Some(link) = library.zotero_link(id) {
+            if let Ok(pdf_doc) = crate::zotero::fetch_pdf_doc_for_link(zotero_store, &link) {
+                if fresh.is_none() || has_images(&pdf_doc) {
+                    fresh = Some(pdf_doc);
+                }
+            }
+        }
+    }
+    if fresh.is_none() {
+        if let Ok(pdf_bytes) = crate::zotero::resolve_pdf_bytes_for_doc(library, zotero_store, id) {
+            if let Ok(builder) = crate::pdf::parse(&pdf_bytes) {
+                let mut doc = builder.finish(id.to_string(), &existing.source);
+                if doc.title.trim().is_empty() {
+                    doc.title = existing.title.clone();
+                }
+                fresh = Some(doc);
+            }
+        }
+    }
+    fresh
+}
+
+/// Re-fetches figure images for a paper whose embedded figures were cleared or partially missed,
+/// splicing them back into the existing document without disturbing unit IDs or translations.
+pub fn restore_images(
+    library: &Library,
+    zotero_store: &crate::zotero::Store,
+    id: &str,
+) -> Result<Option<Doc>, String> {
+    let mut doc = library.doc(id)?;
+    let has_empty_fig = doc.blocks.iter().any(|b| match b {
+        Block::Figure { images, .. } => images.is_empty(),
+        Block::Table { rows, .. } => rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:⟧"))),
+        _ => false,
+    });
+    if !has_empty_fig {
+        return Ok(None);
+    }
+
+    let Some(source_doc) = fetch_fresh_source_doc(library, zotero_store, id, &doc) else {
+        return Ok(None);
+    };
+
+    let source_figs: Vec<Vec<String>> = source_doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Figure { images, .. } if !images.is_empty() => Some(images.clone()),
+            _ => None,
+        })
+        .collect();
+    let source_tables: Vec<Vec<Vec<String>>> = source_doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Table { rows, .. }
+                if rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:data:") || c.contains("⟦IMG:http"))) =>
+            {
+                Some(rows.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    if source_figs.is_empty() && source_tables.is_empty() {
+        return Ok(None);
+    }
+
+    let mut restored = 0usize;
+    let mut fig_idx = 0usize;
+    let mut tbl_idx = 0usize;
+    for block in &mut doc.blocks {
+        match block {
+            Block::Figure { images, .. } => {
+                if let Some(src) = source_figs.get(fig_idx) {
+                    if images.len() < src.len() {
+                        *images = src.clone();
+                        restored += 1;
+                    }
+                }
+                fig_idx += 1;
+            }
+            Block::Table { rows, .. }
+                if rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:⟧"))) =>
+            {
+                if let Some(src) = source_tables.get(tbl_idx) {
+                    *rows = src.clone();
+                    restored += 1;
+                }
+                tbl_idx += 1;
+            }
+            _ => {}
+        }
+    }
+    if restored == 0 {
+        return Ok(None);
+    }
+
+    library.save(&doc)?;
+    Ok(Some(doc))
+}
+
+/// Re-parses the paper's full structure, figures, math, and HTML formatting from source while
+/// preserving existing translations across all languages/modes by remapping matching units.
+pub fn reload_components(
+    library: &Library,
+    zotero_store: &crate::zotero::Store,
+    id: &str,
+) -> Result<Doc, String> {
+    let old_doc = library.doc(id)?;
+    let mut new_doc = fetch_fresh_source_doc(library, zotero_store, id, &old_doc)
+        .ok_or_else(|| "Couldn't reload paper components from source".to_string())?;
+
+    new_doc.id = old_doc.id.clone();
+    if new_doc.title.trim().is_empty() {
+        new_doc.title = old_doc.title.clone();
+    }
+    if new_doc.source.trim().is_empty() {
+        new_doc.source = old_doc.source.clone();
+    }
+
+    // Build lookup from normalized plain unit text + sentence count -> old unit ID.
+    let old_units = old_doc.units();
+    let new_units = new_doc.units();
+    let mut old_by_norm: HashMap<(String, usize), Vec<u32>> = HashMap::new();
+    let mut old_by_id: HashMap<u32, (String, usize)> = HashMap::with_capacity(old_units.len());
+    for u in &old_units {
+        let norm = normalize_unit_key(&u.sentences);
+        let len = u.sentences.len();
+        old_by_id.insert(u.id, (norm.clone(), len));
+        old_by_norm.entry((norm, len)).or_default().push(u.id);
+    }
+
+    // Remap every saved translation file so existing translations survive component reloads.
+    for lang in Lang::ALL {
+        for mode in [Mode::Plain, Mode::Easy] {
+            let old_tr = library.translations(id, mode, lang);
+            if old_tr.is_empty() {
+                continue;
+            }
+            let mut used_ids: HashMap<(String, usize), usize> = HashMap::new();
+            let mut new_tr: HashMap<u32, Vec<String>> = HashMap::with_capacity(old_tr.len());
+            for u in &new_units {
+                let norm = normalize_unit_key(&u.sentences);
+                let len = u.sentences.len();
+                if let Some(prev_ids) = old_by_norm.get(&(norm.clone(), len)) {
+                    let cursor = used_ids.entry((norm.clone(), len)).or_insert(0);
+                    let picked = prev_ids.get(*cursor).or_else(|| prev_ids.first()).copied();
+                    *cursor += 1;
+                    if let Some(old_id) = picked {
+                        if let Some(sents) = old_tr.get(&old_id) {
+                            if sents.len() == len {
+                                new_tr.insert(u.id, sents.clone());
+                                continue;
+                            }
+                        }
+                    }
+                }
+                // Fallback: same unit ID with matching sentence count and high overlap.
+                if let Some(sents) = old_tr.get(&u.id) {
+                    if sents.len() == len
+                        && old_by_id
+                            .get(&u.id)
+                            .is_some_and(|(old_norm, old_len)| *old_len == len && *old_norm == norm)
+                    {
+                        new_tr.insert(u.id, sents.clone());
+                    }
+                }
+            }
+            let _ = library.set_translations(id, mode, lang, &new_tr);
+        }
+    }
+
+    library.save(&new_doc)?;
+    Ok(new_doc)
+}
+
+/// Re-downloads the original paper completely fresh from its source (arXiv HTML/PDF or Zotero PDF),
+/// clearing stale cached translations and AI cache for this paper while preserving all user
+/// annotations, child notes, glossary entries, and Zotero links.
+pub fn refetch_source(
+    library: &Library,
+    zotero_store: &crate::zotero::Store,
+    id: &str,
+) -> Result<Doc, String> {
+    let old_doc = library.doc(id)?;
+    let mut new_doc = fetch_fresh_source_doc(library, zotero_store, id, &old_doc)
+        .ok_or_else(|| "Couldn't re-fetch the original paper from source".to_string())?;
+
+    new_doc.id = old_doc.id.clone();
+    if new_doc.title.trim().is_empty() {
+        new_doc.title = old_doc.title.clone();
+    }
+    if new_doc.source.trim().is_empty() {
+        new_doc.source = old_doc.source.clone();
+    }
+
+    // Clear stale translations and AI summaries so they match the freshly parsed unit IDs/text,
+    // while keeping annotations, child notes, glossary, and Zotero link files intact.
+    let _ = clear_translations(library, Some(id));
+    let _ = clear_ai_cache(library, Some(id));
+    library.save(&new_doc)?;
+    Ok(new_doc)
+}
+
+pub fn clear_ai_cache(library: &Library, paper_id: Option<&str>) -> ClearResult {
+    let (removed_files, freed_bytes) = remove_matching(library, |id, kind| {
+        kind == FileKind::AiCache && paper_id.is_none_or(|p| p == id)
+    });
+    ClearResult {
+        removed_files,
+        freed_bytes,
+        summary: inspect(library),
+    }
+}
+
+pub fn clear_translations(library: &Library, paper_id: Option<&str>) -> ClearResult {
+    let (removed_files, freed_bytes) = remove_matching(library, |id, kind| {
+        kind == FileKind::Translation && paper_id.is_none_or(|p| p == id)
+    });
+    ClearResult {
+        removed_files,
+        freed_bytes,
+        summary: inspect(library),
+    }
+}
+
+/// Removes all cached papers (optionally skipping papers that still have unsynced local notes).
+pub fn clear_all_papers(library: &Library, keep_unsynced_notes: bool) -> ClearResult {
+    let before = inspect(library);
+    let mut removed_files = 0usize;
+    let mut freed_bytes = 0u64;
+    for paper in &before.papers {
+        if keep_unsynced_notes && paper.unsynced_annotations > 0 {
+            continue;
+        }
+        let (n, bytes) = remove_matching(library, |id, _| id == paper.id);
+        let _ = library.remove(&paper.id);
+        removed_files += n;
+        freed_bytes += bytes;
+    }
+    ClearResult {
+        removed_files,
+        freed_bytes,
+        summary: inspect(library),
+    }
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FullTextHit {
+    pub doc_id: String,
+    pub title: String,
+    /// `"title" | "original" | "translation" | "annotation" | "note"`
+    pub kind: String,
+    pub snippet: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sentence_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ann_id: Option<String>,
+    pub score: u32,
+}
+
+fn make_snippet(text: &str, needle: &str, max_chars: usize) -> String {
+    let lower = text.to_lowercase();
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars {
+        return text.trim().to_string();
+    }
+    let byte_pos = lower.find(needle).unwrap_or(0);
+    let char_pos = text[..byte_pos.min(text.len())].chars().count();
+    let half = max_chars / 2;
+    let start = char_pos.saturating_sub(half);
+    let end = (start + max_chars).min(chars.len());
+    let mut s: String = chars[start..end].iter().collect();
+    s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if start > 0 {
+        s = format!("…{s}");
+    }
+    if end < chars.len() {
+        s.push('…');
+    }
+    s
+}
+
+fn match_score(haystack: &str, q_lower: &str, tokens: &[String]) -> u32 {
+    if haystack.is_empty() {
+        return 0;
+    }
+    let lower = haystack.to_lowercase();
+    if lower.contains(q_lower) {
+        return 100;
+    }
+    if tokens.len() > 1 && tokens.iter().all(|t| lower.contains(t.as_str())) {
+        return 70;
+    }
+    0
+}
+
+/// Full-text search across every downloaded paper's title, English body, translations,
+/// highlights/annotations, and Markdown child notes.
+pub fn search_fulltext(
+    library: &Library,
+    query: &str,
+    lang: Lang,
+    limit: usize,
+) -> Vec<FullTextHit> {
+    let q_clean = query.trim();
+    if q_clean.chars().count() < 2 {
+        return Vec::new();
+    }
+    let q_lower = q_clean.to_lowercase();
+    let tokens: Vec<String> = q_lower
+        .split_whitespace()
+        .filter(|t| t.chars().count() >= 2)
+        .map(String::from)
+        .collect();
+    let cap = limit.clamp(5, 80);
+    let mut hits: Vec<FullTextHit> = Vec::new();
+
+    for meta in library.list() {
+        let mut per_doc = 0usize;
+        let max_per_doc = 3usize;
+
+        let t_score = match_score(&meta.title, &q_lower, &tokens);
+        if t_score > 0 {
+            hits.push(FullTextHit {
+                doc_id: meta.id.clone(),
+                title: meta.title.clone(),
+                kind: "title".into(),
+                snippet: meta.title.clone(),
+                sentence_key: None,
+                ann_id: None,
+                score: t_score + 40,
+            });
+            per_doc += 1;
+        }
+
+        // 1. Search highlights & annotation comments (highest personal recall value).
+        for ann in library.annotations(&meta.id) {
+            if per_doc >= max_per_doc {
+                break;
+            }
+            let combined = if ann.comment.is_empty() {
+                ann.text.clone()
+            } else {
+                format!("{} — {}", ann.comment, ann.text)
+            };
+            let sc = match_score(&combined, &q_lower, &tokens);
+            if sc > 0 {
+                let first_tok = tokens.first().map(String::as_str).unwrap_or(&q_lower);
+                hits.push(FullTextHit {
+                    doc_id: meta.id.clone(),
+                    title: meta.title.clone(),
+                    kind: "annotation".into(),
+                    snippet: make_snippet(&combined, first_tok, 150),
+                    sentence_key: ann
+                        .anchor
+                        .as_ref()
+                        .map(|a| format!("{}:{}", a.unit_id, a.sentence_index)),
+                    ann_id: Some(ann.id),
+                    score: sc + 30,
+                });
+                per_doc += 1;
+            }
+        }
+
+        // 2. Search rich Markdown child notes.
+        for note in crate::zotero::load_local_notes(library, &meta.id) {
+            if per_doc >= max_per_doc {
+                break;
+            }
+            let sc = match_score(&note.markdown, &q_lower, &tokens);
+            if sc > 0 {
+                let first_tok = tokens.first().map(String::as_str).unwrap_or(&q_lower);
+                hits.push(FullTextHit {
+                    doc_id: meta.id.clone(),
+                    title: meta.title.clone(),
+                    kind: "note".into(),
+                    snippet: make_snippet(&note.markdown, first_tok, 150),
+                    sentence_key: None,
+                    ann_id: None,
+                    score: sc + 25,
+                });
+                per_doc += 1;
+            }
+        }
+
+        // 3. Search translations in current language (plain + easy).
+        if per_doc < max_per_doc {
+            let mut tr_map = library.translations(&meta.id, Mode::Plain, lang);
+            if tr_map.is_empty() {
+                tr_map = library.translations(&meta.id, Mode::Easy, lang);
+            }
+            let mut tr_ids: Vec<u32> = tr_map.keys().copied().collect();
+            tr_ids.sort_unstable();
+            'tr_loop: for uid in tr_ids {
+                if let Some(sents) = tr_map.get(&uid) {
+                    for (si, sent) in sents.iter().enumerate() {
+                        let sc = match_score(sent, &q_lower, &tokens);
+                        if sc > 0 {
+                            let first_tok = tokens.first().map(String::as_str).unwrap_or(&q_lower);
+                            hits.push(FullTextHit {
+                                doc_id: meta.id.clone(),
+                                title: meta.title.clone(),
+                                kind: "translation".into(),
+                                snippet: make_snippet(sent, first_tok, 150),
+                                sentence_key: Some(format!("{uid}:{si}")),
+                                ann_id: None,
+                                score: sc + 15,
+                            });
+                            per_doc += 1;
+                            if per_doc >= max_per_doc {
+                                break 'tr_loop;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Search original English paper text.
+        if per_doc < max_per_doc {
+            if let Ok(doc) = library.doc(&meta.id) {
+                'doc_loop: for u in doc.units() {
+                    for (si, sent) in u.sentences.iter().enumerate() {
+                        let sc = match_score(sent, &q_lower, &tokens);
+                        if sc > 0 {
+                            let first_tok = tokens.first().map(String::as_str).unwrap_or(&q_lower);
+                            hits.push(FullTextHit {
+                                doc_id: meta.id.clone(),
+                                title: meta.title.clone(),
+                                kind: "original".into(),
+                                snippet: make_snippet(sent, first_tok, 150),
+                                sentence_key: Some(format!("{}:{si}", u.id)),
+                                ann_id: None,
+                                score: sc + 10,
+                            });
+                            per_doc += 1;
+                            if per_doc >= max_per_doc {
+                                break 'doc_loop;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
+    hits.truncate(cap);
+    hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Block, Doc, Unit};
+
+    #[test]
+    fn inspects_and_clears_cache_categories_safely() {
+        let dir = std::env::temp_dir().join(format!("openpaper-storage-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lib = Library::open(dir.join("papers")).unwrap();
+        let doc = Doc {
+            id: "arxiv-1706.03762".into(),
+            title: "Attention Is All You Need".into(),
+            source: "arXiv".into(),
+            blocks: vec![
+                Block::Para {
+                    unit: Unit {
+                        id: 1,
+                        sentences: vec!["Hello world.".into()],
+                    },
+                },
+                Block::Figure {
+                    images: vec![format!("data:image/png;base64,{}", "A".repeat(4096))],
+                    caption: None,
+                },
+            ],
+            math: vec![],
+            anchors: Default::default(),
+        };
+        lib.save(&doc).unwrap();
+        lib.add_translations(
+            &doc.id,
+            Mode::Plain,
+            Lang::Ko,
+            &[Unit {
+                id: 1,
+                sentences: vec!["안녕 세상.".into()],
+            }],
+        )
+        .unwrap();
+        lib.set_summary(&doc.id, Lang::Ko, "요약 내용입니다.").unwrap();
+
+        let s1 = inspect(&lib);
+        assert_eq!(s1.documents_count, 1);
+        assert_eq!(s1.images_count, 1);
+        assert!(s1.images_bytes >= 4096);
+        assert_eq!(s1.translations_count, 1);
+        assert_eq!(s1.ai_cache_count, 1);
+        assert!(s1.documents_bytes > 0);
+        assert!(s1.translations_bytes > 0);
+        assert!(s1.ai_cache_bytes > 0);
+        assert_eq!(s1.papers.len(), 1);
+
+        let cleared_imgs = clear_images(&lib, None);
+        assert_eq!(cleared_imgs.removed_files, 1);
+        assert!(cleared_imgs.freed_bytes >= 4000);
+        assert_eq!(cleared_imgs.summary.images_count, 0);
+        assert_eq!(cleared_imgs.summary.images_bytes, 0);
+        assert_eq!(cleared_imgs.summary.documents_count, 1);
+        assert_eq!(cleared_imgs.summary.translations_count, 1);
+
+        let cleared_ai = clear_ai_cache(&lib, None);
+        assert_eq!(cleared_ai.removed_files, 1);
+        assert_eq!(cleared_ai.summary.ai_cache_count, 0);
+        assert_eq!(cleared_ai.summary.translations_count, 1);
+
+        let cleared_tr = clear_translations(&lib, Some(&doc.id));
+        assert!(cleared_tr.removed_files >= 1);
+        assert_eq!(cleared_tr.summary.translations_count, 0);
+        assert_eq!(cleared_tr.summary.documents_count, 1);
+
+        let cleared_all = clear_all_papers(&lib, true);
+        assert!(cleared_all.freed_bytes > 0);
+        assert_eq!(cleared_all.summary.papers.len(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

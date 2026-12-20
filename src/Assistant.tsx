@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, errorText, type Lang } from './api'
+import { api, errorText, type AnnotationType, type CompareRequestPaper, type CreateAnnotationInput, type Lang, type TextAnchor } from './api'
+import { QUICK_COLORS } from './Annotations'
+import { Logo, type LogoId } from './logos'
+import { RichMarkdown } from './RichMarkdown'
 import { t, useT } from './i18n'
+import { copyText } from './clipboard'
+import { OPEN_SOURCE_EVENT, useLibraryMode } from './libraryMode'
+import type { LibrarySource } from './api'
 
 export type AskMsg =
   | { role: 'user'; text: string; quote: string | null }
   /** `lang` is the language the answer was asked in; `summaryOf` is `<docId>:<lang>` for a paper summary. */
-  | { role: 'assistant'; text: string; lang: Lang; streaming?: boolean; summaryOf?: string }
+  | { role: 'assistant'; text: string; lang: Lang; streaming?: boolean; summaryOf?: string; sources?: LibrarySource[] }
   | { role: 'error'; text: string }
 
 export type Ask = {
@@ -15,6 +21,10 @@ export type Ask = {
   setOpen: (open: boolean) => void
   /** The panel opens wider while it holds a paper summary. */
   wide: boolean
+  /** True when Split Mode has two open papers and chat queries both together. */
+  compareMode: boolean
+  /** Library Q&A is on: questions are answered from the whole library. */
+  libraryMode: boolean
   send: (question: string, quote: string | null) => void
   /** Shows the paper's summary post in `lang` (default: the current one): the one already in the chat, else the saved one, else a new one. */
   summarize: (fresh?: boolean, lang?: Lang) => void
@@ -23,18 +33,89 @@ export type Ask = {
 
 const HISTORY_TURNS = 8
 const QUOTE_IN_HISTORY = 600
+const ASK_STORAGE_PREFIX = 'readdikulus.ask.v1.'
 
-/** One conversation shared by the floating panel and the selection bubble. */
-export function useAsk(docId: string | null, lang: Lang): Ask {
-  const [messages, setMessages] = useState<AskMsg[]>([])
+function loadAskMessages(key: string | null): AskMsg[] {
+  if (!key) return []
+  try {
+    const raw = localStorage.getItem(ASK_STORAGE_PREFIX + key)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as AskMsg[]) : []
+  } catch {
+    return []
+  }
+}
+
+function saveAskMessages(key: string | null, msgs: AskMsg[]) {
+  if (!key) return
+  try {
+    const clean = msgs
+      .filter(m => m.role !== 'error' && !(m.role === 'assistant' && m.streaming))
+      .slice(-40)
+    if (clean.length === 0) localStorage.removeItem(ASK_STORAGE_PREFIX + key)
+    else localStorage.setItem(ASK_STORAGE_PREFIX + key, JSON.stringify(clean))
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+/** Numbered sources under a library answer; each opens its paper at the passage. */
+function SourceChips({ sources }: { sources: LibrarySource[] }) {
+  useT()
+  return (
+    <div className="lib-sources" aria-label={t('Sources')}>
+      {sources.map(s => (
+        <button
+          key={s.n}
+          type="button"
+          className="lib-source"
+          title={`${s.title}\n\n${s.text.slice(0, 280)}`}
+          onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SOURCE_EVENT, { detail: s }))}
+        >
+          <span className="lib-source-n">{s.n}</span>
+          <span className="lib-source-t">{s.title}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** One conversation shared by the floating panel and the selection bubble, persisted per paper. */
+export function useAsk(docId: string | null, lang: Lang, comparePapers?: CompareRequestPaper[] | null): Ask {
+  const compareMode = !!(comparePapers && comparePapers.length >= 2)
+  const libraryOn = useLibraryMode()
+  const libraryMode = libraryOn && !compareMode
+  // Library Q&A keeps its own conversation, apart from any one paper's.
+  const storageKey = libraryMode
+    ? 'library'
+    : compareMode && comparePapers
+      ? `cmp:${comparePapers.map(p => p.id).sort().join('|')}`
+      : docId
+  const [messages, setMessages] = useState<AskMsg[]>(() => loadAskMessages(storageKey))
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [wide, setWide] = useState(false)
   const seq = useRef(0)
+  const prevKeyRef = useRef<string | null>(storageKey)
+
+  useEffect(() => {
+    if (prevKeyRef.current === storageKey) return
+    prevKeyRef.current = storageKey
+    seq.current++
+    setLoading(false)
+    const restored = loadAskMessages(storageKey)
+    setMessages(restored)
+    setWide(restored.some(m => m.role === 'assistant' && !!m.summaryOf))
+  }, [storageKey])
+
+  useEffect(() => {
+    if (!loading) saveAskMessages(storageKey, messages)
+  }, [storageKey, messages, loading])
 
   /** Adds `asked` to the chat and streams `run`'s answer, written in `lang`, in after it. */
   const stream = useCallback(
-    (asked: AskMsg, lang: Lang, summaryOf: string | undefined, run: (onDelta: (d: string) => void) => Promise<{ reply: string }>) => {
+    (asked: AskMsg, lang: Lang, summaryOf: string | undefined, run: (onDelta: (d: string) => void) => Promise<{ reply: string; sources?: LibrarySource[] }>) => {
       const id = ++seq.current
       setMessages(ms => [...ms, asked])
       setLoading(true)
@@ -51,7 +132,7 @@ export function useAsk(docId: string | null, lang: Lang): Ask {
         if (id === seq.current) write(m => ({ role: 'assistant', text: (m?.text ?? '') + d, lang, streaming: true, summaryOf }))
       })
         .then(r => {
-          if (id === seq.current) write(() => ({ role: 'assistant', text: r.reply, lang, summaryOf }))
+          if (id === seq.current) write(() => ({ role: 'assistant', text: r.reply, lang, summaryOf, sources: r.sources?.length ? r.sources : undefined }))
         })
         .catch(err => {
           // Keep whatever was already written, then say what went wrong.
@@ -77,9 +158,19 @@ export function useAsk(docId: string | null, lang: Lang): Ask {
           role: m.role,
           text: m.role === 'user' && m.quote ? `> ${m.quote.slice(0, QUOTE_IN_HISTORY)}\n\n${m.text}` : m.text,
         }))
-      stream({ role: 'user', text: q, quote }, lang, undefined, d => api.ask(q, quote, docId, history, lang, d))
+      if (libraryMode) {
+        const promptQ = quote ? `> ${quote.slice(0, QUOTE_IN_HISTORY)}\n\n${q}` : q
+        stream({ role: 'user', text: q, quote }, lang, undefined, d => api.libraryAsk(promptQ, history, lang, d))
+      } else if (compareMode && comparePapers) {
+        const promptQ = quote ? `> ${quote.slice(0, QUOTE_IN_HISTORY)}\n\n${q}` : q
+        stream({ role: 'user', text: q, quote }, lang, undefined, d =>
+          api.comparePapers(comparePapers, promptQ, history, lang, d)
+        )
+      } else {
+        stream({ role: 'user', text: q, quote }, lang, undefined, d => api.ask(q, quote, docId, history, lang, d))
+      }
     },
-    [docId, lang, loading, messages, stream]
+    [compareMode, comparePapers, docId, lang, loading, messages, stream, libraryMode]
   )
 
   const summarize = useCallback(
@@ -87,6 +178,13 @@ export function useAsk(docId: string | null, lang: Lang): Ask {
       setOpen(true)
       setWide(true)
       if (!docId || loading) return
+      if (compareMode && comparePapers) {
+        const q = t('Compare and summarize both papers side by side: problem, method, key results, and trade-offs.')
+        stream({ role: 'user', text: q, quote: null }, inLang, undefined, d =>
+          api.comparePapers(comparePapers, q, [], inLang, d)
+        )
+        return
+      }
       const key = `${docId}:${inLang}`
       // Already in this chat in this language: just show it again.
       if (!fresh && messages.some(m => m.role === 'assistant' && m.summaryOf === key)) return
@@ -94,17 +192,167 @@ export function useAsk(docId: string | null, lang: Lang): Ask {
         api.summarize(docId, fresh, inLang, d)
       )
     },
-    [docId, lang, loading, messages, stream]
+    [compareMode, comparePapers, docId, lang, loading, messages, stream]
   )
 
   const reset = useCallback(() => {
     seq.current++
     setMessages([])
+    saveAskMessages(storageKey, [])
     setLoading(false)
     setWide(false)
-  }, [])
+  }, [storageKey])
 
-  return { messages, loading, open, setOpen, wide, send, summarize, reset }
+  return { messages, loading, open, setOpen, wide, compareMode, libraryMode, send, summarize, reset }
+}
+
+/** Workspace-scoped AI conversation (Hot Papers, Citation Graph, etc.) that injects live view context into `api.ask`. */
+export function useWorkspaceAsk(
+  storageKey: string,
+  lang: Lang,
+  getContext: () => string | null,
+  quickPrompt?: { label: string; prompt: string }
+): Ask {
+  const [messages, setMessages] = useState<AskMsg[]>(() => loadAskMessages(storageKey))
+  const [loading, setLoading] = useState(false)
+  const [open, setOpen] = useState(false)
+  const seq = useRef(0)
+  const ctxRef = useRef(getContext)
+  ctxRef.current = getContext
+
+  useEffect(() => {
+    if (!loading) saveAskMessages(storageKey, messages)
+  }, [storageKey, messages, loading])
+
+  const send = useCallback(
+    (question: string, quote: string | null) => {
+      const q = question.trim()
+      setOpen(true)
+      if (!q || loading) return
+      const id = ++seq.current
+      const history = messages
+        .filter((m): m is Exclude<AskMsg, { role: 'error' }> => m.role !== 'error')
+        .slice(-HISTORY_TURNS)
+        .map(m => ({ role: m.role, text: m.text }))
+      const ctx = quote ?? ctxRef.current()
+      setMessages(ms => [...ms, { role: 'user', text: q, quote: null }])
+      setLoading(true)
+      const write = (f: (m: AskMsg | undefined) => AskMsg | null) =>
+        setMessages(ms => {
+          const last = ms[ms.length - 1]
+          const live = last?.role === 'assistant' && last.streaming ? last : undefined
+          const next = f(live)
+          const base = live ? ms.slice(0, -1) : ms
+          return next ? [...base, next] : base
+        })
+      api
+        .ask(q, ctx, null, history, lang, d => {
+          if (id === seq.current) write(m => ({ role: 'assistant', text: (m?.text ?? '') + d, lang, streaming: true }))
+        })
+        .then(r => {
+          if (id === seq.current) write(() => ({ role: 'assistant', text: r.reply, lang }))
+        })
+        .catch(err => {
+          if (id === seq.current) write(m => (m ? { ...m, streaming: false } : null))
+          if (id === seq.current) setMessages(ms => [...ms, { role: 'error', text: errorText(err) }])
+        })
+        .finally(() => {
+          if (id === seq.current) setLoading(false)
+        })
+    },
+    [lang, loading, messages]
+  )
+
+  const summarize = useCallback(() => {
+    if (!quickPrompt || loading) return
+    send(quickPrompt.prompt, null)
+  }, [quickPrompt, loading, send])
+
+  const reset = useCallback(() => {
+    seq.current++
+    setMessages([])
+    setLoading(false)
+    saveAskMessages(storageKey, [])
+  }, [storageKey])
+
+  return { messages, loading, open, setOpen, wide: false, compareMode: false, libraryMode: false, send, summarize, reset }
+}
+
+/** Measures the dock's natural toolbar width and locks it while morphed into the AI chat bar so the pill never jumps or resizes. */
+export function useMorphDockWidth(isAsk: boolean) {
+  const dockRef = useRef<HTMLDivElement>(null)
+  const [lockedWidth, setLockedWidth] = useState<number | null>(null)
+  // A copy of what the dock showed at the last commit, so a switch between the tools and the
+  // chat bar can fade the old contents out inside the same capsule instead of swapping them.
+  const snapshot = useRef<{ node: HTMLElement; width: number } | null>(null)
+  const prevAsk = useRef(isAsk)
+
+  // The dock often mounts after this hook first runs (the paper loads later), so watch for the
+  // element itself rather than only for isAsk changes; otherwise nothing is measured until the
+  // chat bar has been closed once and the first one comes out at its own natural width.
+  const [dockEl, setDockEl] = useState<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    if (dockRef.current !== dockEl) setDockEl(dockRef.current)
+  })
+  useLayoutEffect(() => {
+    const el = dockEl
+    if (!el || isAsk) return
+    // offsetWidth ignores transforms (the entrance animation scales the dock to 97 %).
+    const measure = () => {
+      const w = el.offsetWidth
+      if (w > 0) setLockedWidth(w)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [isAsk, dockEl])
+
+  useLayoutEffect(() => {
+    const el = dockRef.current
+    const was = prevAsk.current
+    prevAsk.current = isAsk
+    if (!el || was === isAsk) return
+    const snap = snapshot.current
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (!snap || reduce) return
+    // Grow or shrink the capsule from its old width, then let it settle on the new one.
+    const to = el.offsetWidth
+    if (Math.abs(to - snap.width) > 2) {
+      const keep = el.style.width
+      el.style.width = `${snap.width}px`
+      void el.offsetWidth
+      el.style.width = keep || `${to}px`
+      const clear = () => { if (!keep) el.style.width = ''; el.removeEventListener('transitionend', clear) }
+      el.addEventListener('transitionend', clear)
+    }
+    const ghost = snap.node
+    ghost.className = `dock-ghost${isAsk ? ' to-ask' : ' to-tools'}`
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.setAttribute('inert', '')
+    el.appendChild(ghost)
+    const done = () => ghost.remove()
+    ghost.addEventListener('animationend', done, { once: true })
+    window.setTimeout(done, 500)
+  }, [isAsk])
+
+  // Every commit: remember the current contents (cheap; the dock is a few dozen nodes).
+  useLayoutEffect(() => {
+    const el = dockRef.current
+    if (!el) return
+    const wrap = document.createElement('div')
+    for (const child of Array.from(el.children)) {
+      if (child.classList.contains('dock-ghost')) continue
+      wrap.appendChild(child.cloneNode(true))
+    }
+    snapshot.current = { node: wrap, width: el.offsetWidth }
+  })
+
+  const style: React.CSSProperties | undefined =
+    isAsk && lockedWidth ? { width: `min(${Math.max(lockedWidth, 340)}px, calc(100vw - 90px))` } : undefined
+
+  return { dockRef, style }
 }
 
 // Like Claude Code's status line: a turning glyph, a playful verb, and the elapsed time.
@@ -190,8 +438,42 @@ function storedSize(): Size | null {
   }
 }
 
-/** Round ✦ button at the bottom right; opens a composer that grows into a chat panel once a question is sent. */
-export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: string | null }) {
+function agentDisplayName(id: LogoId): string {
+  switch (id) {
+    case 'claude':
+    case 'anthropic':
+      return 'Claude'
+    case 'codex':
+      return 'Codex'
+    case 'openai':
+      return 'OpenAI'
+    case 'gemini':
+      return 'Gemini'
+    case 'deepseek':
+      return 'DeepSeek'
+    case 'ollama':
+      return 'Ollama'
+    case 'openrouter':
+      return 'OpenRouter'
+    case 'opengateway':
+      return 'OpenGateway'
+    default:
+      return 'AI'
+  }
+}
+
+/** Round model-icon button at the bottom right; opens a composer that grows into a chat panel once a question is sent. */
+export function FloatingAssistant({
+  ask,
+  docTitle,
+  modelLogoId = 'claude',
+  onJumpRef,
+}: {
+  ask: Ask
+  docTitle: string | null
+  modelLogoId?: LogoId
+  onJumpRef?: (refLabel: string) => void
+}) {
   useT()
   const { messages, loading, open, setOpen, wide, send, summarize, reset } = ask
   // Set by dragging the panel's top or left edge; null keeps the CSS size. The chat size is
@@ -347,8 +629,8 @@ export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: strin
 
   if (!open) {
     return (
-      <button className="asst-fab" onClick={() => setOpen(true)} title={t('Ask Claude')} aria-label={t('Ask Claude')}>
-        <span aria-hidden="true">✦</span>
+      <button className="asst-fab" onClick={() => setOpen(true)} title={t('Ask about this paper')} aria-label={t('Ask about this paper')}>
+        <Logo id={modelLogoId} size={20} />
         {loading && <span className="asst-fab-dot" />}
       </button>
     )
@@ -364,7 +646,7 @@ export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: strin
       }}
       onTransitionEnd={e => e.target === e.currentTarget && refit()}
       role="dialog"
-      aria-label={t('Ask Claude')}
+      aria-label={t('Ask {agent}', { agent: agentDisplayName(modelLogoId) })}
     >
       {expanded && (
         <>
@@ -379,7 +661,7 @@ export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: strin
             />
           ))}
           <header className="asst-head" onPointerDown={move} onDoubleClick={e => !(e.target as HTMLElement).closest('button') && keepPos(null)}>
-            <span className="asst-title"><span className="spark" aria-hidden="true">✦</span> {t('Ask Claude')}</span>
+            <span className="asst-title"><Logo id={modelLogoId} size={15} /> {t('Ask AI')}</span>
             {docTitle ? <span className="asst-chip" title={docTitle} lang="en">{docTitle}</span> : <span className="asst-gap" />}
             <button className="asst-new" onClick={reset}>{t('New chat')}</button>
             <button className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}>×</button>
@@ -406,8 +688,9 @@ export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: strin
                     lang={m.role === 'assistant' ? m.lang : undefined}
                     className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
                   >
-                    {m.role === 'error' ? m.text : <Reply text={m.text} />}
+                    {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
                   </div>
+                  {m.role === 'assistant' && m.sources && <SourceChips sources={m.sources} />}
                   {m.role === 'assistant' && !m.streaming && (
                     <div className="asst-actions">
                       <CopyButton text={m.text} />
@@ -441,8 +724,8 @@ export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: strin
               submit()
             }
           }}
-          placeholder={docTitle ? t('Ask about this paper') : t('Ask Claude anything')}
-          aria-label={t('Question for Claude')}
+          placeholder={ask.libraryMode ? t('Ask across your whole library') : ask.compareMode ? t('Ask about both papers') : docTitle ? t('Ask about this paper') : t('Ask {agent} anything', { agent: agentDisplayName(modelLogoId) })}
+          aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
           spellCheck={false}
         />
         <button type="submit" disabled={loading || !text.trim()} aria-label={t('Send')}><SendIcon /></button>
@@ -451,7 +734,321 @@ export function FloatingAssistant({ ask, docTitle }: { ask: Ask; docTitle: strin
   )
 }
 
-const BUBBLE_W = 300
+/** Chat popover that rises above the morphed bottom-center Liquid Glass dock when messages exist. */
+export function DockAssistantChat({
+  ask,
+  docTitle,
+  modelLogoId = 'claude',
+  onJumpRef,
+  onDockSide,
+}: {
+  ask: Ask
+  docTitle: string | null
+  modelLogoId?: LogoId
+  onJumpRef?: (refLabel: string) => void
+  onDockSide?: () => void
+}) {
+  useT()
+  const { messages, loading, open, setOpen, wide, summarize, reset } = ask
+  const log = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const last = messages[messages.length - 1]
+  const waiting = loading && !(last?.role === 'assistant' && last.streaming)
+  const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
+
+  useEffect(() => {
+    const el = log.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [messages.length, last?.text, loading, open])
+  useEffect(() => {
+    stick.current = true
+  }, [messages.length])
+
+  if (!open || (messages.length === 0 && !loading)) return null
+
+  return (
+    <div className={`dock-chat${wide ? ' wide' : ''}`} role="dialog" aria-label={t('Ask AI')}>
+      <header className="asst-head">
+        <span className="asst-title"><Logo id={modelLogoId} size={15} /> {t('Ask AI')}</span>
+        {docTitle ? <span className="asst-chip" title={docTitle} lang="en">{docTitle}</span> : <span className="asst-gap" />}
+        {onDockSide && (
+          <button className="asst-new" onClick={onDockSide} title={t('Dock AI panel on the right')}>
+            {t('Dock')}
+          </button>
+        )}
+        <button className="asst-new" onClick={reset}>{t('New chat')}</button>
+        <button className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}>×</button>
+      </header>
+      <div
+        className="asst-log"
+        ref={log}
+        onScroll={e => {
+          const el = e.currentTarget
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+      >
+        {messages.map((m, i) =>
+          m.role === 'user' ? (
+            <div key={i} className="msg user">
+              <div className="bubble">
+                {m.quote && <blockquote className="asst-quote">{m.quote}</blockquote>}
+                {m.text}
+              </div>
+            </div>
+          ) : (
+            <div key={i} className="msg bot">
+              <div
+                lang={m.role === 'assistant' ? m.lang : undefined}
+                className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
+              >
+                {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
+              </div>
+              {m.role === 'assistant' && m.sources && <SourceChips sources={m.sources} />}
+              {m.role === 'assistant' && !m.streaming && (
+                <div className="asst-actions">
+                  <CopyButton text={m.text} />
+                  {i === lastSummary && !loading && (
+                    <button className="asst-redo" onClick={() => summarize(true, m.lang)}>{t('Rewrite summary')}</button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        )}
+        {waiting && <Thinking />}
+      </div>
+    </div>
+  )
+}
+
+/** IDE-style docked AI assistant panel embedded inside the right sidebar alongside the paper. */
+export function DockedAssistantPane({
+  ask,
+  docTitle,
+  modelLogoId = 'claude',
+  onJumpRef,
+}: {
+  ask: Ask
+  docTitle: string | null
+  modelLogoId?: LogoId
+  onJumpRef?: (refLabel: string) => void
+}) {
+  useT()
+  const { messages, loading, send, summarize, reset } = ask
+  const [text, setText] = useState('')
+  const log = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const last = messages[messages.length - 1]
+  const waiting = loading && !(last?.role === 'assistant' && last.streaming)
+  const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
+
+  useEffect(() => {
+    const el = log.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [messages.length, last?.text, loading])
+  useEffect(() => {
+    stick.current = true
+  }, [messages.length])
+
+  const submit = () => {
+    const q = text.trim()
+    if (!q || loading) return
+    send(q, null)
+    setText('')
+  }
+
+  return (
+    <div className="docked-ai-pane">
+      <div className="docked-ai-bar">
+        <div className="docked-ai-quick">
+          {docTitle && (
+            <button type="button" className="ann-add-btn" disabled={loading} onClick={() => summarize()}>
+              <Logo id={modelLogoId} size={12} /> {ask.compareMode ? t('Compare both') : t('Summarize')}
+            </button>
+          )}
+        </div>
+        {messages.length > 0 && (
+          <button type="button" className="asst-new" onClick={reset}>
+            {t('New chat')}
+          </button>
+        )}
+      </div>
+      <div
+        className="asst-log docked-ai-log"
+        ref={log}
+        onScroll={e => {
+          const el = e.currentTarget
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+      >
+        {messages.length === 0 && !loading ? (
+          <div className="docked-ai-empty">
+            <div className="docked-ai-presets">
+              {[
+                t('Explain the core method and equations'),
+                t('Summarize key experiments and ablations'),
+                t('What are the main limitations and open questions?'),
+              ].map(q => (
+                <button key={q} type="button" className="docked-ai-preset" onClick={() => send(q, null)}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div key={i} className="msg user">
+                <div className="bubble">
+                  {m.quote && <blockquote className="asst-quote">{m.quote}</blockquote>}
+                  {m.text}
+                </div>
+              </div>
+            ) : (
+              <div key={i} className="msg bot">
+                <div
+                  lang={m.role === 'assistant' ? m.lang : undefined}
+                  className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
+                >
+                  {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
+                </div>
+                {m.role === 'assistant' && !m.streaming && (
+                  <div className="asst-actions">
+                    <CopyButton text={m.text} />
+                    {i === lastSummary && !loading && (
+                      <button className="asst-redo" onClick={() => summarize(true, m.lang)}>{t('Rewrite summary')}</button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          )
+        )}
+        {waiting && <Thinking />}
+      </div>
+      <form
+        className="asst-input docked-ai-input"
+        onSubmit={e => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <textarea
+          rows={1}
+          value={text}
+          disabled={loading}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              submit()
+            }
+          }}
+          placeholder={ask.libraryMode ? t('Ask across your whole library') : ask.compareMode ? t('Ask about both papers') : docTitle ? t('Ask about this paper') : t('Ask {agent} anything', { agent: agentDisplayName(modelLogoId) })}
+          aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
+          spellCheck={false}
+        />
+        <button type="submit" disabled={loading || !text.trim()} aria-label={t('Send')}>
+          <SendIcon />
+        </button>
+      </form>
+    </div>
+  )
+}
+
+/** Morphed AI ask/search input bar that replaces the bottom-center toolbar; × returns to the toolbar. */
+export function DockAssistantBar({
+  ask,
+  docTitle,
+  modelLogoId = 'claude',
+  placeholder,
+  quickActionLabel,
+}: {
+  ask: Ask
+  docTitle: string | null
+  modelLogoId?: LogoId
+  placeholder?: string
+  quickActionLabel?: string
+}) {
+  useT()
+  const { loading, setOpen, send, summarize } = ask
+  const [text, setText] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    inputRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) {
+        e.preventDefault()
+        setOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setOpen])
+
+  const submit = () => {
+    const q = text.trim()
+    if (!q || loading) return
+    send(q, null)
+    setText('')
+  }
+
+  return (
+    <form
+      className="dock-ask-bar"
+      onSubmit={e => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <span className="dock-ask-logo" aria-hidden="true"><Logo id={modelLogoId} size={16} /></span>
+      <input
+        ref={inputRef}
+        type="text"
+        value={text}
+        onChange={e => setText(e.target.value)}
+        placeholder={
+          placeholder ??
+          (ask.libraryMode
+            ? t('Ask across your whole library')
+            : ask.compareMode
+            ? t('Ask about both papers')
+            : docTitle
+              ? t('Ask about this paper')
+              : t('Ask {agent} anything', { agent: agentDisplayName(modelLogoId) }))
+        }
+        aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
+        spellCheck={false}
+      />
+      {(docTitle || quickActionLabel) && (
+        <button
+          type="button"
+          className="dock-ask-chip"
+          disabled={loading}
+          onClick={() => summarize()}
+          title={quickActionLabel ?? (ask.compareMode ? t('Compare and summarize both papers') : t('Summarize this paper'))}
+        >
+          {quickActionLabel ?? (ask.compareMode ? t('Compare both') : t('Summarize'))}
+        </button>
+      )}
+      <button type="submit" className="dock-ask-send" disabled={loading || !text.trim()} aria-label={t('Send')}>
+        <SendIcon />
+      </button>
+      <button
+        type="button"
+        className="dock-ask-close"
+        onClick={() => setOpen(false)}
+        title={t('Close')}
+        aria-label={t('Close')}
+      >
+        ×
+      </button>
+    </form>
+  )
+}
+
+const BUBBLE_W = 344
 
 type Spot = { quote: string; range: Range }
 
@@ -483,19 +1080,7 @@ function CopyButton({ text }: { text: string }) {
   const timer = useRef(0)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      // Older webviews without the async clipboard: copy through a hidden field.
-      const area = document.createElement('textarea')
-      area.value = text
-      area.style.position = 'fixed'
-      area.style.opacity = '0'
-      document.body.appendChild(area)
-      area.select()
-      document.execCommand('copy')
-      area.remove()
-    }
+    if (!(await copyText(text))) return
     setCopied(true)
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setCopied(false), 1500)
@@ -518,11 +1103,68 @@ const GLOSS_MAX = 300
 const glossCache = new Map<string, { translation: string; note: string }>()
 type GlossState = { state: 'idle' } | { state: 'loading' } | { state: 'done'; translation: string; note: string } | { state: 'error'; text: string }
 
-export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; resetKey: string | null; lang: Lang; onAsk: (question: string, quote: string) => void }) {
+function buildAnchor(range: Range, quote: string): TextAnchor | null {
+  const node = range.startContainer
+  const startEl = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-s]')
+  const key = startEl?.dataset.s
+  if (!key) return null
+  const [uStr, sStr] = key.split(':')
+  const unitId = Number(uStr)
+  const sentenceIndex = Number(sStr)
+  if (!Number.isFinite(unitId) || !Number.isFinite(sentenceIndex)) return null
+
+  const inOriginal = !!startEl.closest('.en')
+  if (inOriginal) {
+    try {
+      const pre = document.createRange()
+      pre.selectNodeContents(startEl)
+      pre.setEnd(range.startContainer, range.startOffset)
+      const startOffset = pre.toString().length
+      const endOffset = startOffset + quote.length
+      return {
+        unitId,
+        sentenceIndex,
+        startOffset,
+        endOffset,
+        context: startEl.textContent?.trim() || quote,
+      }
+    } catch {
+      return { unitId, sentenceIndex, startOffset: 0, endOffset: quote.length, context: startEl.textContent?.trim() || quote }
+    }
+  }
+  // Selected on the translation side: anchor to the paired original sentence for Zotero PDF sync.
+  const enSentence = document.querySelector<HTMLElement>(`.reader .en [data-s="${CSS.escape(key)}"]`)
+  const enText = enSentence?.textContent?.trim() || ''
+  return {
+    unitId,
+    sentenceIndex,
+    startOffset: 0,
+    endOffset: enText.length,
+    context: enText || quote,
+  }
+}
+
+export function SelectionAsk({
+  busy,
+  resetKey,
+  lang,
+  onAsk,
+  onAnnotate,
+}: {
+  busy: boolean
+  resetKey: string | null
+  lang: Lang
+  onAsk: (question: string, quote: string) => void
+  onAnnotate?: (input: CreateAnnotationInput, openPanel?: boolean) => void
+}) {
   useT()
   const [spot, setSpot] = useState<Spot | null>(null)
   const [text, setText] = useState('')
   const [gloss, setGloss] = useState<GlossState>({ state: 'idle' })
+  const [annKind, setAnnKind] = useState<'highlight' | 'underline'>('highlight')
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [noteColor, setNoteColor] = useState('#ffd400')
+  const [noteText, setNoteText] = useState('')
   const el = useRef<HTMLDivElement>(null)
   const engaged = useRef(false)
 
@@ -532,6 +1174,8 @@ export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; r
     setSpot(null)
     setText('')
     setGloss({ state: 'idle' })
+    setNoteOpen(false)
+    setNoteText('')
   }, [])
 
   useEffect(hide, [resetKey, hide])
@@ -615,7 +1259,7 @@ export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; r
     b.style.setProperty('--tail', `${Math.min(Math.max(s2.x - left, 16), BUBBLE_W - 16)}px`)
     b.classList.toggle('above', !fitsBelow)
   }
-  useLayoutEffect(() => place.current(), [spot, gloss])
+  useLayoutEffect(() => place.current(), [spot, gloss, noteOpen])
 
   if (!spot) return null
 
@@ -623,6 +1267,26 @@ export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; r
     const t = q.trim()
     if (!t || busy) return
     onAsk(t, spot.quote)
+    hide()
+  }
+  const createAnn = (annotationType: AnnotationType, color: string, comment = '', openPanel = false) => {
+    if (!onAnnotate) return
+    const anchor = buildAnchor(spot.range, spot.quote)
+    const inOriginal = !!(
+      (spot.range.startContainer instanceof Element ? spot.range.startContainer : spot.range.startContainer.parentElement)?.closest('.en')
+    )
+    const annText = inOriginal ? spot.quote : (anchor?.context || spot.quote)
+    onAnnotate(
+      {
+        annotationType,
+        color,
+        text: annText,
+        comment,
+        anchor,
+      },
+      openPanel
+    )
+    window.getSelection()?.removeAllRanges()
     hide()
   }
   // The sentence the selection starts in, so a word is translated in the sense it has there.
@@ -656,9 +1320,133 @@ export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; r
       style={{ width: BUBBLE_W }}
       // Clicking the send button must not move focus; only the input takes it.
       onMouseDown={e => {
-        if (!(e.target instanceof HTMLInputElement)) e.preventDefault()
+        if (!(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
       }}
     >
+      {onAnnotate && (
+        <div className="sel-ann-bar">
+          <div className="sel-kind-switch" role="group" aria-label={t('Highlight')}>
+            <button
+              type="button"
+              className={`sel-kind-btn${annKind === 'highlight' ? ' on' : ''}`}
+              aria-pressed={annKind === 'highlight'}
+              onClick={() => setAnnKind('highlight')}
+              title={t('Highlight')}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9.8 2.8 13.2 6.2 6.5 12.9H3.1V9.5L9.8 2.8Z" />
+                <path d="M2.5 14.2h11" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={`sel-kind-btn${annKind === 'underline' ? ' on' : ''}`}
+              aria-pressed={annKind === 'underline'}
+              onClick={() => setAnnKind('underline')}
+              title={t('Underline')}
+            >
+              <u>U</u>
+            </button>
+          </div>
+          <div className={`sel-ann-colors${annKind === 'underline' ? ' is-underline' : ''}`} role="group" aria-label={t('Highlight color')}>
+            {QUICK_COLORS.map(c => {
+              const label = annKind === 'underline' ? t('Underline ({color})', { color: t(c.name) }) : t('Highlight ({color})', { color: t(c.name) })
+              return (
+                <button
+                  key={c.hex}
+                  type="button"
+                  className={`ann-swatch${annKind === 'underline' ? ' swatch-u' : ''}`}
+                  style={annKind === 'underline' ? ({ '--sw': c.hex } as React.CSSProperties) : { background: c.hex }}
+                  title={label}
+                  aria-label={label}
+                  onClick={() => createAnn(annKind, c.hex)}
+                >
+                  {annKind === 'underline' && <span aria-hidden="true">U</span>}
+                </button>
+              )
+            })}
+          </div>
+          <div className="sel-ann-actions">
+          <button
+            type="button"
+            className="sel-ann-btn"
+            onClick={() => {
+              if (!spot) return
+              onAsk(t('Explain the intuition, math, and role of this passage in the paper.'), spot.quote)
+              window.getSelection()?.removeAllRanges()
+              hide()
+            }}
+            title={t('Explain this passage with AI')}
+          >
+            {t('Explain')}
+          </button>
+          <button
+            type="button"
+            className={`sel-ann-btn${noteOpen ? ' on' : ''}`}
+            onClick={() => setNoteOpen(v => !v)}
+            title={t('Highlight and add note')}
+          >
+            {t('Note')}
+          </button>
+          <button
+            type="button"
+            className="sel-bm-btn"
+            title={t('Bookmark this sentence')}
+            aria-label={t('Bookmark this sentence')}
+            onClick={() => {
+              const node = spot.range.startContainer
+              const sEl = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-s]')
+              if (sEl?.dataset.s) {
+                window.dispatchEvent(new CustomEvent('readdikulus:toggle-bookmark', { detail: sEl.dataset.s }))
+              }
+              window.getSelection()?.removeAllRanges()
+              hide()
+            }}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 2.25h8a.75.75 0 0 1 .75.75v10.75L8 10.6l-4.75 3.15V3a.75.75 0 0 1 .75-.75Z" />
+            </svg>
+          </button>
+          </div>
+        </div>
+      )}
+      {onAnnotate && noteOpen && (
+        <form
+          className="sel-note-form"
+          onSubmit={e => {
+            e.preventDefault()
+            createAnn(annKind, noteColor, noteText.trim(), true)
+          }}
+        >
+          <textarea
+            value={noteText}
+            onChange={e => setNoteText(e.target.value)}
+            placeholder={t('Write a note for this highlight…')}
+            rows={2}
+            autoFocus
+            onKeyDown={e => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault()
+                createAnn('highlight', noteColor, noteText.trim(), true)
+              }
+            }}
+          />
+          <div className="sel-note-foot">
+            <div className="sel-ann-colors">
+              {QUICK_COLORS.map(c => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  className={`ann-swatch${noteColor === c.hex ? ' on' : ''}`}
+                  style={{ background: c.hex }}
+                  onClick={() => setNoteColor(c.hex)}
+                />
+              ))}
+            </div>
+            <button type="submit" className="primary">{t('Save')}</button>
+          </div>
+        </form>
+      )}
       {gloss.state === 'done' && (
         <div className="sel-gloss" aria-live="polite">
           <b>{gloss.translation}</b>
@@ -667,6 +1455,7 @@ export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; r
       )}
       {gloss.state === 'error' && <div className="sel-gloss error" role="alert">{gloss.text}</div>}
       <form
+        className="sel-ask-form"
         onSubmit={e => {
           e.preventDefault()
           go(text)
@@ -685,54 +1474,8 @@ export function SelectionAsk({ busy, resetKey, lang, onAsk }: { busy: boolean; r
             {gloss.state === 'loading' ? t('Translating…') : t('Translate')}
           </button>
         )}
-        <button type="submit" disabled={busy || !text.trim()} aria-label={t('Send')} title={t('Send (Enter)')}><EnterIcon /></button>
+        <button type="submit" className="sel-ask-send" disabled={busy || !text.trim()} aria-label={t('Send')} title={t('Send (Enter)')}><EnterIcon /></button>
       </form>
     </div>
-  )
-}
-
-/**
- * `Problem: …` → a bold label and the rest; anything else unchanged. Labels come in any target language,
- * so the full-width `：` of Chinese and Japanese counts too and is kept as written.
- */
-function Labeled({ text }: { text: string }) {
-  const m = /^([^:：\s][^:：]{0,15})(:\s+|：\s*)(.*)$/s.exec(text)
-  if (!m) return <>{text}</>
-  const colon = m[2]!.trim()
-  return (
-    <>
-      <span className="asst-label">{m[1]}{colon}</span>
-      {colon === ':' ? ' ' : ''}
-      {m[3]}
-    </>
-  )
-}
-
-/**
- * Plain-text reply: blank lines split paragraphs, `- ` lines become a list with a hanging indent,
- * and a lone short `1. …` or `In closing:` (or `：`) line becomes a section title.
- */
-function Reply({ text }: { text: string }) {
-  const blocks = text.trim().split(/\n\s*\n/)
-  return (
-    <>
-      {blocks.map((b, i) => {
-        const lines = b.split('\n').filter(l => l.trim())
-        if (lines.length && lines.every(l => /^\s*[-•*]\s+/.test(l))) {
-          return (
-            <ul key={i} className="asst-list">
-              {lines.map((l, j) => (
-                <li key={j}><Labeled text={l.replace(/^\s*[-•*]\s+/, '')} /></li>
-              ))}
-            </ul>
-          )
-        }
-        const one = lines.length === 1 ? lines[0]!.trim() : ''
-        if ((/^\d{1,2}\.\s+\S/.test(one) && one.length <= 100) || /^\S.{0,23}[:：]$/.test(one)) {
-          return <p key={i} className="asst-p asst-h">{one}</p>
-        }
-        return <p key={i} className="asst-p">{lines.join('\n')}</p>
-      })}
-    </>
   )
 }

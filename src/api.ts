@@ -1,5 +1,6 @@
 import { tError } from './i18n'
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { trackAi } from './activity'
 
 export type Unit = { id: number; sentences: string[] }
 
@@ -19,7 +20,7 @@ export type Block =
   | { kind: 'equation'; tex: string[] }
   | { kind: 'table'; caption: Unit | null; rows: string[][] }
 
-export type Doc = { id: string; title: string; source: string; blocks: Block[]; math: string[] }
+export type Doc = { id: string; title: string; source: string; blocks: Block[]; math: string[]; anchors?: Record<string, number> }
 
 /** `read`: checked as read in the sidebar. */
 export type Meta = { id: string; title: string; source: string; addedAt: number; units: number; read?: boolean }
@@ -39,16 +40,50 @@ export type Status = {
   units: Record<string, string[]>
 }
 
+export type LibrarySource = { n: number; docId: string; title: string; unitId: number | null; sentenceIndex: number | null; text: string }
+
+export type UsageTotals = { calls: number; tokensIn: number; tokensOut: number }
+export type UsageEntry = {
+  at: number
+  doc: string | null
+  kind: string
+  model: string
+  tokensIn: number
+  tokensOut: number
+  ms: number
+  ok: boolean
+}
+export type UsageSummary = {
+  session: UsageTotals
+  allTime: UsageTotals
+  byModel: Record<string, UsageTotals>
+  byKind: Record<string, UsageTotals>
+  doc: UsageTotals | null
+  recent: UsageEntry[]
+}
+
+export type ActiveTranslation = {
+  id: string
+  title: string
+  mode: Mode
+  lang: Lang
+  done: number
+  total: number
+  redo: boolean
+}
+
 /** Which model backend runs translation, questions, summaries and the AI finder. */
-export type Provider = 'claude-code' | 'codex' | 'anthropic' | 'openai'
+export type Provider = 'claude-code' | 'codex' | 'antigravity' | 'anthropic' | 'gemini' | 'openai'
 
 export type LlmSettings = {
   provider: Provider
   /** OpenAI-compatible preset id, e.g. `openrouter`; `custom` uses `baseUrl`. */
   preset: string
   baseUrl: string
-  /** Model per slot (`claude-code`, `codex`, `anthropic`, `openai:<preset>`); missing means the default. */
+  /** Model per slot (`claude-code`, `codex`, `antigravity`, `anthropic`, `gemini`, `openai:<preset>`); missing means the default. */
   models: Record<string, string>
+  /** Reasoning effort per slot (`none|low|medium|high|xhigh|max`); missing or empty means default. */
+  efforts: Record<string, string>
   /** Backup slots, in order, that take over when the chosen backend hits a limit or can't run. */
   backups: string[]
 }
@@ -67,11 +102,12 @@ export type LlmProblem = 'missing' | 'logged-out' | 'no-key' | 'no-model' | 'bad
 
 /** `model` is empty when the CLI picks its own default (Codex). */
 /** A backup answering calls for now, and why the chosen backend didn't. */
-export type LlmBackup = { provider: Provider; label: string; model: string; preset: string; reason: string }
+export type LlmBackup = { provider: Provider; label: string; model: string; effort: string; preset: string; reason: string }
 export type LlmStatus = {
   provider: Provider
   label: string
   model: string
+  effort: string
   preset: string
   problem: LlmProblem | null
   backup: LlmBackup | null
@@ -123,6 +159,213 @@ export type Hit = {
 
 export type SearchPage = { total: number; start: number; hits: Hit[] }
 
+export type ZoteroSettings = {
+  userId: string
+  username: string
+  localDir: string
+  autoSync: boolean
+  webdavUrl: string
+  webdavUsername: string
+}
+
+export type ZoteroConfig = {
+  settings: ZoteroSettings
+  keyHint: string | null
+  localStorageFound: boolean
+  defaultLocalDir: string
+  webdavPasswordSet: boolean
+  webdavConfigured: boolean
+}
+
+export type ZoteroKeyInfo = {
+  userId: string
+  username: string
+  canRead: boolean
+  canWrite: boolean
+}
+
+export type ZoteroCollection = {
+  key: string
+  name: string
+  parentCollection: string | null
+  numItems: number
+}
+
+export type ZoteroItem = {
+  key: string
+  title: string
+  shortTitle?: string
+  publicationTitle?: string
+  authors: string[]
+  year: string
+  itemType: string
+  doi: string
+  url: string
+  arxivId: string | null
+  tags: string[]
+  collections: string[]
+  attachmentKey: string | null
+  attachmentFilename: string | null
+  hasLocalPdf: boolean
+  hasCloudPdf: boolean
+  dateModified: string
+  version?: number
+}
+
+export type ZoteroBatchModifyInput = {
+  itemKeys: string[]
+  addCollection?: string | null
+  removeCollection?: string | null
+  addTags?: string[]
+  removeTags?: string[]
+  renameTag?: [string, string] | null
+}
+
+export type ZoteroItemsPage = {
+  items: ZoteroItem[]
+  total: number
+  start: number
+}
+
+export type ZoteroUpdateItemInput = {
+  title?: string
+  shortTitle?: string
+  year?: string
+  doi?: string
+  url?: string
+  tags?: string[]
+  collections?: string[]
+  expectedVersion?: number
+  force?: boolean
+}
+
+export type PaperNote = {
+  id: string
+  zoteroKey?: string | null
+  zoteroVersion?: number | null
+  markdown: string
+  dateModified: string
+  syncState: SyncState
+}
+
+export type PdfSelection = {
+  text: string
+  pageIndex: number
+  pageLabel: string
+  rects: [number, number, number, number][]
+  nextPageRects?: [number, number, number, number][]
+}
+
+export type FullTextHit = {
+  docId: string
+  title: string
+  kind: 'title' | 'original' | 'translation' | 'annotation' | 'note'
+  snippet: string
+  sentenceKey?: string | null
+  annId?: string | null
+  score: number
+}
+
+export type GlossaryEntry = {
+  term: string
+  translation: string
+}
+
+export type CompareRequestPaper = {
+  id: string
+  title: string
+  year?: string
+  authors?: string[]
+  venue?: string
+  doi?: string
+  url?: string
+}
+
+export type ZoteroLink = {
+  userId: string
+  itemKey: string
+  attachmentKey: string
+  collectionKeys: string[]
+  libraryVersion: number | null
+  lastSyncedAt: number | null
+}
+
+export type ZoteroImportResult = {
+  meta: Meta
+  link: ZoteroLink
+  annotationsPulled: number
+  usedLocalPdf: boolean
+}
+
+export type AnnotationType = 'highlight' | 'underline' | 'note' | 'text' | 'image' | 'ink'
+
+export type SyncState = 'local' | 'synced' | 'pending-create' | 'pending-update' | 'pending-delete'
+
+export type AnnotationPosition = {
+  pageIndex: number
+  rects?: [number, number, number, number][]
+  paths?: number[][]
+  width?: number
+  /** Rectangles on page pageIndex + 1 for a highlight that runs over a page break. */
+  nextPageRects?: [number, number, number, number][]
+}
+
+export type TextAnchor = {
+  unitId: number
+  sentenceIndex: number
+  startOffset: number
+  endOffset: number
+  context?: string
+}
+
+export type Annotation = {
+  id: string
+  zoteroKey?: string | null
+  zoteroVersion?: number | null
+  parentAttachment?: string | null
+  annotationType: AnnotationType
+  color: string
+  text: string
+  comment: string
+  pageLabel: string
+  sortIndex: string
+  position?: AnnotationPosition | null
+  tags: string[]
+  anchor?: TextAnchor | null
+  contextHint?: string | null
+  syncState: SyncState
+  dateAdded: string
+  dateModified: string
+}
+
+export type CreateAnnotationInput = {
+  annotationType: AnnotationType
+  color: string
+  text: string
+  comment: string
+  tags?: string[]
+  anchor?: TextAnchor | null
+  pageHint?: number | null
+  position?: AnnotationPosition | null
+  pageLabel?: string | null
+}
+
+export type UpdateAnnotationInput = {
+  annotationType?: AnnotationType
+  color?: string
+  comment?: string
+  text?: string
+  tags?: string[]
+}
+
+export type SyncSummary = {
+  annotations: Annotation[]
+  pushed: number
+  pulled: number
+  deleted: number
+  syncedAt: number
+}
+
 export const api = {
   languages: () => invoke<Language[]>('languages'),
   list: () => invoke<Meta[]>('library_list'),
@@ -131,7 +374,12 @@ export const api = {
   setRead: (id: string, read: boolean) => invoke<Meta>('library_set_read', { id, read }),
   folders: () => invoke<Folder[]>('library_folders'),
   setFolders: (folders: Folder[]) => invoke<Folder[]>('library_set_folders', { folders }),
-  openArxiv: (input: string) => invoke<Meta>('open_arxiv', { input }),
+  openArxiv: (input: string, collection?: string | null, collections?: string[]) =>
+    invoke<Meta>('open_arxiv', {
+      input,
+      collection: collection || null,
+      collections: collections && collections.length ? collections : null,
+    }),
   search: (query: string, start: number) => invoke<SearchPage>('arxiv_search', { query, start }),
   llmStatus: () => invoke<LlmStatus>('llm_status'),
   llmSettings: () => invoke<LlmConfig>('llm_settings'),
@@ -142,7 +390,12 @@ export const api = {
   llmOpenKeyPage: () => invoke<void>('llm_open_key_page'),
   llmBackup: () => invoke<LlmBackup | null>('llm_backup'),
   /** Quick translation of a selected word or short passage, read in its sentence. */
-  gloss: (text: string, context: string, lang: Lang) => invoke<{ translation: string; note: string }>('gloss_selection', { text, context, lang }),
+  gloss: (text: string, context: string, lang: Lang) =>
+    trackAi(
+      { kind: 'gloss', doc: null, title: text },
+      () => invoke<{ translation: string; note: string }>('gloss_selection', { text, context, lang }),
+      r => [r.translation, r.note].filter(Boolean).join('\n\n')
+    ),
   llmTest: () => invoke<{ reply: string; ms: number }>('llm_test'),
   /** `mode`: the AI search tab; `roadmap` always answers with a roadmap. */
   recommend: (request: string, history: { role: string; text: string }[], lang: Lang, mode: AiMode = 'search') =>
@@ -154,10 +407,17 @@ export const api = {
     return invoke<Roadmap>('paper_roadmap', { docId, lang, fresh, onEvent })
   },
   openArxivPage: (id: string) => invoke<void>('open_arxiv_page', { id }),
-  openPdf: () => invoke<Meta | null>('open_pdf'),
+  openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
+  openPdf: (collection?: string | null, collections?: string[]) =>
+    invoke<Meta | null>('open_pdf', {
+      collection: collection || null,
+      collections: collections && collections.length ? collections : null,
+    }),
   translate: (id: string, mode: Mode, lang: Lang) => invoke<void>('translation_start', { id, mode, lang }),
-  retranslate: (id: string, lang: Lang) => invoke<void>('translation_redo', { id, lang }),
+  retranslate: (id: string, lang: Lang, mode: Mode = 'plain') =>
+    invoke<Doc>('translation_redo', { id, mode, lang }),
   status: (id: string, mode: Mode, lang: Lang) => invoke<Status>('translation_status', { id, mode, lang }),
+  translationActive: () => invoke<ActiveTranslation[]>('translation_active'),
   cancel: (id: string, mode: Mode, lang: Lang) => invoke<void>('translation_cancel', { id, mode, lang }),
   updateCheck: () => invoke<{ current: string; latest: string | null; available: boolean }>('update_check'),
   /** Runs the installer detached; it quits this app, replaces it and reopens the new version. */
@@ -168,7 +428,11 @@ export const api = {
     onEvent.onmessage = e => {
       if (e.kind === 'delta') onDelta(e.text)
     }
-    return invoke<{ reply: string; saved: boolean }>('summarize_paper', { docId, fresh, lang, onEvent })
+    return trackAi(
+      { kind: 'summary', doc: docId, title: 'Paper summary' },
+      () => invoke<{ reply: string; saved: boolean }>('summarize_paper', { docId, fresh, lang, onEvent }),
+      r => r.reply
+    )
   },
   /** `onDelta` gets each piece of the answer as Claude writes it; the promise resolves with the full answer. */
   ask: (
@@ -183,8 +447,602 @@ export const api = {
     onEvent.onmessage = e => {
       if (e.kind === 'delta') onDelta(e.text)
     }
-    return invoke<{ reply: string }>('ask_claude', { question, quote, docId, history, lang, onEvent })
-  }
+    return trackAi(
+      { kind: 'ask', doc: docId, title: question },
+      () => invoke<{ reply: string }>('ask_claude', { question, quote, docId, history, lang, onEvent }),
+      r => r.reply
+    )
+  },
+  /** Opt-in library Q&A: answers from passages across all saved papers, with numbered sources. */
+  libraryAsk: (question: string, history: { role: 'user' | 'assistant'; text: string }[], lang: Lang, onDelta: (text: string) => void) => {
+    const onEvent = new Channel<{ kind: 'delta'; text: string }>()
+    onEvent.onmessage = e => {
+      if (e.kind === 'delta') onDelta(e.text)
+    }
+    return trackAi(
+      { kind: 'library', doc: null, title: question },
+      () => invoke<{ reply: string; sources: LibrarySource[] }>('library_ask', { question, history, lang, onEvent }),
+      r => r.reply
+    )
+  },
+  // Zotero integration
+  zoteroConfig: () => invoke<ZoteroConfig>('zotero_config'),
+  zoteroSetSettings: (settings: ZoteroSettings) => invoke<ZoteroConfig>('zotero_set_settings', { settings }),
+  zoteroSetKey: (key: string) => invoke<ZoteroConfig>('zotero_set_key', { key }),
+  zoteroSetWebdavPassword: (password: string) => invoke<ZoteroConfig>('zotero_set_webdav_password', { password }),
+  zoteroTestWebdav: () => invoke<string>('zotero_test_webdav'),
+  zoteroPickLocalDir: () => invoke<ZoteroConfig | null>('zotero_pick_local_dir'),
+  zoteroOpenKeyPage: () => invoke<void>('zotero_open_key_page'),
+  zoteroTest: () => invoke<ZoteroKeyInfo>('zotero_test'),
+  zoteroCollections: () => invoke<ZoteroCollection[]>('zotero_collections'),
+  zoteroCreateCollection: (name: string, parentKey?: string | null) =>
+    invoke<ZoteroCollection>('zotero_create_collection', { name, parentKey: parentKey ?? null }),
+  zoteroRenameCollection: (colKey: string, name: string) =>
+    invoke<ZoteroCollection>('zotero_rename_collection', { colKey, name }),
+  zoteroDeleteCollection: (colKey: string, deleteItems = false) =>
+    invoke<{ deletedCollections: string[]; deletedItems: string[] }>('zotero_delete_collection', {
+      colKey,
+      deleteItems,
+    }),
+  zoteroItems: (collection: string | null, query: string | null, start: number, limit = 40) =>
+    invoke<ZoteroItemsPage>('zotero_items', { collection, query, start, limit }),
+  zoteroUpdateItem: (itemKey: string, patch: ZoteroUpdateItemInput) =>
+    invoke<ZoteroItem>('zotero_update_item', { itemKey, patch }),
+  zoteroDeleteItem: (itemKey: string) => invoke<void>('zotero_delete_item', { itemKey }),
+  zoteroRestoreItem: (itemKey: string) => invoke<void>('zotero_restore_item', { itemKey }),
+  zoteroDeleteItemPermanently: (itemKey: string) =>
+    invoke<void>('zotero_delete_item_permanently', { itemKey }),
+  zoteroEmptyTrash: () => invoke<number>('zotero_empty_trash'),
+  zoteroAllItems: (force = false) => invoke<ZoteroItem[]>('zotero_all_items', { force }),
+  zoteroMergeDuplicates: (primaryKey: string, trashKeys: string[], patch: ZoteroUpdateItemInput) =>
+    invoke<ZoteroItem>('zotero_merge_duplicates', { primaryKey, trashKeys, patch }),
+  zoteroAddExistingDoc: (docId: string, collections: string[]) =>
+    invoke<{ meta: Meta; item: ZoteroItem }>('zotero_add_existing_doc', { docId, collections }),
+  zoteroBatchModify: (input: ZoteroBatchModifyInput) =>
+    invoke<ZoteroItem[]>('zotero_batch_modify', {
+      input: {
+        itemKeys: input.itemKeys,
+        addCollection: input.addCollection ?? null,
+        removeCollection: input.removeCollection ?? null,
+        addTags: input.addTags ?? [],
+        removeTags: input.removeTags ?? [],
+        renameTag: input.renameTag ?? null,
+      },
+    }),
+  zoteroBatchDelete: (itemKeys: string[]) => invoke<number>('zotero_batch_delete', { itemKeys }),
+  saveTextFile: (defaultName: string, content: string, ext?: string) =>
+    invoke<string | null>('save_text_file', { defaultName, content, ext: ext ?? null }),
+  zoteroImport: (item: ZoteroItem, onStage?: (stage: string) => void) => {
+    const onEvent = new Channel<{ event: 'stage'; data: { stage: string } }>()
+    onEvent.onmessage = m => {
+      if (m.event === 'stage') onStage?.(m.data.stage)
+    }
+    return invoke<ZoteroImportResult>('zotero_import', {
+      itemKey: item.key,
+      attachmentKey: item.attachmentKey,
+      title: item.title,
+      arxivId: item.arxivId,
+      doi: item.doi || null,
+      url: item.url || null,
+      onEvent,
+    })
+  },
+  paperZoteroLink: (docId: string) => invoke<ZoteroLink | null>('paper_zotero_link', { docId }),
+  // Zotero-compatible annotations
+  annotationsList: (docId: string) => invoke<Annotation[]>('annotations_list', { docId }),
+  annotationCreate: (docId: string, input: CreateAnnotationInput) =>
+    invoke<Annotation>('annotation_create', { docId, input }),
+  annotationUpdate: (docId: string, id: string, patch: UpdateAnnotationInput) =>
+    invoke<Annotation>('annotation_update', { docId, id, patch }),
+  annotationDelete: (docId: string, id: string) => invoke<void>('annotation_delete', { docId, id }),
+  annotationsSync: (docId: string) => invoke<SyncSummary>('annotations_sync', { docId }),
+  // Storage & cache management
+  storageSummary: () => invoke<StorageSummary>('storage_summary'),
+  storageClearCache: (target: StorageClearTarget, paperId?: string, keepUnsyncedNotes = true) =>
+    invoke<StorageClearResult>('storage_clear_cache', {
+      target,
+      paperId: paperId ?? null,
+      keepUnsyncedNotes,
+    }),
+  storageRestoreImages: (id: string) => invoke<Doc | null>('storage_restore_images', { id }),
+  reloadComponents: (id: string) => invoke<Doc>('paper_reload_components', { id }),
+  refetchSource: (id: string) => invoke<Doc>('paper_refetch_source', { id }),
+  paperBibtex: (docId: string) => invoke<string>('paper_bibtex', { docId }),
+  storageOpenFolder: () => invoke<void>('storage_open_folder'),
+  paperPdfNativeOpen: (docId: string, x: number, y: number, w: number, h: number, dark: boolean) =>
+    invoke<number>('paper_pdf_native_open', { docId, x, y, w, h, dark }),
+  paperPdfNativeFrame: (x: number, y: number, w: number, h: number, hidden: boolean, dark: boolean) =>
+    invoke<void>('paper_pdf_native_frame', { x, y, w, h, hidden, dark }),
+  paperPdfNativeZoom: (action: -1 | 0 | 1) => invoke<void>('paper_pdf_native_zoom', { action }),
+  paperPdfNativeClose: () => invoke<void>('paper_pdf_native_close'),
+  /** Scrolls the native PDF view to the first phrase found; resolves with its 1-based page, or 0. */
+  paperPdfNativeFind: (needles: string[]) => invoke<number>('paper_pdf_native_find', { needles }),
+  paperPdfNativeVisibleText: () => invoke<{ pageIndex: number; text: string } | null>('paper_pdf_native_visible_text'),
+  paperPdfNativeSelection: (clearAfter = false) =>
+    invoke<PdfSelection | null>('paper_pdf_native_selection', { clearAfter }),
+  paperPdfNativeSetAnnotations: (docId: string) =>
+    invoke<void>('paper_pdf_native_set_annotations', { docId }),
+  paperPdfOpenExternal: (docId: string) => invoke<void>('paper_pdf_open_external', { docId }),
+  // Zotero Rich Child Notes (Markdown <-> HTML)
+  paperNotesList: (docId: string) => invoke<PaperNote[]>('paper_notes_list', { docId }),
+  paperNoteSave: (docId: string, noteId: string | null, markdown: string) =>
+    invoke<PaperNote>('paper_note_save', { docId, noteId, markdown }),
+  paperNoteDelete: (docId: string, noteId: string) =>
+    invoke<void>('paper_note_delete', { docId, noteId }),
+  // Browser Capture Connector
+  installBrowserConnector: () => invoke<string>('install_browser_connector'),
+  // Global Full-Text Search
+  librarySearchFulltext: (query: string, lang: Lang, limit = 30) =>
+    invoke<FullTextHit[]>('library_search_fulltext', { query, lang, limit }),
+  // Multi-Paper Comparison AI Survey
+  comparePapers: (
+    papers: CompareRequestPaper[],
+    question: string,
+    history: { role: 'user' | 'assistant'; text: string }[],
+    lang: Lang,
+    onDelta: (text: string) => void
+  ) => {
+    const onEvent = new Channel<{ kind: 'delta'; text: string }>()
+    onEvent.onmessage = e => {
+      if (e.kind === 'delta') onDelta(e.text)
+    }
+    return trackAi(
+      { kind: 'compare', doc: null, title: question },
+      () => invoke<{ reply: string }>('ai_compare_papers', { papers, question, history, lang, onEvent }),
+      r => r.reply
+    )
+  },
+  // Per-Paper Glossary & Unit Retry
+  glossaryGet: (docId: string, lang: Lang) => invoke<GlossaryEntry[]>('glossary_get', { docId, lang }),
+  glossarySet: (docId: string, lang: Lang, entries: GlossaryEntry[]) =>
+    invoke<GlossaryEntry[]>('glossary_set', { docId, lang, entries }).then(r => {
+      window.dispatchEvent(new CustomEvent('readdikulus-glossary', { detail: { docId } }))
+      return r
+    }),
+  glossaryExtract: (docId: string, lang: Lang) =>
+    trackAi(
+      { kind: 'glossary', doc: docId, title: 'Glossary extraction' },
+      () =>
+        invoke<GlossaryEntry[]>('glossary_extract', { docId, lang }).then(r => {
+          window.dispatchEvent(new CustomEvent('readdikulus-glossary', { detail: { docId } }))
+          return r
+        }),
+      r => r.map(e => `${e.term} → ${e.translation}`).join('\n')
+    ),
+  translationRetryUnit: (id: string, unitId: number, mode: Mode, lang: Lang) =>
+    trackAi(
+      { kind: 'translate', doc: id, title: `Retranslate paragraph ${unitId}` },
+      () => invoke<string[]>('translation_retry_unit', { id, unitId, mode, lang }),
+      r => r.join(' ')
+    ),
+  // AI usage ledger (estimates) & detached paper windows
+  usageSummary: (docId: string | null, limit = 80) => invoke<UsageSummary>('usage_summary', { docId, limit }),
+  usageClear: () => invoke<void>('usage_clear'),
+  openPaperWindow: (docId: string, title: string) => invoke<void>('open_paper_window', { docId, title }),
+  // Security (Keychain), Settings Backup/Restore & Diagnostics
+  keychainStatus: () => invoke<KeychainStatus>('keychain_status'),
+  keychainImportLegacy: () => invoke<KeychainStatus>('keychain_import_legacy'),
+  settingsBackupExport: (clientPrefs: Record<string, unknown>) =>
+    invoke<string>('settings_backup_export', { clientPrefs }),
+  settingsBackupImport: (json: string) =>
+    invoke<Record<string, unknown>>('settings_backup_import', { json }),
+  diagnosticsReport: () => invoke<string>('diagnostics_report'),
+  setWindowAppearance: (dark: boolean) => invoke<void>('set_window_appearance', { dark }),
+  // Agent Prompt Harnesses (per-language Markdown files revised via connected AI agent)
+  promptsList: (lang: Lang) => invoke<PromptDoc[]>('prompts_list', { lang }),
+  promptRevise: (id: PromptId, feedback: string, lang: Lang) =>
+    invoke<PromptRevision>('prompt_revise', { id, feedback, lang }),
+  promptUndo: (id: PromptId, lang: Lang) => invoke<PromptDoc>('prompt_undo', { id, lang }),
+  promptReset: (id: PromptId, lang: Lang) => invoke<PromptDoc>('prompt_reset', { id, lang }),
+  promptsResetAll: (lang: Lang) => invoke<PromptDoc[]>('prompts_reset_all', { lang }),
+  // v1.1.3 Hybrid Local Semantic Search
+  librarySearchHybrid: (query: string, lang: Lang, limit = 30) =>
+    invoke<HybridHit[]>('library_search_hybrid', { query, lang, limit }),
+  // v1.5.0 AI Resources, Literature Matrix, Synthesis Notes & Citation Lineage Graph
+  paperResources: (docId: string) => invoke<PaperResource[]>('paper_resources', { docId }),
+  matrixList: () => invoke<MatrixSummary[]>('matrix_list'),
+  matrixDelete: (id: string) => invoke<void>('matrix_delete', { id }),
+  matrixLoad: (id: string, name: string) => invoke<LiteratureMatrix>('matrix_load', { id, name }),
+  matrixSave: (matrix: LiteratureMatrix) => invoke<LiteratureMatrix>('matrix_save', { matrix }),
+  matrixExtractRow: (docId: string, columns: MatrixColumn[], lang: Lang) =>
+    invoke<Record<string, MatrixCell>>('matrix_extract_row', { docId, columns, lang }),
+  synthesisList: () => invoke<SynthesisNote[]>('synthesis_list'),
+  synthesisSave: (note: SynthesisNote) => invoke<SynthesisNote>('synthesis_save', { note }),
+  synthesisDelete: (id: string) => invoke<void>('synthesis_delete', { id }),
+  synthesisDraft: (
+    topic: string,
+    paperIds: string[],
+    lang: Lang,
+    opts?: { kind?: string; instruction?: string; existingNote?: string }
+  ) =>
+    invoke<string>('synthesis_draft', {
+      topic,
+      paperIds,
+      lang,
+      kind: opts?.kind ?? null,
+      instruction: opts?.instruction ?? null,
+      existingNote: opts?.existingNote ?? null,
+    }),
+  synthesisVerify: (markdown: string, paperIds: string[], lang: Lang) =>
+    invoke<ClaimCheck[]>('synthesis_verify', { markdown, paperIds, lang }),
+  artifactLoad: (docId: string, lang: Lang) =>
+    invoke<PaperArtifact | null>('artifact_load', { docId, lang }),
+  artifactGenerate: (
+    docId: string,
+    lang: Lang,
+    opts?: { instruction?: string; theme?: 'light' | 'dark'; fresh?: boolean }
+  ) =>
+    trackAi(
+      { kind: 'artifact', doc: docId, title: opts?.instruction?.trim() || 'Interactive artifact' },
+      () =>
+        invoke<PaperArtifact>('artifact_generate', {
+          docId,
+          lang,
+          instruction: opts?.instruction ?? null,
+          theme: opts?.theme ?? null,
+          fresh: opts?.fresh ?? false,
+        }),
+      () => ''
+    ),
+  artifactUndo: (docId: string, lang: Lang) =>
+    invoke<PaperArtifact | null>('artifact_undo', { docId, lang }),
+  artifactDelete: (docId: string, lang: Lang) =>
+    invoke<void>('artifact_delete', { docId, lang }),
+  experimentList: () => invoke<ExperimentPlan[]>('experiment_list'),
+  experimentSave: (plan: ExperimentPlan) => invoke<ExperimentPlan>('experiment_save', { plan }),
+  experimentDelete: (id: string) => invoke<void>('experiment_delete', { id }),
+  experimentGenerate: (
+    topic: String | string,
+    paperIds: string[],
+    lang: Lang,
+    opts?: { focus?: ExperimentFocus; instruction?: string; existingNote?: string }
+  ) =>
+    invoke<string>('experiment_generate', {
+      topic: String(topic),
+      paperIds,
+      lang,
+      focus: opts?.focus ?? 'full',
+      instruction: opts?.instruction ?? null,
+      existingNote: opts?.existingNote ?? null,
+    }),
+  experimentVerify: (markdown: string, paperIds: string[], lang: Lang) =>
+    invoke<ClaimCheck[]>('experiment_verify', { markdown, paperIds, lang }),
+  roadmapList: (lang: Lang) =>
+    invoke<SavedRoadmapSummary[]>('roadmap_list', { lang }),
+  aiChatLoad: () => invoke<string | null>('ai_chat_load'),
+  aiChatSave: (payload: string) => invoke<void>('ai_chat_save', { payload }),
+  libraryCitationGraph: (opts?: {
+    zoteroItems?: ZoteroGraphSeed[]
+    collectionKey?: string | null
+    fetchRemote?: boolean
+    retryIds?: string[]
+  }) =>
+    invoke<CitationGraph>('library_citation_graph', {
+      zoteroItems: opts?.zoteroItems && opts.zoteroItems.length ? opts.zoteroItems : null,
+      collectionKey: opts?.collectionKey ?? null,
+      fetchRemote: opts?.fetchRemote ?? false,
+      retryIds: opts?.retryIds && opts.retryIds.length ? opts.retryIds : null,
+    }),
+  graphAddManualEdge: (source: string, target: string) =>
+    invoke<void>('graph_add_manual_edge', { source, target }),
+  graphRemoveManualEdge: (source: string, target: string) =>
+    invoke<void>('graph_remove_manual_edge', { source, target }),
+  graphOpenAlexKeyStatus: () => invoke<boolean>('graph_openalex_key_status'),
+  graphSetOpenAlexKey: (key: string) => invoke<boolean>('graph_set_openalex_key', { key }),
+  graphSetSubfield: (paperId: string, subfield: AiSubfield | '') =>
+    invoke<void>('graph_set_subfield', { paperId, subfield }),
+  graphAiDomainsLoad: () => invoke<AiDomainPlan>('graph_ai_domains_load'),
+  graphAiClassify: (papers: ClassifyPaperInput[], lang: Lang) =>
+    invoke<AiDomainPlan>('graph_ai_classify', { papers, lang }),
+  graphCustomDomainsLoad: () => invoke<CustomDomainConfig>('graph_custom_domains_load'),
+  graphCustomDomainsSave: (config: CustomDomainConfig) =>
+    invoke<CustomDomainConfig>('graph_custom_domains_save', { config }),
+  hotPapersFetch: (interval: '3d' | '7d' | '30d' = '7d') =>
+    invoke<HotPapersFeed>('hot_papers_fetch', { interval }),
+}
+
+export type HybridHit = {
+  docId: string
+  title: string
+  score: number
+  matchKind: 'title' | 'body' | 'translation' | 'annotation' | 'note'
+  snippet: string
+  unitId: number | null
+  sentenceIndex: number | null
+}
+
+export type PaperResource = {
+  kind: 'github' | 'huggingface' | 'openreview' | 'project'
+  label: string
+  url: string
+}
+
+export type MatrixColumn = {
+  key: string
+  label: string
+  hint: string
+}
+
+export type MatrixCell = {
+  value: string
+  evidence: string
+  confidence?: 'high' | 'medium' | 'low' | ''
+}
+
+export type MatrixRow = {
+  paperId: string
+  title: string
+  shortTitle?: string
+  year: string
+  rating: number
+  cells: Record<string, MatrixCell>
+}
+
+export type MatrixSummary = {
+  id: string
+  name: string
+  rowCount: number
+  colCount: number
+  updatedAt: number
+}
+
+export type LiteratureMatrix = {
+  id: string
+  name: string
+  columns: MatrixColumn[]
+  rows: MatrixRow[]
+  updatedAt: number
+}
+
+export type ClaimCheck = {
+  claim: string
+  status: 'verified' | 'needs_check' | 'unsupported'
+  reason: string
+  paperId: string
+  anchor: string
+}
+
+export type NoteKind = 'note' | 'analysis' | 'review' | 'synthesis' | 'idea'
+
+export type SavedRoadmapSummary = {
+  docId: string
+  seedTitle: string
+  title: string
+  stageCount: number
+  itemCount: number
+  createdAt: number
+}
+
+export type ExperimentFocus = 'full' | 'repro' | 'benchmark' | 'ablation'
+
+export type ExperimentPlan = {
+  id: string
+  title: string
+  focus?: ExperimentFocus | string
+  markdown: string
+  paperIds: string[]
+  checks: ClaimCheck[]
+  updatedAt: number
+}
+
+export type PaperArtifact = {
+  docId: string
+  lang: string
+  title: string
+  html: string
+  prevHtml?: string | null
+  updatedAt: number
+}
+
+export type SynthesisNote = {
+  id: string
+  title: string
+  kind?: NoteKind | string
+  tags?: string[]
+  markdown: string
+  paperIds: string[]
+  checks: ClaimCheck[]
+  updatedAt: number
+}
+
+export type AiSubfield =
+  | 'llm'
+  | 'vision'
+  | '3d'
+  | 'generative'
+  | 'rl_agent'
+  | 'efficiency'
+  | 'theory'
+  | 'audio_sci'
+  | 'other'
+
+export type ZoteroGraphSeed = {
+  key: string
+  title: string
+  shortTitle?: string
+  year?: string
+  doi?: string
+  url?: string
+  arxivId?: string | null
+  collections?: string[]
+  tags?: string[]
+  attachmentKey?: string | null
+}
+
+export type GraphNode = {
+  id: string
+  title: string
+  shortTitle: string
+  year: number | null
+  arxivId: string | null
+  doi: string | null
+  zoteroKey: string | null
+  collections: string[]
+  downloaded: boolean
+  subfield: AiSubfield
+  topics: string[]
+  oaSubfield: string | null
+  indexStatus: 'indexed' | 'unindexed' | 'manual'
+  indexNote: 'not_checked' | 'no_id' | 'not_in_openalex' | ''
+  inDegree: number
+  outDegree: number
+  role: 'foundation' | 'bridge' | 'frontier' | 'isolated'
+  subfieldInferred?: boolean
+}
+
+export type GraphEdge = {
+  source: string
+  target: string
+  kind: 'local' | 'openalex' | 'manual' | string
+}
+
+export type CitationGraph = {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  uncachedCount: number
+  indexedCount: number
+  unindexedCount: number
+  /** Topic-similarity links for papers with no citation link (never citations). */
+  related?: GraphEdge[]
+  remoteStatus?: '' | 'ok' | 'rate_limited' | 'offline'
+  remoteKeySet?: boolean
+  localPending?: number
+}
+
+export type DomainDef = {
+  id: string
+  name: string
+  color: string
+}
+
+export type AiDomainPlan = {
+  domains: DomainDef[]
+  assignments: Record<string, string>
+  updatedAt: number
+}
+
+export type CustomDomainDef = {
+  id: string
+  name: string
+  color: string
+  keywords: string[]
+}
+
+export type CustomDomainConfig = {
+  domains: CustomDomainDef[]
+  overrides: Record<string, string>
+}
+
+export type ClassifyPaperInput = {
+  id: string
+  title: string
+  year?: number | null
+  tags?: string[]
+}
+
+export type HotPaper = {
+  id: string
+  title: string
+  summary: string
+  authors: string[]
+  published: string
+  arxivId: string | null
+  arxivUrl: string | null
+  alphaxivUrl: string | null
+  huggingfaceUrl: string | null
+  sources: ('alphaxiv' | 'huggingface' | string)[]
+  alphaxivVotes: number | null
+  alphaxivViews: number | null
+  hfUpvotes: number | null
+  hfComments: number | null
+  githubUrl: string | null
+  githubStars: number | null
+  topics: string[]
+  organizations: string[]
+  score: number
+}
+
+export type HotPapersFeed = {
+  items: HotPaper[]
+  warnings: string[]
+  fetchedAt: number
+}
+
+export type PromptId =
+  | 'translation'
+  | 'translation_easy'
+  | 'roadmap'
+  | 'survey_plan'
+  | 'survey_pick'
+  | 'ask'
+  | 'summary'
+  | 'gloss'
+  | 'compare'
+  | 'matrix_extract'
+  | 'synthesis'
+  | 'artifact'
+  | 'experiment_plan'
+
+export type PromptDoc = {
+  id: PromptId
+  lang: Lang
+  filename: string
+  content: string
+  isCustom: boolean
+  canUndo: boolean
+}
+
+export type PromptRevision = {
+  doc: PromptDoc
+  summary: string
+}
+
+export type KeychainStatus = {
+  active: boolean
+  storedAccounts: string[]
+  plaintextFilesRemaining: number
+  legacyKeychainCount: number
+}
+
+export type StorageClearTarget = 'images' | 'ai' | 'translations' | 'memory' | 'all-papers'
+
+export type PaperStorage = {
+  id: string
+  title: string
+  source: string
+  addedAt: number
+  totalBytes: number
+  docBytes: number
+  imagesBytes: number
+  imagesCount: number
+  translationsBytes: number
+  aiCacheBytes: number
+  annotationsBytes: number
+  hasZoteroLink: boolean
+  unsyncedAnnotations: number
+}
+
+export type StorageSummary = {
+  dataDir: string
+  totalBytes: number
+  documentsBytes: number
+  documentsCount: number
+  imagesBytes: number
+  imagesCount: number
+  translationsBytes: number
+  translationsCount: number
+  aiCacheBytes: number
+  aiCacheCount: number
+  annotationsBytes: number
+  annotationsCount: number
+  otherBytes: number
+  papers: PaperStorage[]
+}
+
+export type StorageClearResult = {
+  removedFiles: number
+  freedBytes: number
+  summary: StorageSummary
 }
 
 /** An error for display, in the interface language when it is one of the app's own messages. */

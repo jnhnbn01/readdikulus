@@ -768,7 +768,7 @@ fn words(glyphs: &[Glyph], size: f64) -> Vec<Vec<Glyph>> {
         let script = g.size < 0.82 * size;
         // Word gaps scale with the glyph's own size (a small bold caption in a body line).
         let em = g.size.min(size);
-        let gap = g.x - reach > 0.1 * em || (spaced && g.x - reach > 0.02 * em);
+        let gap = g.x - reach > 0.1 * em || (spaced && g.x >= reach - 0.05 * em);
         spaced = g.space_after;
         match out.last_mut() {
             Some(w) if !gap || script => w.push(g.clone()),
@@ -1381,11 +1381,30 @@ pub fn items(pages: Vec<Page>, b: &mut Builder) -> Vec<Item> {
     reflow(read_pages(pages, b))
 }
 
+fn header_footer_key(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_space = true;
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            continue;
+        }
+        if c.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in c.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
 fn read_pages(pages: Vec<Page>, b: &mut Builder) -> Vec<Item> {
-    let mut out = Vec::new();
-    let mut prev: Option<Prev> = None;
-    let mut first_page = true;
-    let mut page_no = 0usize;
+    let mut prepared: Vec<(f64, f64, Vec<Line>)> = Vec::with_capacity(pages.len());
     for page in pages {
         let width = if page.width > 0. {
             page.width
@@ -1404,6 +1423,55 @@ fn read_pages(pages: Vec<Page>, b: &mut Builder) -> Vec<Item> {
             let edge = l.y < 0.08 * height || l.y > 0.92 * height;
             !(edge && is_line_number(plain_text(l).trim()))
         });
+        prepared.push((width, height, ls));
+    }
+
+    // Drop running headers and footers that repeat across pages (conference banners, journal
+    // titles, author names) so they never splice into the middle of paragraphs across page breaks.
+    if prepared.len() >= 2 {
+        let mut edge_counts: HashMap<String, usize> = HashMap::new();
+        for &(_, height, ref ls) in &prepared {
+            if !height.is_finite() || height == f64::MAX {
+                continue;
+            }
+            let mut seen_on_page: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
+            for l in ls {
+                if l.y < 0.09 * height || l.y > 0.91 * height {
+                    let t = plain_text(l);
+                    if t.chars().count() <= 120 {
+                        let key = header_footer_key(&t);
+                        if key.chars().count() >= 4 && seen_on_page.insert(key.clone()) {
+                            *edge_counts.entry(key).or_default() += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let min_pages = 2;
+        for &mut (_, height, ref mut ls) in &mut prepared {
+            if !height.is_finite() || height == f64::MAX {
+                continue;
+            }
+            ls.retain(|l| {
+                if !(l.y < 0.09 * height || l.y > 0.91 * height) {
+                    return true;
+                }
+                let t = plain_text(l);
+                if t.chars().count() > 120 {
+                    return true;
+                }
+                let key = header_footer_key(&t);
+                edge_counts.get(&key).copied().unwrap_or(0) < min_pages
+            });
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut prev: Option<Prev> = None;
+    let mut first_page = true;
+    let mut page_no = 0usize;
+    for (width, _height, ls) in prepared {
         let title_size = if std::mem::take(&mut first_page) {
             title_size(&ls)
         } else {

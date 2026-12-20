@@ -264,7 +264,7 @@ fn normalized(title: &str) -> String {
 }
 
 /// The arXiv paper with exactly this title, if there is one.
-fn arxiv_twin(title: &str) -> Option<String> {
+pub fn arxiv_twin(title: &str) -> Option<String> {
     let want = normalized(title);
     if want.len() < 12 {
         return None;
