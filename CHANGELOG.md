@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.2
+- **AI Ranking**: a new screen in the left menu ranks universities by their AI papers, with the public data of CSRankings and the same score. Click a school to see its faculty, with links to their home pages and Google Scholar.
+- **Areas and Conferences**: choose among AI, Vision, ML, NLP and Web & IR, or turn single conferences on and off, down to just one.
+- **Region and Years**: the whole world, a continent or one country, and any span of years since 1970. Your choices are kept.
+- **Find and Ask**: look up a school or a person by name, or ask the AI about the ranking you see.
+- **Offline**: the data comes from csrankings.org, is checked once a day, and the last copy is shown when there is no connection.
+
 ## 1.4.1.1
 - **Two Pages Side by Side**: the button moved from the dock to the pill with the page number and zoom. It is not shown while two papers are open.
 - **Fixed, Split View in the Dark Theme**: with the paper kept light, the bars above the papers and the page and zoom pill stayed white. They now follow the app's theme.

@@ -271,6 +271,7 @@ fn main() {
             openpaper::commands::graph_custom_domains_load,
             openpaper::commands::graph_custom_domains_save,
             openpaper::commands::hot_papers_fetch,
+            openpaper::commands::ranking_fetch,
         ])
         .build(tauri::generate_context!())
         .expect("readdikulus failed to start")

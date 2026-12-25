@@ -887,6 +887,7 @@ export const api = {
     invoke<CustomDomainConfig>('graph_custom_domains_save', { config }),
   hotPapersFetch: (interval: '3d' | '7d' | '30d' = '7d') =>
     invoke<HotPapersFeed>('hot_papers_fetch', { interval }),
+  rankingFetch: (force: boolean) => invoke<RankingData>('ranking_fetch', { force }),
 }
 
 export type HybridHit = {
@@ -1163,6 +1164,18 @@ export type HotPaper = {
   topics: string[]
   organizations: string[]
   score: number
+}
+
+/** CSRankings, AI venues only (see `src-tauri/src/ranking.rs`). */
+export interface RankingData {
+  /** When the site last rebuilt its counts, as an HTTP date. */
+  updated: string
+  places: { name: string; region: string; country: string; url: string }[]
+  people: { name: string; place: number; url: string; scholar: string }[]
+  /** Person, venue, year, papers, and papers divided by their number of authors. */
+  rows: [person: number, venue: number, year: number, papers: number, adjusted: number][]
+  /** The site could not be reached; this is the copy from before. */
+  offline: boolean
 }
 
 export type HotPapersFeed = {

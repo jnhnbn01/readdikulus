@@ -90,6 +90,13 @@
 .reader-dock .dock-seg button.icon { position: relative; width: 34px; height: 24px; color: var(--text-3); }
 .reader-dock .dock-seg button.icon:hover:not(.on):not(:disabled), .reader-dock .dock-seg button.icon.on { background: none; color: var(--text); }
 
+/* A choice from a list: the text shown sets the width, the select lies over it. */
+.dock-select { position: relative; flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 24px 0 10px; border-radius: 999px; font-size: var(--fs-2); font-weight: 500; }
+.dock-select::before { content: attr(data-shown); visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dock-select select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 24px 0 10px; border: 0; border-radius: inherit; background-color: transparent; font: inherit; font-variant-numeric: tabular-nums; color: var(--text-2); outline: none; }
+.dock-select select:hover { background-color: var(--hover); color: var(--text); }
+.dock-select select:focus-visible { box-shadow: var(--ring); }
+
 /* Text fields inside a dock */
 .dock-search-box {
   position: relative; display: inline-flex; align-items: center; gap: 6px; width: 150px; height: 28px; padding: 0 10px;

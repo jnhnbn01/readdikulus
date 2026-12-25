@@ -81,6 +81,7 @@ const MatrixView = lazy(() => import('./MatrixView').then(m => ({ default: m.Mat
 const SynthesisView = lazy(() => import('./SynthesisView').then(m => ({ default: m.SynthesisView })))
 const ExperimentView = lazy(() => import('./ExperimentView').then(m => ({ default: m.ExperimentView })))
 const CitationGraphView = lazy(() => import('./CitationGraph').then(m => ({ default: m.CitationGraphView })))
+const RankingView = lazy(() => import('./RankingView').then(m => ({ default: m.RankingView })))
 const HotPapersView = lazy(() => import('./HotPapersView').then(m => ({ default: m.HotPapersView })))
 const QuickOpen = lazy(() => import('./QuickOpen').then(m => ({ default: m.QuickOpen })))
 
@@ -99,10 +100,10 @@ const sideMaxFor = (winW: number, rightW: number) => Math.max(SIDE_MIN, Math.min
 const LANG_KEY = 'openpaper.lang'
 const RAIL_ORDER_KEY = 'readdikulus.railOrder.v1'
 
-type RailItemId = 'library' | 'ai' | 'hot' | 'graph' | 'synthesis' | 'matrix' | 'experiment'
+type RailItemId = 'library' | 'ai' | 'hot' | 'ranking' | 'graph' | 'synthesis' | 'matrix' | 'experiment'
 const DEFAULT_RAIL_ORDER: RailItemId[] = ENABLE_RESEARCH_WORKSPACES
-  ? ['library', 'ai', 'hot', 'graph', 'synthesis', 'matrix', 'experiment']
-  : ['library', 'ai', 'hot', 'graph']
+  ? ['library', 'ai', 'hot', 'ranking', 'graph', 'synthesis', 'matrix', 'experiment']
+  : ['library', 'ai', 'hot', 'ranking', 'graph']
 
 function loadRailOrder(): RailItemId[] {
   try {
@@ -112,9 +113,10 @@ function loadRailOrder(): RailItemId[] {
     if (!Array.isArray(parsed)) return DEFAULT_RAIL_ORDER
     const valid = parsed.filter((x): x is RailItemId => DEFAULT_RAIL_ORDER.includes(x as RailItemId))
     const unique = Array.from(new Set(valid))
-    for (const id of DEFAULT_RAIL_ORDER) {
-      if (!unique.includes(id)) unique.push(id)
-    }
+    // One added by an update goes after the one it follows by default.
+    DEFAULT_RAIL_ORDER.forEach((id, i) => {
+      if (!unique.includes(id)) unique.splice(i ? unique.indexOf(DEFAULT_RAIL_ORDER[i - 1]!) + 1 : 0, 0, id)
+    })
     return unique
   } catch {
     return DEFAULT_RAIL_ORDER
@@ -353,7 +355,7 @@ function onlyHeadingsMissing(doc: Doc, tr: Tr): boolean {
 
 const modeKey = (id: string) => `openpaper.mode.${id}`
 
-type View = 'doc' | 'search' | 'ai' | 'hot' | 'roadmap' | 'zotero' | 'matrix' | 'synthesis' | 'experiment' | 'graph'
+type View = 'doc' | 'search' | 'ai' | 'hot' | 'ranking' | 'roadmap' | 'zotero' | 'matrix' | 'synthesis' | 'experiment' | 'graph'
 type PaperView = 'reader' | 'roadmap' | 'pdf'
 type RightTab = 'translation' | 'ai' | 'guide' | 'code' | 'note'
 type SideTab = 'library' | 'outline' | 'notes' | 'info'
@@ -3166,7 +3168,7 @@ export function App() {
         if (viewRef.current === 'doc') {
           setDockPop(null)
           assistant.setOpen(true)
-        } else if (viewRef.current === 'hot' || viewRef.current === 'graph' || viewRef.current === 'ai') {
+        } else if (viewRef.current === 'hot' || viewRef.current === 'ranking' || viewRef.current === 'graph' || viewRef.current === 'ai') {
           window.dispatchEvent(new Event('readdikulus-focus-ai'))
         } else {
           setView('ai')
@@ -3521,6 +3523,7 @@ export function App() {
         else if (action.id === 'reopen-tab') reopenClosedTab()
         else if (action.id === 'ai-survey') setView('ai')
         else if (action.id === 'hot') setView('hot')
+        else if (action.id === 'ranking') setView('ranking')
         else if (ENABLE_RESEARCH_WORKSPACES && action.id === 'matrix') setView('matrix')
         else if (ENABLE_RESEARCH_WORKSPACES && action.id === 'synthesis') setView('synthesis')
         else if (ENABLE_RESEARCH_WORKSPACES && action.id === 'experiment') setView('experiment')
@@ -3655,6 +3658,8 @@ export function App() {
         ? t('AI search')
         : x.view === 'hot'
           ? t('Hot Papers')
+          : x.view === 'ranking'
+          ? t('AI Ranking')
           : x.view === 'matrix'
           ? t('Literature Matrix')
           : x.view === 'synthesis'
@@ -3857,6 +3862,18 @@ export function App() {
       icon: (
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+        </svg>
+      ),
+    },
+    ranking: {
+      active: view === 'ranking',
+      title: t('AI Ranking'),
+      label: t('AI Ranking'),
+      onClick: () => setView('ranking'),
+      icon: (
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5.8 13.2V3.9a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v9.3" />
+          <path d="M5.8 6.6H3a1 1 0 0 0-1 1v5.6h12V10a1 1 0 0 0-1-1h-2.8" />
         </svg>
       ),
     },
@@ -4233,7 +4250,7 @@ export function App() {
       )}
 
       <div className="main-col">
-      <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'matrix' || view === 'synthesis' || view === 'experiment' || view === 'graph' || view === 'hot' ? ' in-workspace' : ''}`}>
+      <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'matrix' || view === 'synthesis' || view === 'experiment' || view === 'graph' || view === 'hot' || view === 'ranking' ? ' in-workspace' : ''}`}>
         <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${paperView}`}>
         {llm?.problem && !llm.backups && <ProblemNotice status={llm} onOpen={() => setSettingsTab('model')} />}
         {(() => {
@@ -4505,6 +4522,14 @@ export function App() {
                 openPaperInTab(pid, m?.title ?? pid, false)
               }}
               onOpenPromptSettings={openPromptSettings}
+            />
+          </Suspense>
+        ) : view === 'ranking' ? (
+          <Suspense fallback={null}>
+            <RankingView
+              lang={lang}
+              modelLogoId={activeLogo}
+              onOpenWeb={url => void api.openExternalUrl(url).catch(e => setError(errorText(e)))}
             />
           </Suspense>
         ) : view === 'hot' ? (
@@ -5963,8 +5988,8 @@ export function App() {
       />
       {view !== 'ai' && view !== 'zotero' && (
         <>
-          {/* The hot-papers and graph docks have their own AI button; a second one floating beside it only confuses. */}
-          {view !== 'doc' && (assistant.open || (view !== 'hot' && view !== 'graph')) && (
+          {/* The hot-papers, ranking and graph docks have their own AI button; a second one floating beside it only confuses. */}
+          {view !== 'doc' && (assistant.open || (view !== 'hot' && view !== 'ranking' && view !== 'graph')) && (
             <FloatingAssistant
               ask={assistant}
               docTitle={shownDoc?.title ?? null}

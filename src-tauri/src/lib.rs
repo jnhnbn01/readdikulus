@@ -26,6 +26,7 @@ pub mod pdflow;
 pub mod pdfread;
 pub mod pdfmap;
 pub mod prompts;
+pub mod ranking;
 pub mod recommend;
 pub mod refcard;
 pub mod resources;

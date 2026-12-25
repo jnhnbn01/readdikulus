@@ -3129,6 +3129,16 @@ pub async fn hot_papers_fetch(
     blocking(move || Ok(hotpapers::fetch_hot_papers(&iv))).await
 }
 
+/// Who published what at the AI venues, from CSRankings; `force` asks the site even when the copy is from today.
+#[tauri::command]
+pub async fn ranking_fetch(
+    state: State<'_, Arc<AppState>>,
+    force: bool,
+) -> Result<crate::ranking::RankingData, String> {
+    let state = state.inner().clone();
+    blocking(move || crate::ranking::fetch(&state.app_data, force)).await
+}
+
 /// AI usage estimates: this run, all time, by model and feature, and one paper's calls.
 #[tauri::command]
 pub async fn usage_summary(doc_id: Option<String>, limit: Option<usize>) -> Result<crate::usage::Summary, String> {
