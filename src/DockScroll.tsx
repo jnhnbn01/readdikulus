@@ -27,12 +27,16 @@ export function DockScroll({ children, className = '' }: { children: ReactNode; 
     if (!el) return
     const ro = new ResizeObserver(() => updateFade())
     ro.observe(el)
+    // What is in it can grow by itself, such as buttons that arrive later.
+    for (const child of el.children) ro.observe(child)
     window.addEventListener('resize', updateFade)
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', updateFade)
     }
   }, [updateFade])
+
+  useEffect(updateFade)
 
   const stopAutoScroll = useCallback(() => {
     velRef.current = 0
@@ -57,7 +61,7 @@ export function DockScroll({ children, className = '' }: { children: ReactNode; 
   }, [updateFade])
 
   const onMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent) => {
       const el = scrollRef.current
       if (!el) return
       const overflow = el.scrollWidth > el.clientWidth + 2
@@ -82,14 +86,23 @@ export function DockScroll({ children, className = '' }: { children: ReactNode; 
     },
     [pump, stopAutoScroll]
   )
+  // Listened to on the element itself: buttons put in from elsewhere in the app (portals) don't tell React's parent.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    el.addEventListener('mousemove', onMouseMove)
+    el.addEventListener('mouseleave', stopAutoScroll)
+    return () => {
+      el.removeEventListener('mousemove', onMouseMove)
+      el.removeEventListener('mouseleave', stopAutoScroll)
+    }
+  }, [onMouseMove, stopAutoScroll])
 
   return (
     <div
       ref={scrollRef}
       className={`reader-dock-scroll${fade.left ? ' fade-left' : ''}${fade.right ? ' fade-right' : ''}${className ? ` ${className}` : ''}`}
       onScroll={updateFade}
-      onMouseMove={onMouseMove}
-      onMouseLeave={stopAutoScroll}
     >
       {children}
     </div>

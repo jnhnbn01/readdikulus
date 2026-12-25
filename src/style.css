@@ -1734,11 +1734,12 @@ table.img-grid-table td.has-img { padding: 4px; }
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-width: 240px;
+  /* Both stay on the screen, however narrow the window is. */
+  min-width: min(240px, calc(50% - 1px));
   min-height: 0;
   overflow: hidden;
 }
-.split-left-col { flex: 0 0 var(--split-pct, 50%); }
+.split-left-col { flex: 0 1 var(--split-pct, 50%); }
 .split-right-col { flex: 1 1 0; }
 .split-scroll-pane {
   flex: 1 1 auto;

@@ -17,7 +17,14 @@ const DRAWN: Record<MarkTool, ReactNode> = {
 const OPEN = 110
 const CLOSE = 180
 
-type Shown = { kind: MarkTool; x: number; y: number; below: boolean }
+type Shown = { kind: MarkTool; el: HTMLElement; x: number; y: number; below: boolean }
+
+function beside(kind: MarkTool, el: HTMLElement): Shown {
+  const r = el.getBoundingClientRect()
+  // In split view the tools are at the top, with no room above.
+  const below = r.top < 100
+  return { kind, el, x: Math.min(Math.max(r.left + r.width / 2, 120), window.innerWidth - 120), y: below ? r.bottom : r.top, below }
+}
 
 export function MarkTools({ tools = TOOLS, tool, setTool }: { tools?: MarkTool[]; tool: MarkTool | null; setTool: (kind: MarkTool | null) => void }) {
   useT()
@@ -32,10 +39,14 @@ export function MarkTools({ tools = TOOLS, tool, setTool }: { tools?: MarkTool[]
     setShown(null)
   }, [])
   useEffect(() => {
+    // A bar with too little room scrolls under the pointer.
+    const follow = (e: Event) => setShown(s => (s && e.target instanceof Node && e.target.contains(s.el) ? beside(s.kind, s.el) : s))
+    document.addEventListener('scroll', follow, true)
     window.addEventListener('blur', hide)
     window.addEventListener('resize', hide)
     return () => {
       window.clearTimeout(timer.current)
+      document.removeEventListener('scroll', follow, true)
       window.removeEventListener('blur', hide)
       window.removeEventListener('resize', hide)
     }
@@ -49,11 +60,7 @@ export function MarkTools({ tools = TOOLS, tool, setTool }: { tools?: MarkTool[]
   }
   const show = (kind: MarkTool, el: HTMLElement) =>
     after(OPEN, () => {
-      if (!el.isConnected) return
-      const r = el.getBoundingClientRect()
-      // In split view the tools are at the top, with no room above.
-      const below = r.top < 100
-      setShown({ kind, x: Math.min(Math.max(r.left + r.width / 2, 120), window.innerWidth - 120), y: below ? r.bottom : r.top, below })
+      if (el.isConnected) setShown(beside(kind, el))
     })
 
   return (

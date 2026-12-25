@@ -1606,7 +1606,6 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false)
   /** Where the dock holds the PDF view's page and zoom controls. */
   const [pdfControls, setPdfControls] = useState<HTMLElement | null>(null)
-  const [pdfViewControls, setPdfViewControls] = useState<HTMLElement | null>(null)
   const [pdfControlsR, setPdfControlsR] = useState<HTMLElement | null>(null)
   /** Where each paper's own tools go in split view: the header above it. */
   const [paneTools, setPaneTools] = useState<HTMLElement | null>(null)
@@ -4650,8 +4649,10 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    {pdfPane.left ? <span className="dock-pdf" ref={setPdfControls} /> : textPane.left ? textPens : null}
-                    <span className="split-tools" ref={setPaneTools} />
+                    <DockScroll className="split-bar">
+                      {pdfPane.left ? <span className="dock-pdf" ref={setPdfControls} /> : textPane.left ? textPens : null}
+                      <span className="split-tools" ref={setPaneTools} />
+                    </DockScroll>
                     <button
                       type="button"
                       className="ann-icon-btn"
@@ -4775,8 +4776,10 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    {pdfPane.right ? <span className="dock-pdf" ref={setPdfControlsR} /> : textPane.right ? textPens : null}
-                    <span className="split-tools" ref={setPaneToolsR} />
+                    <DockScroll className="split-bar">
+                      {pdfPane.right ? <span className="dock-pdf" ref={setPdfControlsR} /> : textPane.right ? textPens : null}
+                      <span className="split-tools" ref={setPaneToolsR} />
+                    </DockScroll>
                     <button
                       type="button"
                       className="ann-icon-btn"
@@ -4902,7 +4905,6 @@ export function App() {
                 jumpTo={jumpTo}
                 linked={trSide}
                 controls={pdfControls}
-                viewControls={pdfViewControls}
                 reloadKey={pdfReload}
                 onJumped={clearJump}
                 onProgress={onReaderProgress}
@@ -5398,6 +5400,11 @@ export function App() {
           }
         }
         const stateLabel = (s: 'en' | 'plain' | 'easy', side: 'left' | 'right') => (s === 'en' ? (splitHasPdf[side] ? 'PDF' : 'EN') : s === 'plain' ? langCode : t('Easy'))
+        /** Below the right end of a pane's bar, as far as the window has room for it. */
+        const underBar = (tools: HTMLElement | null): React.CSSProperties => {
+          const r = tools?.closest('.split-sec-head')?.getBoundingClientRect()
+          return r ? { top: r.bottom + 4, right: Math.max(8, Math.min(window.innerWidth - r.right + 10, window.innerWidth - 300)) } : {}
+        }
         const sideTools = (side: 'left' | 'right') => {
           const state = side === 'left' ? leftState : rightState
           const missing = side === 'right' && !secondary.doc
@@ -5439,11 +5446,14 @@ export function App() {
               >
                 <BibtexIcon size={15} />
               </button>
-              {dockPop?.side === side && (
-                <div ref={dockPopRef} className="split-pop">
-                  {dockPop.kind === 'refresh' ? renderRefreshPop(side) : renderCitePop(side)}
-                </div>
-              )}
+              {/* Outside the bar, which scrolls and would cut it off. */}
+              {dockPop?.side === side &&
+                createPortal(
+                  <div ref={dockPopRef} className="split-pop" style={underBar(side === 'left' ? paneTools : paneToolsR)}>
+                    {dockPop.kind === 'refresh' ? renderRefreshPop(side) : renderCitePop(side)}
+                  </div>,
+                  document.body
+                )}
             </>
           )
         }
@@ -5569,7 +5579,6 @@ export function App() {
                   <>
                     <span className="dock-pdf" ref={setPdfControls} />
                     <span className="dock-sep" aria-hidden="true" />
-                    <span className="dock-pdf" ref={setPdfViewControls} />
                     <button
                       type="button"
                       className={`dock-btn dock-icon-btn${trSide ? ' active' : ''}`}

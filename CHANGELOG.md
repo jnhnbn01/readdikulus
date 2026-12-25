@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1.1
+- **Two Pages Side by Side**: the button moved from the dock to the pill with the page number and zoom. It is not shown while two papers are open.
+- **Fixed, Split View in the Dark Theme**: with the paper kept light, the bars above the papers and the page and zoom pill stayed white. They now follow the app's theme.
+- **Fixed, Split View**: in a narrow pane the bar above the paper could hide its buttons. Now the title gets shorter first, then the buttons scroll sideways, and the close button always stays.
+- **Fixed, Dock**: when the dock has too little room, pointing near its edge scrolls it over the PDF and marking buttons too.
+- **Fixed, Narrow Windows**: the paper on the right no longer slides out of the window when there is little room for two.
+
 ## 1.4.1
 - **Highlight and Underline Tools**: two new buttons in the dock, in the PDF and in the HTML view. Click one and drag over the words, and they are marked at once. The tool stays in hand until you click it again or press Escape.
 - **Colours Above the Tools**: point at a tool to see its colours, and pick one to start marking with it. A plain click takes the colour you used last, which is also shown under each icon. Text boxes and area boxes work the same way.

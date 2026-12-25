@@ -55,7 +55,7 @@
 /* Split view: two sheets, one hairline */
 .split-stage { display: flex; flex: 1 1 auto; min-width: 0; height: 100%; overflow: hidden; }
 .split-sec-head { display: flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
-.split-paper-select { flex: 1 1 auto; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); font-weight: 500; color: var(--text); outline: none; text-overflow: ellipsis; }
+.split-paper-select { flex: 1 1000 auto; min-width: clamp(20px, 24%, 72px); height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); font-weight: 500; color: var(--text); outline: none; text-overflow: ellipsis; }
 .split-paper-select:hover, .split-paper-select:focus { border: 0; background: var(--hover); }
 .split-empty-state { display: grid; place-items: center; height: 100%; padding: 24px; font-size: var(--fs-3); color: var(--muted); text-align: center; text-wrap: balance; }
 

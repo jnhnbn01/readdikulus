@@ -47,8 +47,7 @@
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .reader,
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .roadmap,
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell,
-:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-stage,
-:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane:not(.is-pdf),
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .edge-toc {
   --ground: #e9ebef;
   --bg: #ffffff;
@@ -125,13 +124,15 @@
 
 /* Paper kept light inside a dark app. */
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell { background: #fff; min-height: 100%; }
+/* In split view the bars above the papers, the line between them and what floats over a PDF stay dark with the app. */
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-stage { background: var(--bg); }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane.is-pdf { background: #fff; }
 /* The scrollbar gutter belongs to the page, not to the dark app around it. */
 :root[data-theme='dark'][data-reader-light='1'] .main:has(> .reader-shell, > * > .reader-shell) { background: #fff; scrollbar-color: rgba(0, 0, 0, .22) transparent; }
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .reader,
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .roadmap,
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell,
-:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-stage,
-:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane { background: var(--bg); color: var(--text); }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane:not(.is-pdf) { background: var(--bg); color: var(--text); }
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .figure-thumb { padding: 0; }
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .ann-mark.ann-highlight {
   background: color-mix(in srgb, var(--ann-color, #ffd400) 42%, transparent);

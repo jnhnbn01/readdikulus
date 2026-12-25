@@ -9,13 +9,15 @@
 /* Its menus hang over the paper below. */
 .split-sec-head { position: relative; z-index: 13; }
 .split-sec-head .dock-btn { display: inline-grid; place-items: center; height: 24px; min-width: 20px; padding: 0 3px; border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.split-tools { position: relative; flex: none; display: flex; align-items: center; }
+/* The title gives way first, then the buttons scroll sideways; the button that closes the pane is always there. */
+.split-sec-head .split-bar { flex: 0 1 auto; gap: 6px; }
+.split-tools { flex: none; display: flex; align-items: center; }
 .split-tools:empty { display: none; }
 .split-tools .dock-side-state { height: 24px; min-width: 34px; margin-right: 2px; padding: 0 7px; border: 0; border-radius: var(--r-1); background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .split-tools .dock-side-state:hover:not(:disabled) { color: var(--text); }
 .split-tools .dock-side-state.st-easy { background: var(--accent-soft); color: var(--accent); }
 .split-tools .ann-icon-btn.active { background: var(--hover); color: var(--text); }
-.split-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 32; }
+.split-pop { position: fixed; z-index: 32; }
 .split-sec-head .pdf-boxes .dock-btn { width: 24px; }
 .split-sec-head .dock-btn.active { background: var(--press); color: var(--text); }
 .split-sec-head .dock-btn:hover { background: var(--hover); color: var(--text); }
@@ -38,6 +40,10 @@
 .pdf-zoom button { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: none; font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .pdf-zoom button:hover { background: var(--hover); color: var(--text); }
 .pdf-zoom .pdf-zoom-value { min-width: 38px; padding: 0 2px; }
+.pdf-spread { flex: none; display: grid; place-items: center; width: 26px; height: 22px; margin-left: -2px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-2); }
+.pdf-spread svg { width: 15px; height: 13px; }
+.pdf-spread:hover { background: var(--hover); color: var(--text); }
+.pdf-spread.on { background: var(--press); color: var(--text); }
 
 .pdf-viewer-state { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; font-size: var(--fs-3); color: var(--muted); text-align: center; background: var(--side); }
 

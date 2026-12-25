@@ -170,7 +170,6 @@ export function PdfViewer({
   jumpTo,
   linked,
   controls,
-  viewControls = null,
   split = false,
   reloadKey,
   onJumped,
@@ -193,8 +192,6 @@ export function PdfViewer({
   linked: boolean
   /** The place in the dock for the marking tools. */
   controls: HTMLElement | null
-  /** The place there for two pages at once. */
-  viewControls?: HTMLElement | null
   /** One of two papers side by side. */
   split?: boolean
   reloadKey: number
@@ -1557,21 +1554,6 @@ export function PdfViewer({
       {ready &&
         controls &&
         createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} />, controls)}
-      {ready &&
-        viewControls &&
-        createPortal(
-          <button
-            type="button"
-            className={`dock-btn dock-icon-btn${spread ? ' active' : ''}`}
-            aria-pressed={spread}
-            onClick={toggleSpread}
-            title={spread ? t('Show one page at a time') : t('Show two pages side by side')}
-            aria-label={t('Show two pages side by side')}
-          >
-            <TwoPagesIcon />
-          </button>,
-          viewControls
-        )}
 
       <div className="pdf-stage" ref={stage}>
         <div ref={progressBar} className="pdf-progress" aria-hidden="true" />
@@ -1605,6 +1587,21 @@ export function PdfViewer({
                 +
               </button>
             </span>
+            {!split && (
+              <>
+                <span className="pdf-hud-sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`pdf-spread${spread ? ' on' : ''}`}
+                  aria-pressed={spread}
+                  onClick={toggleSpread}
+                  title={spread ? t('Show one page at a time') : t('Show two pages side by side')}
+                  aria-label={t('Show two pages side by side')}
+                >
+                  <TwoPagesIcon />
+                </button>
+              </>
+            )}
           </div>
         )}
         {!ready && !error && (
