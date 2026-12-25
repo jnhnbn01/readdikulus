@@ -1049,7 +1049,7 @@ fn find_pdf_attachments(
     item_key: &str,
     local_dir: &str,
 ) -> Result<Vec<PdfAttachmentCandidate>, String> {
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}/children?itemType=attachment");
+    let url = format!("{}/users/{user_id}/items/{item_key}/children?itemType=attachment&limit=100", api_base());
     let r = http
         .get(&url)
         .header("Zotero-API-Version", "3")
@@ -1064,7 +1064,7 @@ fn find_pdf_attachments(
     let mut arr: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
     if arr.is_empty() {
         let own = http
-            .get(format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}"))
+            .get(format!("{}/users/{user_id}/items/{item_key}", api_base()))
             .header("Zotero-API-Version", "3")
             .header("Zotero-API-Key", key)
             .header(reqwest::header::ACCEPT_ENCODING, "gzip")
@@ -1078,6 +1078,10 @@ fn find_pdf_attachments(
     let mut out: Vec<PdfAttachmentCandidate> = Vec::new();
     for child in arr {
         let data = &child["data"];
+        // In the trash.
+        if data["deleted"] == 1 || data["deleted"] == true {
+            continue;
+        }
         let ct = data["contentType"].as_str().unwrap_or_default();
         let filename = data["filename"].as_str().unwrap_or_default();
         let title = data["title"].as_str().unwrap_or_default();
@@ -4358,7 +4362,12 @@ pub fn import_item_with_progress(
     let http = authed_http()?;
 
     on_stage("downloading");
-    let initial_att = attachment_key
+    // A paper read before stays with the PDF its annotations are on: an item can have several.
+    let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
+    let linked = library.zotero_link(&doc_id).map(|l| l.attachment_key).filter(|k| k != item_key);
+    let initial_att = linked
+        .as_deref()
+        .or(attachment_key)
         .filter(|k| valid_zotero_key(k))
         .map(|k| k.to_string());
 
@@ -4638,8 +4647,13 @@ pub fn import_item_with_progress(
             .collect();
         annotations_pulled = library
             .update_annotations(&doc.id, |all| {
-                let (merged, pulled, _) = annotations::merge_remote(std::mem::take(all), remote);
+                // Those on the item's other PDFs weren't asked for here; the next sync does.
+                let elsewhere = |a: &Annotation| a.zotero_key.is_some() && a.parent_attachment.as_ref().is_some_and(|p| *p != att_key_str);
+                let (others, mine): (Vec<_>, Vec<_>) = std::mem::take(all).into_iter().partition(elsewhere);
+                let (merged, pulled, _) = annotations::merge_remote(mine, remote);
                 *all = merged;
+                all.extend(others);
+                annotations::sort(all);
                 pulled
             })
             .unwrap_or_default();
@@ -5036,9 +5050,90 @@ fn after_push(all: &mut Vec<Annotation>, sent: &Annotation, zotero_key: &str, ve
     }
 }
 
+/// The PDF of an item that its annotations belong on, when that isn't the linked one: an item can
+/// have several (merging duplicates keeps each one's), and the link can name something that is no
+/// PDF of the item. A linked PDF that anything is marked on stays.
+fn better_attachment(
+    http: &reqwest::blocking::Client,
+    user_id: &str,
+    key: &str,
+    pdfs: &[PdfAttachmentCandidate],
+    linked: &str,
+    local: &[Annotation],
+) -> Option<PdfAttachmentCandidate> {
+    let listed = pdfs.iter().any(|p| p.key == linked);
+    let waiting = local.iter().any(|a| a.sync_state != SyncState::Synced);
+    if listed && (pdfs.len() < 2 || waiting || local.iter().any(|a| a.parent_attachment.as_deref() == Some(linked))) {
+        return None;
+    }
+    if waiting {
+        // Made on the PDF that is shown for want of the linked one: the first.
+        return pdfs.first().cloned();
+    }
+    let mut best: Option<(usize, &PdfAttachmentCandidate)> = None;
+    for pdf in pdfs {
+        let n = fetch_remote_annotations_raw(http, user_id, key, &pdf.key).ok()?.0.len();
+        if listed && n > 0 && pdf.key == linked {
+            return None;
+        }
+        if best.is_none_or(|(most, _)| n > most) {
+            best = Some((n, pdf));
+        }
+    }
+    best.filter(|(n, _)| *n > 0 || !listed).map(|(_, pdf)| pdf.clone())
+}
+
+/// Reads and marks the paper in another PDF of its item from now on. Returns whether that one is
+/// laid out differently from the one shown so far, or `None` when it can't be had: nothing changed.
+fn switch_attachment(
+    library: &Library,
+    store: &Store,
+    user_id: &str,
+    key: &str,
+    doc_id: &str,
+    link: &mut ZoteroLink,
+    to: &PdfAttachmentCandidate,
+) -> Option<bool> {
+    let old = library.pdf_map(doc_id);
+    let settings = store.settings();
+    let on_disk = to.local_path.as_deref().filter(|_| to.link_mode == "linked_file").and_then(|p| resolve_linked_pdf_path(p, &settings.local_dir));
+    let (bytes, local) = match on_disk {
+        Some(path) => (std::fs::read(path).ok()?, true),
+        None => load_attachment_pdf(user_id, key, &settings, store.webdav_password().as_deref(), &to.key).ok()?,
+    };
+    let map = pdfmap::from_pdf_bytes(&bytes)?;
+    let same = old.as_ref().is_some_and(|old| old.same_layout(&map));
+    if !same {
+        let copy = library.pdf_cache_path(doc_id).ok()?;
+        if local {
+            let _ = std::fs::remove_file(&copy);
+        } else {
+            std::fs::write(&copy, &bytes).ok()?;
+        }
+        library.set_pdf_map(doc_id, &map).ok()?;
+        if let Some(old) = &old {
+            // Marks that aren't in Zotero yet go along to the same words.
+            let doc = library.doc(doc_id).ok();
+            library
+                .update_annotations(doc_id, |all| {
+                    for a in all.iter_mut().filter(|a| a.zotero_key.is_none()) {
+                        let source = annotations::source_sentence(doc.as_deref(), a);
+                        annotations::relocate(a, old, &map, source.as_deref());
+                        annotations::place_on(a, &map);
+                    }
+                })
+                .ok()?;
+        }
+    }
+    link.attachment_key = to.key.clone();
+    library.set_zotero_link(doc_id, link).ok()?;
+    Some(!same)
+}
+
 /// Runs a full bidirectional annotation sync for one Zotero-linked paper:
 /// 1. Pushes local deletes, creates, and updates to Zotero Web API v3, saving each as it succeeds.
-/// 2. Pulls remote annotations from Zotero and merges them into `<doc_id>.annotations.json`.
+/// 2. Pulls remote annotations from Zotero, from every PDF of the item, and merges them into
+///    `<doc_id>.annotations.json`.
 ///
 /// One annotation Zotero refuses doesn't hold up the others; it is reported in the summary.
 pub fn sync_paper_annotations(
@@ -5056,8 +5151,18 @@ pub fn sync_paper_annotations(
         return Err("This Zotero paper has no PDF attachment to sync annotations with".into());
     }
     let http = authed_http()?;
-    let att = link.attachment_key.clone();
     let marks = library.annotations(doc_id);
+    // Nothing when Zotero can't say; then the PDFs known so far are asked.
+    let pdfs: Vec<PdfAttachmentCandidate> = find_pdf_attachments(&http, &user_id, &key, &link.item_key, &store.settings().local_dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.link_mode != "linked_url")
+        .collect();
+    let pdf_changed = better_attachment(&http, &user_id, &key, &pdfs, &link.attachment_key, &marks)
+        .and_then(|to| switch_attachment(library, store, &user_id, &key, doc_id, &mut link, &to))
+        .unwrap_or(false);
+    let att = link.attachment_key.clone();
+    let elsewhere = |a: &Annotation| a.zotero_key.is_some() && a.parent_attachment.as_ref().is_some_and(|p| *p != att);
     // Only marks need the map, and building one may download the PDF.
     let unplaced_mark = marks.iter().any(|a| a.sync_state != SyncState::Synced && a.position.is_none());
     let pdf_map = if unplaced_mark || !marks.is_empty() && library.has_old_pdf_map(doc_id) {
@@ -5069,6 +5174,8 @@ pub fn sync_paper_annotations(
     let mut snapshot = library.annotations(doc_id);
     let doc = library.doc(doc_id).ok();
 
+    let snapshot_parents: Vec<String> = snapshot.iter().filter(|a| elsewhere(a)).filter_map(|a| a.parent_attachment.clone()).collect();
+
     let (mut pushed, mut deleted, mut unplaced, mut failed) = (0usize, 0usize, 0usize, 0usize);
     let mut error: Option<String> = None;
     let mut refused = |msg: String| {
@@ -5078,7 +5185,7 @@ pub fn sync_paper_annotations(
 
     // Marks an earlier version put at the top of page 1 because it couldn't find their text.
     if let Some(map) = &pdf_map {
-        for ann in &mut snapshot {
+        for ann in snapshot.iter_mut().filter(|a| !elsewhere(a)) {
             let source = annotations::source_sentence(doc.as_deref(), ann);
             if annotations::repair_position(ann, map, source.as_deref()) {
                 let fixed = ann.clone();
@@ -5116,7 +5223,8 @@ pub fn sync_paper_annotations(
                 let patch = annotations::to_zotero_patch_payload(&ann).to_string();
                 match push_change(&http, &user_id, &key, &zk, ann.zotero_version.unwrap_or(0), Some(&patch)) {
                     Ok(ver) => {
-                        library.update_annotations(doc_id, |all| after_push(all, &ann, &zk, ver, &att))?;
+                        let on = ann.parent_attachment.as_deref().unwrap_or(&att);
+                        library.update_annotations(doc_id, |all| after_push(all, &ann, &zk, ver, on))?;
                         pushed += 1;
                     }
                     // Deleted in Zotero but edited here since: keep the edit, as a new annotation.
@@ -5149,7 +5257,33 @@ pub fn sync_paper_annotations(
     }
 
     // Pull remote annotations and merge them into the list as it is by now.
-    let (remote, lib_ver) = fetch_remote_annotations(&http, &user_id, &key, &att, pdf_map.as_ref())?;
+    let mut sources = vec![att.clone()];
+    if pdfs.is_empty() {
+        sources.extend(snapshot_parents);
+    } else {
+        sources.extend(pdfs.iter().map(|p| p.key.clone()));
+    }
+    // Still shown, since none of the item's PDFs could be had.
+    let removed = !pdfs.is_empty() && pdfs.iter().all(|p| p.key != att);
+    let mut asked = std::collections::HashSet::new();
+    sources.retain(|k| valid_zotero_key(k) && asked.insert(k.clone()));
+    let (mut remote, mut lib_ver) = (Vec::new(), None);
+    for source in &sources {
+        let own = *source == att;
+        let (mut found, ver) = match fetch_remote_annotations(&http, &user_id, &key, source, pdf_map.as_ref().filter(|_| own)) {
+            // What it had stays until another PDF takes its place.
+            Err(_) if own && removed => {
+                let kept = |a: &Annotation| a.sync_state == SyncState::Synced && a.parent_attachment.as_ref().is_none_or(|p| *p == att);
+                (library.annotations(doc_id).into_iter().filter(kept).collect(), None)
+            }
+            found => found?,
+        };
+        if let Some(map) = pdf_map.as_ref().filter(|_| !own) {
+            found.iter_mut().for_each(|a| annotations::place_on(a, map));
+        }
+        remote.append(&mut found);
+        lib_ver = lib_ver.max(ver);
+    }
     let (mut annotations, pulled, remote_deleted) = library.update_annotations(doc_id, |all| {
         let (merged, pulled, gone) = annotations::merge_remote(std::mem::take(all), remote);
         *all = merged;
@@ -5170,6 +5304,7 @@ pub fn sync_paper_annotations(
         unplaced,
         failed,
         error,
+        pdf_changed,
         synced_at,
     })
 }
@@ -6035,7 +6170,17 @@ mod tests {
             match method {
                 _ if self.down => (503, Value::Null),
                 "GET" if at.is_some() => (200, self.items[at.unwrap()].clone()),
-                "GET" if path.contains("/children") => (200, Value::Array(self.items.clone())),
+                "GET" if path.contains("/children") => {
+                    let parent = path.split("/items/").nth(1).and_then(|p| p.split('/').next()).unwrap_or_default();
+                    let kind = if path.contains("itemType=attachment") { "attachment" } else { "" };
+                    let own = |i: &&Value| {
+                        let d = &i["data"];
+                        // Items made before parents mattered here count for every parent.
+                        let pdf = d["itemType"] == "attachment";
+                        pdf == (kind == "attachment") && d["parentItem"].as_str().is_none_or(|p| p == parent) && d["deleted"] != 1
+                    };
+                    (200, Value::Array(self.items.iter().filter(own).cloned().collect()))
+                }
                 "POST" => {
                     let mut data = serde_json::from_str::<Value>(body).unwrap()[0].clone();
                     let kind = data["annotationType"].as_str().unwrap_or_default().to_string();
@@ -6102,12 +6247,13 @@ mod tests {
                 }
                 let mut fake = fake.lock().unwrap();
                 let (code, reply) = fake.handle(&method, &path, &String::from_utf8(body).unwrap());
+                let found = reply.as_array().map_or(0, Vec::len);
                 let reply = if code == 204 { String::new() } else { reply.to_string() };
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {code} X\r\nLast-Modified-Version: {}\r\nTotal-Results: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
                     fake.version,
-                    fake.items.len(),
+                    found,
                     reply.len(),
                 );
             }
@@ -6441,6 +6587,161 @@ one <strong>bold</strong>
         assert_eq!(sync_pending_annotations(&library, &store).unwrap(), [PAPER]);
         assert_eq!(fake.lock().unwrap().items[0]["data"]["annotationComment"], "still wanted");
         assert!(sync_pending_annotations(&library, &store).unwrap().is_empty());
+    }
+
+    /// A one-page PDF with this line of text, `down` points below the top margin.
+    fn line_pdf(line: &str, down: usize) -> Vec<u8> {
+        let text = format!("BT /F1 12 Tf 72 {} Td ({line}) Tj ET", 700 - down);
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>".into(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+            format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+        ];
+        let (mut out, mut at) = (b"%PDF-1.4\n".to_vec(), Vec::new());
+        for (i, o) in objects.iter().enumerate() {
+            at.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", at.len() + 1).bytes());
+        at.iter().for_each(|a| out.extend(format!("{a:010} 00000 n \n").bytes()));
+        out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", at.len() + 1).bytes());
+        out
+    }
+
+    const LINE: &str = "We assemble features from deeper layers.";
+
+    /// The paper's Zotero item with these PDFs, each on this computer and `down` points lower.
+    fn with_pdfs(name: &str, pdfs: &[(&str, usize)]) -> (Arc<Library>, Store, Arc<Mutex<FakeZotero>>) {
+        let (library, store, fake) = synced_library(name);
+        let zotero = library.root().join("zotero");
+        for (key, down) in pdfs {
+            let dir = zotero.join("storage").join(key);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("paper.pdf"), line_pdf(LINE, *down)).unwrap();
+            fake.lock().unwrap().items.push(json!({"key": key, "version": 1, "data": {
+                "key": key, "itemType": "attachment", "parentItem": "ITEM0001", "linkMode": "imported_file",
+                "contentType": "application/pdf", "filename": "paper.pdf"
+            }}));
+        }
+        store.save_settings(&Settings { user_id: "1".into(), local_dir: zotero.to_string_lossy().into(), ..Settings::default() }).unwrap();
+        let first = zotero.join("storage").join(pdfs[0].0).join("paper.pdf");
+        library.set_pdf_map(PAPER, &pdfmap::from_pdf_bytes(&std::fs::read(first).unwrap()).unwrap()).unwrap();
+        (library, store, fake)
+    }
+
+    /// Marks `text` on one of the PDFs, in Zotero itself.
+    fn mark_in_zotero(library: &Library, fake: &Arc<Mutex<FakeZotero>>, on: &str, key: &str, text: &str) -> AnnotationPosition {
+        let pdf = std::fs::read(library.root().join("zotero/storage").join(on).join("paper.pdf")).unwrap();
+        let at = pdfmap::find_text_position(&pdfmap::from_pdf_bytes(&pdf).unwrap(), text, None).unwrap();
+        fake.lock().unwrap().items.push(json!({"key": key, "version": 5, "data": {
+            "key": key, "itemType": "annotation", "parentItem": on, "annotationType": "highlight", "annotationText": text,
+            "annotationColor": "#ffd400", "annotationSortIndex": at.sort_index, "annotationPageLabel": "1",
+            "annotationPosition": serde_json::to_string(&at.position).unwrap()
+        }}));
+        at.position
+    }
+
+    fn linked_to(library: &Library) -> String {
+        library.zotero_link(PAPER).unwrap().attachment_key
+    }
+
+    #[test]
+    fn highlights_on_the_items_other_pdf_are_found_and_new_ones_join_them() {
+        let (library, store, fake) = with_pdfs("two-pdfs", &[("ATTA0001", 0), ("ATTA0002", 0)]);
+        let at = mark_in_zotero(&library, &fake, "ATTA0002", "MARK0001", "assemble features");
+        let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!((done.pulled, done.pdf_changed), (1, false), "the same pages, so nothing to show again");
+        assert_eq!(done.annotations[0].position, Some(at));
+        assert_eq!(linked_to(&library), "ATTA0002");
+        // Marked here, it goes to the PDF that is marked in Zotero.
+        add(&library, AnnotationType::Highlight, "deeper layers", "");
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!(fake.lock().unwrap().items.last().unwrap()["data"]["parentItem"], "ATTA0002");
+        assert_eq!(library.annotations(PAPER).len(), 2);
+    }
+
+    #[test]
+    fn a_linked_pdf_removed_in_zotero_gives_way_to_the_one_that_is_left() {
+        let (library, store, fake) = with_pdfs("removed-pdf", &[("ATTA0001", 0), ("ATTA0002", 40)]);
+        let at = mark_in_zotero(&library, &fake, "ATTA0002", "MARK0001", "assemble features");
+        fake.lock().unwrap().items[0]["data"]["deleted"] = 1.into();
+        let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert!(done.pdf_changed, "laid out differently: the view has to open the other one");
+        assert_eq!((linked_to(&library).as_str(), &done.annotations[0].position), ("ATTA0002", &Some(at)));
+        let shown = std::fs::read(resolve_pdf_file_for_doc(&library, &store, PAPER).unwrap()).unwrap();
+        assert_eq!(shown, line_pdf(LINE, 40));
+    }
+
+    #[test]
+    fn a_mark_still_waiting_follows_its_words_to_the_pdf_that_is_left() {
+        let (library, store, fake) = with_pdfs("waiting-mark", &[("ATTA0001", 0), ("ATTA0002", 40)]);
+        add(&library, AnnotationType::Highlight, "assemble features", "");
+        let on = |map: &PdfMap| pdfmap::find_text_position(map, "assemble features", None).unwrap().position;
+        let old = on(&library.pdf_map(PAPER).unwrap());
+        library.update_annotations(PAPER, |all| all[0].position = Some(old.clone())).unwrap();
+        fake.lock().unwrap().items[0]["data"]["deleted"] = 1.into();
+        let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let new = on(&library.pdf_map(PAPER).unwrap());
+        assert_ne!(old, new);
+        assert_eq!((done.pushed, &done.annotations[0].position), (1, &Some(new)));
+    }
+
+    #[test]
+    fn a_link_to_the_item_itself_is_put_right() {
+        let (library, store, fake) = with_pdfs("no-pdf-link", &[("ATTA0002", 0)]);
+        let mut link = library.zotero_link(PAPER).unwrap();
+        link.attachment_key = link.item_key.clone();
+        library.set_zotero_link(PAPER, &link).unwrap();
+        add(&library, AnnotationType::Highlight, "deeper layers", "");
+        let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!((done.pushed, done.failed, linked_to(&library).as_str()), (1, 0, "ATTA0002"));
+        assert_eq!(fake.lock().unwrap().items.last().unwrap()["data"]["parentItem"], "ATTA0002");
+    }
+
+    #[test]
+    fn marks_on_two_pdfs_are_shown_on_one_and_stay_on_their_own() {
+        let (library, store, fake) = with_pdfs("both-marked", &[("ATTA0001", 0), ("ATTA0002", 40)]);
+        let here = mark_in_zotero(&library, &fake, "ATTA0001", "MARK0001", "assemble features");
+        let there = mark_in_zotero(&library, &fake, "ATTA0002", "MARK0002", "assemble features");
+        assert_ne!(here, there);
+        let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!((done.pulled, linked_to(&library).as_str()), (2, "ATTA0001"));
+        assert!(done.annotations.iter().all(|a| a.position.as_ref() == Some(&here)), "both on the words of the PDF shown: {:#?}", done.annotations);
+
+        // An edit of the other PDF's mark reaches it there, without moving it.
+        library
+            .update_annotations(PAPER, |all| {
+                let a = all.iter_mut().find(|a| a.is("MARK0002")).unwrap();
+                a.comment = "seen here".into();
+                a.sync_state = SyncState::PendingUpdate;
+            })
+            .unwrap();
+        for _ in 0..2 {
+            let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+            assert_eq!((done.annotations.len(), done.deleted), (2, 0));
+        }
+        let f = fake.lock().unwrap();
+        let sent = &f.items.iter().find(|i| i["key"] == "MARK0002").unwrap()["data"];
+        assert_eq!((&sent["annotationComment"], &sent["parentItem"]), (&json!("seen here"), &json!("ATTA0002")));
+        assert_eq!(serde_json::from_str::<AnnotationPosition>(sent["annotationPosition"].as_str().unwrap()).unwrap(), there);
+        drop(f);
+
+        // Zotero can't list the item's PDFs for a moment: nothing disappears.
+        let hidden: Vec<Value> = {
+            let mut f = fake.lock().unwrap();
+            let (pdfs, rest) = std::mem::take(&mut f.items).into_iter().partition(|i| i["data"]["itemType"] == "attachment");
+            f.items = rest;
+            pdfs
+        };
+        assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap().annotations.len(), 2);
+        fake.lock().unwrap().items.extend(hidden);
+
+        // Removed in Zotero, it goes here too.
+        fake.lock().unwrap().items.retain(|i| i["key"] != "MARK0002");
+        assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap().annotations.len(), 1);
     }
 
     #[test]

@@ -601,7 +601,7 @@ function AboutSettingsPane() {
     let dead = false
     void getVersion()
       .then(v => {
-        if (!dead && v) setAppVersion(v)
+        if (!dead && v) setAppVersion(v.replace('+', '.'))
       })
       .catch(() => {})
     return () => {

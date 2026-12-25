@@ -1715,6 +1715,10 @@ export function App() {
         let mut = annMutSeqRef.current
         const res = await api.annotationsSync(docId)
         lastSyncAt.current.set(docId, Date.now())
+        if (res.pdfChanged) {
+          if (loadedRef.current?.id === docId) setPdfReload(n => n + 1)
+          else setPdfReloadR(n => n + 1)
+        }
         let list = res.annotations
         // Something was edited meanwhile: read again rather than show a list without it.
         while (annMutSeqRef.current !== mut) {

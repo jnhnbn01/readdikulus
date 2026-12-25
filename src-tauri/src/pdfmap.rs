@@ -601,6 +601,33 @@ fn build_location(page: &PageMap, matched: &[FlatToken]) -> LocatedPosition {
     }
 }
 
+impl PdfMap {
+    /// Whether every word is in the same place as in `other`: two copies of one PDF.
+    pub fn same_layout(&self, other: &Self) -> bool {
+        self.pages.len() == other.pages.len()
+            && self.pages.iter().zip(&other.pages).all(|(a, b)| {
+                a.words.len() == b.words.len()
+                    && a.words.iter().zip(&b.words).all(|(v, w)| v.t == w.t && v.r.iter().zip(&w.r).all(|(p, q)| (p - q).abs() <= 1.0))
+            })
+    }
+}
+
+/// Whether these rectangles lie on `text`, however its words are broken at line ends.
+pub fn has_text_at(map: &PdfMap, pos: &AnnotationPosition, text: &str) -> bool {
+    let on = |page: usize, rects: &[[f64; 4]]| -> String {
+        let words = map.pages.iter().find(|p| p.page_index == page).map_or(&[][..], |p| &p.words);
+        let covered = |w: &&WordBox| {
+            let (x, y) = (0.5 * (w.r[0] + w.r[2]), 0.5 * (w.r[1] + w.r[3]));
+            rects.iter().any(|r| x >= r[0] - 1.0 && x <= r[2] + 1.0 && y >= r[1] - 1.0 && y <= r[3] + 1.0)
+        };
+        words.iter().filter(covered).map(|w| w.t.as_str()).collect()
+    };
+    let there = on(pos.page_index, pos.rects.as_deref().unwrap_or_default())
+        + &on(pos.page_index + 1, pos.next_page_rects.as_deref().unwrap_or_default());
+    let (there, wanted) = (tokenize(&there).concat(), tokenize(text).concat());
+    !there.is_empty() && (there == wanted || wanted.len() > 3 && there.contains(&wanted) || there.len() > 3 && wanted.contains(&there) && there.len() * 10 >= wanted.len() * 7)
+}
+
 /// Returns a short text snippet from the PDF near a Zotero annotation position (used to anchor
 /// `note`, `text`, `image`, and `ink` annotations that have no `annotationText`).
 pub fn context_at_position(map: &PdfMap, pos: &AnnotationPosition) -> Option<String> {

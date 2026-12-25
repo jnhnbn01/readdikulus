@@ -2389,7 +2389,7 @@ pub fn settings_backup_export(
         .unwrap_or(0);
     let backup = SettingsBackup {
         app: "Readdikulus".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: crate::update::current(),
         exported_at: now,
         llm_settings: state.llm.settings(),
         zotero_settings: state.zotero.settings(),
@@ -2437,7 +2437,7 @@ pub async fn diagnostics_report(state: State<'_, Arc<AppState>>) -> Result<Strin
         let lines = vec![
             "# Readdikulus Diagnostics Report".to_string(),
             String::new(),
-            format!("- **Version**: v{}", env!("CARGO_PKG_VERSION")),
+            format!("- **Version**: v{}", crate::update::current()),
             "- **Bundle ID**: `app.readdikulus.desktop`".to_string(),
             format!("- **Platform**: macOS {} ({})", os_ver, std::env::consts::ARCH),
             format!("- **Data directory**: `{}`", app_data.display()),

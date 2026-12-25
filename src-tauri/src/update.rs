@@ -67,13 +67,19 @@ fn tag_from_url(url: &str) -> Option<String> {
 
 /// `1.2.3`, `1.2`, `1.2.3-beta.1` → numeric (major, minor, patch). Pre-release and build
 /// suffixes are ignored.
-fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+/// This version as people see it. Cargo takes only three numbers, so a fourth is written `1.2.3+4`.
+pub fn current() -> String {
+    env!("CARGO_PKG_VERSION").replacen('+', ".", 1)
+}
+
+fn parse_version(v: &str) -> Option<(u64, u64, u64, u64)> {
     let core = v.trim().trim_start_matches('v').split(['-', '+']).next()?;
     let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
     let major = parts.next()??;
     let minor = parts.next().unwrap_or(Some(0))?;
     let patch = parts.next().unwrap_or(Some(0))?;
-    parts.next().is_none().then_some((major, minor, patch))
+    let fix = parts.next().unwrap_or(Some(0))?;
+    parts.next().is_none().then_some((major, minor, patch, fix))
 }
 
 /// True only when `latest` is strictly newer than `current`.
@@ -129,7 +135,7 @@ fn latest_tag() -> Option<String> {
 
 /// Whether there is a newer release. Not being able to tell is an error, not "up to date".
 pub fn check() -> Result<UpdateInfo, String> {
-    let current = env!("CARGO_PKG_VERSION").to_string();
+    let current = current();
     let latest = latest_tag().ok_or("Couldn't check for updates. Check your connection and try again")?;
     let available = is_newer(&latest, &current);
     Ok(UpdateInfo { current, latest: Some(latest), available })
@@ -263,9 +269,9 @@ pub fn install_latest(exe: &Path, log: &Path, progress: &dyn Fn(u32)) -> Result<
     let dir = install_dir_from_exe(exe).ok_or(DEV_BUILD)?;
     let app = exe.ancestors().nth(3).ok_or(DEV_BUILD)?;
     let release = latest_release().ok_or("Couldn't check for updates. Check your connection and try again")?;
-    let (major, minor, patch) = parse_version(&release.tag_name).ok_or("No newer release found")?;
-    let version = format!("{major}.{minor}.{patch}");
-    if !is_newer(&version, env!("CARGO_PKG_VERSION")) {
+    let (major, minor, patch, fix) = parse_version(&release.tag_name).ok_or("No newer release found")?;
+    let version = format!("{major}.{minor}.{patch}") + &if fix > 0 { format!(".{fix}") } else { String::new() };
+    if !is_newer(&version, &current()) {
         return Err("No newer release found".into());
     }
     let image = image_for(&release.assets, &version, std::env::consts::ARCH).ok_or("This release has no download for this Mac")?;
@@ -356,7 +362,17 @@ mod tests {
         assert!(!is_newer("0.1.2-beta", "0.1.2"));
         assert!(is_newer("v0.2.0-rc.1", "0.1.2"));
         assert!(!is_newer("garbage", "0.1.2"));
-        assert!(!is_newer("1.2.3.4", "0.1.2"));
+        assert!(is_newer("1.3.7.1", "1.3.7") && is_newer("1.3.7.2", "1.3.7.1") && is_newer("1.3.8", "1.3.7.1"));
+        assert!(!is_newer("1.3.7", "1.3.7.1") && !is_newer("1.3.7.1", "1.3.7.1"));
+        assert!(!is_newer("1.2.3.4.5", "0.1.2"));
+    }
+
+    /// The updater compares the bundle's version with the release's, so the bundle has to say it.
+    #[test]
+    fn the_bundle_names_this_version() {
+        let plist = include_str!("../Info.plist");
+        let named = |key: &str| plist.contains(&format!("<key>{key}</key>\n  <string>{}</string>", current()));
+        assert!(named("CFBundleShortVersionString") && named("CFBundleVersion"), "{}", current());
     }
 
     #[test]

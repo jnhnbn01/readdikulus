@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.7.1
+- **Zotero Highlights No Longer Go Missing**: a paper with several PDFs in Zotero, as after merging duplicates, showed only the highlights of one of them. Now those of all its PDFs appear, and new ones go to the PDF you already mark in Zotero.
+- **Follows a PDF You Remove in Zotero**: when the PDF a paper was linked to is deleted there, the paper moves to the one that is left. Papers linked to no PDF at all find theirs again.
+
 ## 1.3.7
 - **Names on Hover**: pointing at an icon shows its name again, in the right sidebar tabs and on every other icon button. The app draws the names itself now instead of leaving it to the system, which did not always show them.
 - **Two Pages Side by Side**: a button beside the zoom in the dock shows the PDF two pages at a time. The view and its size are remembered.

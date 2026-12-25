@@ -17,7 +17,7 @@ function parts(v: string): number[] {
 export function newer(a: string, b: string): boolean {
   const x = parts(a)
   const y = parts(b)
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const d = (x[i] ?? 0) - (y[i] ?? 0)
     if (d) return d > 0
   }
@@ -29,7 +29,7 @@ export function parseChangelog(text: string): Notes[] {
   const out: Notes[] = []
   let inVersion = false
   for (const line of text.split('\n')) {
-    const head = /^##\s+v?(\d+\.\d+\.\d+)\s*$/.exec(line)
+    const head = /^##\s+v?(\d+(?:\.\d+){2,3})\s*$/.exec(line)
     if (head) {
       out.push({ version: head[1]!, items: [] })
       inVersion = true

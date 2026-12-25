@@ -6,7 +6,7 @@ import { pdfjsFiles } from './scripts/pdfjs-files.mjs'
 export default defineConfig({
   plugins: [react(), pdfjsFiles()],
   clearScreen: false,
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version.replace('+', '.')) },
   server: { host: '127.0.0.1', port: 1430, strictPort: true },
   build: {
     target: 'safari15',

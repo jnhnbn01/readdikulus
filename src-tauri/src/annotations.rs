@@ -226,6 +226,8 @@ pub struct SyncSummary {
     /// Annotations Zotero refused, and why the first one was.
     pub failed: usize,
     pub error: Option<String>,
+    /// The paper is now shown in another PDF of its Zotero item, with other places on the pages.
+    pub pdf_changed: bool,
     pub synced_at: u64,
 }
 
@@ -771,12 +773,28 @@ pub fn merge_remote(
     }
 
     merged.extend(unsynced);
-    merged.sort_by(|a, b| {
-        a.sort_index
-            .cmp(&b.sort_index)
-            .then_with(|| a.date_added.cmp(&b.date_added))
-    });
+    sort(&mut merged);
     (merged, pulled, remote_deleted)
+}
+
+/// In reading order.
+pub fn sort(all: &mut [Annotation]) {
+    all.sort_by(|a, b| a.sort_index.cmp(&b.sort_index).then_with(|| a.date_added.cmp(&b.date_added)));
+}
+
+/// Puts an annotation from another PDF of the same paper on the one with this map. Two copies are
+/// mostly laid out alike and it stays where it is; a mark whose words aren't there goes to them.
+/// Only for showing it: Zotero keeps the place in the PDF it was made on.
+pub fn place_on(ann: &mut Annotation, map: &PdfMap) {
+    let Some(at) = &ann.position else { return };
+    if ann.marks_text() && !pdfmap::has_text_at(map, at, &ann.text) {
+        if let Some(to) = pdfmap::find_text_position(map, &ann.text, Some(at.page_index)) {
+            ann.position = Some(to.position);
+            ann.page_label = to.page_label;
+            ann.sort_index = to.sort_index;
+        }
+    }
+    ann.context_hint = ann.position.as_ref().and_then(|p| pdfmap::context_at_position(map, p));
 }
 
 #[cfg(test)]

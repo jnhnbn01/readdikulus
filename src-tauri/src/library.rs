@@ -683,8 +683,10 @@ impl Library {
         if let Some(old) = self.saved_pdf_map(id).filter(|m| m.version < map.version) {
             if !self.annotations(id).is_empty() {
                 let doc = self.doc(id).ok();
+                let shown = self.zotero_link(id).map(|l| l.attachment_key);
                 self.update_annotations(id, |all| {
-                    for a in all {
+                    // A mark on another PDF of the paper keeps its place there.
+                    for a in all.iter_mut().filter(|a| a.zotero_key.is_none() || a.parent_attachment.is_none() || a.parent_attachment == shown) {
                         let source = crate::annotations::source_sentence(doc.as_deref(), a);
                         crate::annotations::relocate(a, &old, map, source.as_deref());
                     }

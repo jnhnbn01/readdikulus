@@ -11,7 +11,7 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
     let info = app.package_info();
     let about = AboutMetadata {
         name: Some(info.name.clone()),
-        version: Some(info.version.to_string()),
+        version: Some(info.version.to_string().replacen('+', ".", 1)),
         ..Default::default()
     };
     Menu::with_items(

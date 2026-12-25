@@ -369,6 +369,8 @@ export type SyncSummary = {
   /** Annotations Zotero refused, and why the first one was. */
   failed: number
   error?: string | null
+  /** The paper is now shown in another PDF of its Zotero item, with other places on the pages. */
+  pdfChanged: boolean
   syncedAt: number
 }
 
