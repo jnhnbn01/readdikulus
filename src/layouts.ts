@@ -1,7 +1,7 @@
 // Workspace layout presets: which panels are open and which paper view is shown, switched in one
 // go from the status bar or the command palette. Users can save the current arrangement.
 
-export type PaperViewKind = 'reader' | 'roadmap' | 'artifact' | 'pdf'
+export type PaperViewKind = 'reader' | 'roadmap' | 'pdf'
 
 export type LayoutState = {
   sidebar: boolean
@@ -31,7 +31,11 @@ export function loadCustomLayouts(): LayoutPreset[] {
     return raw.filter(
       (x): x is LayoutPreset =>
         !!x && typeof x === 'object' && typeof (x as LayoutPreset).id === 'string' && typeof (x as LayoutPreset).name === 'string' && !!(x as LayoutPreset).state
-    ).map(x => ({ ...x, builtin: false }))
+    ).map(x => {
+      // An earlier version had an `artifact` view as well.
+      const known = (['reader', 'roadmap', 'pdf'] as string[]).includes(x.state.paperView)
+      return { ...x, builtin: false, state: known ? x.state : { ...x.state, paperView: 'reader' as const } }
+    })
   } catch {
     return []
   }

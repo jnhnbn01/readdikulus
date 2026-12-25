@@ -1,17 +1,29 @@
+import { Glyph } from './Glyph'
+import { CODE_ICON } from './aids'
+import { readPdfSelection, type PdfPick } from './pdfLink'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errorText, type AnnotationType, type CompareRequestPaper, type CreateAnnotationInput, type Lang, type TextAnchor } from './api'
 import { QUICK_COLORS } from './Annotations'
 import { Logo, type LogoId } from './logos'
 import { RichMarkdown } from './RichMarkdown'
+import { CheckIcon, CloseIcon, TranslateIcon } from './Icons'
 import { t, useT } from './i18n'
 import { copyText } from './clipboard'
 import { OPEN_SOURCE_EVENT, useLibraryMode } from './libraryMode'
 import type { LibrarySource } from './api'
 
+/** Where in a paper a passage is, as a highlight on it would be saved. */
+export type Passage = Pick<CreateAnnotationInput, 'text' | 'anchor' | 'position' | 'pageHint' | 'pageLabel'>
+/** The note an answer was kept as: on a passage (`ann`) or among the paper's notes (`note`). */
+export type Kept = { docId: string; ann?: string; note?: string }
+/** Keeps answers as notes of the paper on screen, and shows them again. */
+export type Keeper = { keep: (index: number) => Promise<void>; show: (kept: Kept) => void }
+
 export type AskMsg =
-  | { role: 'user'; text: string; quote: string | null }
+  /** `at`: the passage the question is about. */
+  | { role: 'user'; text: string; quote: string | null; at?: Passage & { docId: string } }
   /** `lang` is the language the answer was asked in; `summaryOf` is `<docId>:<lang>` for a paper summary. */
-  | { role: 'assistant'; text: string; lang: Lang; streaming?: boolean; summaryOf?: string; sources?: LibrarySource[] }
+  | { role: 'assistant'; text: string; lang: Lang; streaming?: boolean; summaryOf?: string; sources?: LibrarySource[]; kept?: Kept }
   | { role: 'error'; text: string }
 
 export type Ask = {
@@ -25,11 +37,24 @@ export type Ask = {
   compareMode: boolean
   /** Library Q&A is on: questions are answered from the whole library. */
   libraryMode: boolean
-  send: (question: string, quote: string | null) => void
+  /** `images`: figures (data URLs) the question is about, sent to models that can see images. */
+  send: (question: string, quote: string | null, images?: string[], at?: Passage & { docId: string }) => void
   /** Shows the paper's summary post in `lang` (default: the current one): the one already in the chat, else the saved one, else a new one. */
   summarize: (fresh?: boolean, lang?: Lang) => void
+  /** Ends the answer being written, keeping what is already there. */
+  stop: () => void
   reset: () => void
+  /** Counts the answers written to their end. */
+  answered: number
+  /** Notes that the message at `index` was kept. */
+  setKept: (index: number, kept: Kept) => void
 }
+
+/** An id for a question, so its answer can be stopped. */
+export const newRequest = () => `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+/** The messages with a half-written answer closed. */
+const endStreaming = (ms: AskMsg[]) => ms.map(m => (m.role === 'assistant' && m.streaming ? { ...m, streaming: false, summaryOf: undefined } : m))
 
 const HISTORY_TURNS = 8
 const QUOTE_IN_HISTORY = 600
@@ -96,18 +121,27 @@ export function useAsk(docId: string | null, lang: Lang, comparePapers?: Compare
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [wide, setWide] = useState(false)
+  const [answered, setAnswered] = useState(0)
   const seq = useRef(0)
+  /** The id of the question being answered. */
+  const request = useRef<string | null>(null)
+  /** Ends the running answer in the backend too, so it stops thinking and spending tokens. */
+  const halt = useCallback(() => {
+    seq.current++
+    if (request.current) void api.askStop(request.current).catch(() => {})
+    request.current = null
+    setLoading(false)
+  }, [])
   const prevKeyRef = useRef<string | null>(storageKey)
 
   useEffect(() => {
     if (prevKeyRef.current === storageKey) return
     prevKeyRef.current = storageKey
-    seq.current++
-    setLoading(false)
+    halt()
     const restored = loadAskMessages(storageKey)
     setMessages(restored)
     setWide(restored.some(m => m.role === 'assistant' && !!m.summaryOf))
-  }, [storageKey])
+  }, [storageKey, halt])
 
   useEffect(() => {
     if (!loading) saveAskMessages(storageKey, messages)
@@ -115,8 +149,10 @@ export function useAsk(docId: string | null, lang: Lang, comparePapers?: Compare
 
   /** Adds `asked` to the chat and streams `run`'s answer, written in `lang`, in after it. */
   const stream = useCallback(
-    (asked: AskMsg, lang: Lang, summaryOf: string | undefined, run: (onDelta: (d: string) => void) => Promise<{ reply: string; sources?: LibrarySource[] }>) => {
+    (asked: AskMsg, lang: Lang, summaryOf: string | undefined, run: (onDelta: (d: string) => void, request: string) => Promise<{ reply: string; sources?: LibrarySource[] }>) => {
       const id = ++seq.current
+      const req = newRequest()
+      request.current = req
       setMessages(ms => [...ms, asked])
       setLoading(true)
       // The streaming answer is always the last message while this request is current.
@@ -130,9 +166,11 @@ export function useAsk(docId: string | null, lang: Lang, comparePapers?: Compare
         })
       run(d => {
         if (id === seq.current) write(m => ({ role: 'assistant', text: (m?.text ?? '') + d, lang, streaming: true, summaryOf }))
-      })
+      }, req)
         .then(r => {
-          if (id === seq.current) write(() => ({ role: 'assistant', text: r.reply, lang, summaryOf, sources: r.sources?.length ? r.sources : undefined }))
+          if (id !== seq.current) return
+          write(() => ({ role: 'assistant', text: r.reply, lang, summaryOf, sources: r.sources?.length ? r.sources : undefined }))
+          setAnswered(n => n + 1)
         })
         .catch(err => {
           // Keep whatever was already written, then say what went wrong.
@@ -147,7 +185,7 @@ export function useAsk(docId: string | null, lang: Lang, comparePapers?: Compare
   )
 
   const send = useCallback(
-    (question: string, quote: string | null) => {
+    (question: string, quote: string | null, images?: string[], at?: Passage & { docId: string }) => {
       const q = question.trim()
       setOpen(true)
       if (!q || loading) return
@@ -160,14 +198,14 @@ export function useAsk(docId: string | null, lang: Lang, comparePapers?: Compare
         }))
       if (libraryMode) {
         const promptQ = quote ? `> ${quote.slice(0, QUOTE_IN_HISTORY)}\n\n${q}` : q
-        stream({ role: 'user', text: q, quote }, lang, undefined, d => api.libraryAsk(promptQ, history, lang, d))
+        stream({ role: 'user', text: q, quote, at }, lang, undefined, (d, req) => api.libraryAsk(promptQ, history, lang, d, req))
       } else if (compareMode && comparePapers) {
         const promptQ = quote ? `> ${quote.slice(0, QUOTE_IN_HISTORY)}\n\n${q}` : q
-        stream({ role: 'user', text: q, quote }, lang, undefined, d =>
-          api.comparePapers(comparePapers, promptQ, history, lang, d)
+        stream({ role: 'user', text: q, quote, at }, lang, undefined, (d, req) =>
+          api.comparePapers(comparePapers, promptQ, history, lang, d, req)
         )
       } else {
-        stream({ role: 'user', text: q, quote }, lang, undefined, d => api.ask(q, quote, docId, history, lang, d))
+        stream({ role: 'user', text: q, quote, at }, lang, undefined, (d, req) => api.ask(q, quote, docId, history, lang, d, images, req))
       }
     },
     [compareMode, comparePapers, docId, lang, loading, messages, stream, libraryMode]
@@ -180,30 +218,39 @@ export function useAsk(docId: string | null, lang: Lang, comparePapers?: Compare
       if (!docId || loading) return
       if (compareMode && comparePapers) {
         const q = t('Compare and summarize both papers side by side: problem, method, key results, and trade-offs.')
-        stream({ role: 'user', text: q, quote: null }, inLang, undefined, d =>
-          api.comparePapers(comparePapers, q, [], inLang, d)
+        stream({ role: 'user', text: q, quote: null }, inLang, undefined, (d, req) =>
+          api.comparePapers(comparePapers, q, [], inLang, d, req)
         )
         return
       }
       const key = `${docId}:${inLang}`
       // Already in this chat in this language: just show it again.
       if (!fresh && messages.some(m => m.role === 'assistant' && m.summaryOf === key)) return
-      stream({ role: 'user', text: fresh ? t('Rewrite the summary') : t('Summarize this paper'), quote: null }, inLang, key, d =>
-        api.summarize(docId, fresh, inLang, d)
+      stream({ role: 'user', text: fresh ? t('Rewrite the summary') : t('Summarize this paper'), quote: null }, inLang, key, (d, req) =>
+        api.summarize(docId, fresh, inLang, d, req)
       )
     },
     [compareMode, comparePapers, docId, lang, loading, messages, stream]
   )
 
+  const stop = useCallback(() => {
+    halt()
+    setMessages(endStreaming)
+  }, [halt])
+
   const reset = useCallback(() => {
-    seq.current++
+    halt()
     setMessages([])
     saveAskMessages(storageKey, [])
-    setLoading(false)
     setWide(false)
-  }, [storageKey])
+  }, [storageKey, halt])
 
-  return { messages, loading, open, setOpen, wide, compareMode, libraryMode, send, summarize, reset }
+  const setKept = useCallback(
+    (index: number, kept: Kept) => setMessages(ms => ms.map((m, i) => (i === index && m.role === 'assistant' ? { ...m, kept } : m))),
+    []
+  )
+
+  return { messages, loading, open, setOpen, wide, compareMode, libraryMode, send, summarize, stop, reset, answered, setKept }
 }
 
 /** Workspace-scoped AI conversation (Hot Papers, Citation Graph, etc.) that injects live view context into `api.ask`. */
@@ -217,6 +264,13 @@ export function useWorkspaceAsk(
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const seq = useRef(0)
+  const request = useRef<string | null>(null)
+  const halt = useCallback(() => {
+    seq.current++
+    if (request.current) void api.askStop(request.current).catch(() => {})
+    request.current = null
+    setLoading(false)
+  }, [])
   const ctxRef = useRef(getContext)
   ctxRef.current = getContext
 
@@ -230,6 +284,8 @@ export function useWorkspaceAsk(
       setOpen(true)
       if (!q || loading) return
       const id = ++seq.current
+      const req = newRequest()
+      request.current = req
       const history = messages
         .filter((m): m is Exclude<AskMsg, { role: 'error' }> => m.role !== 'error')
         .slice(-HISTORY_TURNS)
@@ -248,7 +304,7 @@ export function useWorkspaceAsk(
       api
         .ask(q, ctx, null, history, lang, d => {
           if (id === seq.current) write(m => ({ role: 'assistant', text: (m?.text ?? '') + d, lang, streaming: true }))
-        })
+        }, undefined, req)
         .then(r => {
           if (id === seq.current) write(() => ({ role: 'assistant', text: r.reply, lang }))
         })
@@ -268,14 +324,18 @@ export function useWorkspaceAsk(
     send(quickPrompt.prompt, null)
   }, [quickPrompt, loading, send])
 
-  const reset = useCallback(() => {
-    seq.current++
-    setMessages([])
-    setLoading(false)
-    saveAskMessages(storageKey, [])
-  }, [storageKey])
+  const stop = useCallback(() => {
+    halt()
+    setMessages(endStreaming)
+  }, [halt])
 
-  return { messages, loading, open, setOpen, wide: false, compareMode: false, libraryMode: false, send, summarize, reset }
+  const reset = useCallback(() => {
+    halt()
+    setMessages([])
+    saveAskMessages(storageKey, [])
+  }, [storageKey, halt])
+
+  return { messages, loading, open, setOpen, wide: false, compareMode: false, libraryMode: false, send, summarize, stop, reset, answered: 0, setKept: () => {} }
 }
 
 /** Measures the dock's natural toolbar width and locks it while morphed into the AI chat bar so the pill never jumps or resizes. */
@@ -285,6 +345,7 @@ export function useMorphDockWidth(isAsk: boolean) {
   // A copy of what the dock showed at the last commit, so a switch between the tools and the
   // chat bar can fade the old contents out inside the same capsule instead of swapping them.
   const snapshot = useRef<{ node: HTMLElement; width: number } | null>(null)
+  const width = useRef(0)
   const prevAsk = useRef(isAsk)
 
   // The dock often mounts after this hook first runs (the paper loads later), so watch for the
@@ -346,8 +407,18 @@ export function useMorphDockWidth(isAsk: boolean) {
       if (child.classList.contains('dock-ghost')) continue
       wrap.appendChild(child.cloneNode(true))
     }
-    snapshot.current = { node: wrap, width: el.offsetWidth }
+    snapshot.current = { node: wrap, width: width.current || el.offsetWidth }
   })
+  // Kept by an observer: asking for it on every commit would have the whole window laid out each time.
+  useLayoutEffect(() => {
+    if (!dockEl) return
+    const ro = new ResizeObserver(() => (width.current = dockEl.offsetWidth))
+    ro.observe(dockEl)
+    return () => {
+      ro.disconnect()
+      width.current = 0
+    }
+  }, [dockEl])
 
   const style: React.CSSProperties | undefined =
     isAsk && lockedWidth ? { width: `min(${Math.max(lockedWidth, 340)}px, calc(100vw - 90px))` } : undefined
@@ -387,6 +458,30 @@ function Thinking() {
       </div>
       <div className="thinking-tip"><span aria-hidden="true">└ </span>{t('Tip: {tip}', { tip: TIPS[pick.tip]! })}</div>
     </div>
+  )
+}
+
+/** Sends the question or, while an answer is being written, stops it. */
+function SendButton({ ask, empty, className }: { ask: Ask; empty: boolean; className?: string }) {
+  useT()
+  if (ask.loading)
+    return (
+      <button key="stop" type="button" className={className} onClick={ask.stop} title={t('Stop')} aria-label={t('Stop')}>
+        <StopIcon />
+      </button>
+    )
+  return (
+    <button key="send" type="submit" className={className} disabled={empty} aria-label={t('Send')}>
+      <SendIcon />
+    </button>
+  )
+}
+
+export function StopIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="4" y="4" width="8" height="8" rx="1.6" fill="currentColor" />
+    </svg>
   )
 }
 
@@ -663,8 +758,8 @@ export function FloatingAssistant({
           <header className="asst-head" onPointerDown={move} onDoubleClick={e => !(e.target as HTMLElement).closest('button') && keepPos(null)}>
             <span className="asst-title"><Logo id={modelLogoId} size={15} /> {t('Ask AI')}</span>
             {docTitle ? <span className="asst-chip" title={docTitle} lang="en">{docTitle}</span> : <span className="asst-gap" />}
-            <button className="asst-new" onClick={reset}>{t('New chat')}</button>
-            <button className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}>×</button>
+            <button className="asst-new ico" onClick={reset} title={t('New chat')} aria-label={t('New chat')}><Glyph name="newChat" /></button>
+            <button className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}><CloseIcon size={12} /></button>
           </header>
           <div
             className="asst-log"
@@ -695,7 +790,7 @@ export function FloatingAssistant({
                     <div className="asst-actions">
                       <CopyButton text={m.text} />
                       {i === lastSummary && !loading && (
-                        <button className="asst-redo" onClick={() => summarize(true, m.lang)}>{t('Rewrite summary')}</button>
+                        <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
                       )}
                     </div>
                   )}
@@ -728,24 +823,26 @@ export function FloatingAssistant({
           aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
           spellCheck={false}
         />
-        <button type="submit" disabled={loading || !text.trim()} aria-label={t('Send')}><SendIcon /></button>
+        <SendButton ask={ask} empty={!text.trim()} />
       </form>
     </div>
   )
 }
 
-/** Chat popover that rises above the morphed bottom-center Liquid Glass dock when messages exist. */
+/** Chat popover that rises above the morphed bottom-center dock when messages exist. */
 export function DockAssistantChat({
   ask,
   docTitle,
   modelLogoId = 'claude',
   onJumpRef,
+  keeper,
   onDockSide,
 }: {
   ask: Ask
   docTitle: string | null
   modelLogoId?: LogoId
   onJumpRef?: (refLabel: string) => void
+  keeper?: Keeper
   onDockSide?: () => void
 }) {
   useT()
@@ -772,12 +869,10 @@ export function DockAssistantChat({
         <span className="asst-title"><Logo id={modelLogoId} size={15} /> {t('Ask AI')}</span>
         {docTitle ? <span className="asst-chip" title={docTitle} lang="en">{docTitle}</span> : <span className="asst-gap" />}
         {onDockSide && (
-          <button className="asst-new" onClick={onDockSide} title={t('Dock AI panel on the right')}>
-            {t('Dock')}
-          </button>
+          <button className="asst-new ico" onClick={onDockSide} title={t('Dock AI panel on the right')} aria-label={t('Dock')}><Glyph name="sidebar" /></button>
         )}
-        <button className="asst-new" onClick={reset}>{t('New chat')}</button>
-        <button className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}>×</button>
+        <button className="asst-new ico" onClick={reset} title={t('New chat')} aria-label={t('New chat')}><Glyph name="newChat" /></button>
+        <button className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}><CloseIcon size={12} /></button>
       </header>
       <div
         className="asst-log"
@@ -807,8 +902,9 @@ export function DockAssistantChat({
               {m.role === 'assistant' && !m.streaming && (
                 <div className="asst-actions">
                   <CopyButton text={m.text} />
+                  {keeper && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
                   {i === lastSummary && !loading && (
-                    <button className="asst-redo" onClick={() => summarize(true, m.lang)}>{t('Rewrite summary')}</button>
+                    <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
                   )}
                 </div>
               )}
@@ -827,11 +923,13 @@ export function DockedAssistantPane({
   docTitle,
   modelLogoId = 'claude',
   onJumpRef,
+  keeper,
 }: {
   ask: Ask
   docTitle: string | null
   modelLogoId?: LogoId
   onJumpRef?: (refLabel: string) => void
+  keeper?: Keeper
 }) {
   useT()
   const { messages, loading, send, summarize, reset } = ask
@@ -868,9 +966,7 @@ export function DockedAssistantPane({
           )}
         </div>
         {messages.length > 0 && (
-          <button type="button" className="asst-new" onClick={reset}>
-            {t('New chat')}
-          </button>
+          <button type="button" className="asst-new ico" onClick={reset} title={t('New chat')} aria-label={t('New chat')}><Glyph name="newChat" /></button>
         )}
       </div>
       <div
@@ -915,8 +1011,9 @@ export function DockedAssistantPane({
                 {m.role === 'assistant' && !m.streaming && (
                   <div className="asst-actions">
                     <CopyButton text={m.text} />
+                    {keeper && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
                     {i === lastSummary && !loading && (
-                      <button className="asst-redo" onClick={() => summarize(true, m.lang)}>{t('Rewrite summary')}</button>
+                      <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
                     )}
                   </div>
                 )}
@@ -948,9 +1045,7 @@ export function DockedAssistantPane({
           aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
           spellCheck={false}
         />
-        <button type="submit" disabled={loading || !text.trim()} aria-label={t('Send')}>
-          <SendIcon />
-        </button>
+        <SendButton ask={ask} empty={!text.trim()} />
       </form>
     </div>
   )
@@ -1032,9 +1127,7 @@ export function DockAssistantBar({
           {quickActionLabel ?? (ask.compareMode ? t('Compare both') : t('Summarize'))}
         </button>
       )}
-      <button type="submit" className="dock-ask-send" disabled={loading || !text.trim()} aria-label={t('Send')}>
-        <SendIcon />
-      </button>
+      <SendButton ask={ask} empty={!text.trim()} className="dock-ask-send" />
       <button
         type="button"
         className="dock-ask-close"
@@ -1042,15 +1135,17 @@ export function DockAssistantBar({
         title={t('Close')}
         aria-label={t('Close')}
       >
-        ×
+        <CloseIcon size={12} />
       </button>
     </form>
   )
 }
 
 const BUBBLE_W = 344
+const MARK_COLOR_KEY = 'readdikulus.markColor'
 
-type Spot = { quote: string; range: Range }
+/** `pdf` is set when the passage was selected on a PDF page instead of in the text view. */
+type Spot = { quote: string; range: Range; pdf?: PdfPick }
 
 // Keeps the dragged passage painted after focus moves to the input (which clears the
 // native selection) and while the reader scrolls. WebKit 17.2+ has the Highlight API.
@@ -1097,6 +1192,33 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+/** Has AI boil an answer down to a note in the paper; once that is done, shows the note. */
+function KeepButton({ keeper, index, kept }: { keeper: Keeper; index: number; kept?: Kept }) {
+  useT()
+  const [busy, setBusy] = useState(false)
+  const label = kept ? t('Show the note') : busy ? t('Making a note…') : t('Keep as a note')
+  return (
+    <button
+      type="button"
+      className={`asst-copy asst-keep${kept ? ' done' : ''}${busy ? ' busy' : ''}`}
+      disabled={busy}
+      onClick={() => {
+        if (kept) return keeper.show(kept)
+        setBusy(true)
+        void keeper.keep(index).finally(() => setBusy(false))
+      }}
+      title={label}
+      aria-label={label}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M13.5 8.8V4A1.5 1.5 0 0 0 12 2.500H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.500h4.8" />
+        <path d="M5.3 5.800h5.400M5.3 8.500h3" />
+        {kept ? <path d="m10 12 1.5 1.5 3-3.3" /> : <path d="M12.3 10.500v4M10.3 12.500h4" />}
+      </svg>
+    </button>
+  )
+}
+
 /** Longest selection the quick translation takes (as in Rust `ask::GLOSS_MAX`). */
 const GLOSS_MAX = 300
 /** Quick translations already fetched in this run, by language, text and sentence. */
@@ -1133,7 +1255,7 @@ function buildAnchor(range: Range, quote: string): TextAnchor | null {
     }
   }
   // Selected on the translation side: anchor to the paired original sentence for Zotero PDF sync.
-  const enSentence = document.querySelector<HTMLElement>(`.reader .en [data-s="${CSS.escape(key)}"]`)
+  const enSentence = (startEl.closest('.reader') ?? document).querySelector<HTMLElement>(`.en [data-s="${CSS.escape(key)}"]`)
   const enText = enSentence?.textContent?.trim() || ''
   return {
     unitId,
@@ -1150,20 +1272,27 @@ export function SelectionAsk({
   lang,
   onAsk,
   onAnnotate,
+  onFindCode,
 }: {
   busy: boolean
   resetKey: string | null
   lang: Lang
-  onAsk: (question: string, quote: string) => void
-  onAnnotate?: (input: CreateAnnotationInput, openPanel?: boolean) => void
+  /** `right`: the passage is in the right-hand paper of split view. */
+  onAsk: (question: string, quote: string, at: Passage, right: boolean) => void
+  onAnnotate?: (input: CreateAnnotationInput, openPanel?: boolean, right?: boolean) => void
+  /** Looks a sentence up in the paper's code. */
+  onFindCode?: (key: string) => void
 }) {
   useT()
   const [spot, setSpot] = useState<Spot | null>(null)
   const [text, setText] = useState('')
   const [gloss, setGloss] = useState<GlossState>({ state: 'idle' })
   const [annKind, setAnnKind] = useState<'highlight' | 'underline'>('highlight')
-  const [noteOpen, setNoteOpen] = useState(false)
-  const [noteColor, setNoteColor] = useState('#ffd400')
+  /** The colour last marked with: a note saved by itself gets it too. */
+  const [color, setColor] = useState(() => {
+    const last = localStorage.getItem(MARK_COLOR_KEY)
+    return QUICK_COLORS.some(c => c.hex === last) ? last! : QUICK_COLORS[0]!.hex
+  })
   const [noteText, setNoteText] = useState('')
   const el = useRef<HTMLDivElement>(null)
   const engaged = useRef(false)
@@ -1174,7 +1303,6 @@ export function SelectionAsk({
     setSpot(null)
     setText('')
     setGloss({ state: 'idle' })
-    setNoteOpen(false)
     setNoteText('')
   }, [])
 
@@ -1188,24 +1316,26 @@ export function SelectionAsk({
       // Let WebKit settle double/triple-click selections before reading them.
       timer = window.setTimeout(() => {
         const sel = window.getSelection()
-        const reader = document.querySelector('.reader')
-        if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !reader) return
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) return
         const range = sel.getRangeAt(0)
-        if (!reader.contains(range.commonAncestorContainer)) return
-        const quote = sel.toString().trim()
+        const inside = range.commonAncestorContainer
+        const pdf = readPdfSelection(range) ?? undefined
+        if (!pdf && !Array.from(document.querySelectorAll('.reader')).some(r => r.contains(inside))) return
+        const quote = pdf ? pdf.text : sel.toString().trim()
         if (quote.length < 2 || quote.length > 2000) return
         engaged.current = false
         setText('')
+        setNoteText('')
         setGloss({ state: 'idle' })
         const kept = range.cloneRange()
         paintQuote(kept)
-        setSpot({ quote, range: kept })
+        setSpot({ quote, range: kept, pdf })
       }, 0)
     }
     const down = (e: MouseEvent) => {
       if (el.current?.contains(e.target as Node)) engaged.current = true
       // Grabbing the reader's own scrollbar is scrolling, not a new click.
-      else if (e.target instanceof Element && e.target.classList.contains('main')) return
+      else if (e.target instanceof Element && (e.target.classList.contains('main') || e.target.classList.contains('pdf-scroll'))) return
       else if (el.current) hide()
     }
     const change = () => {
@@ -1259,38 +1389,52 @@ export function SelectionAsk({
     b.style.setProperty('--tail', `${Math.min(Math.max(s2.x - left, 16), BUBBLE_W - 16)}px`)
     b.classList.toggle('above', !fitsBelow)
   }
-  useLayoutEffect(() => place.current(), [spot, gloss, noteOpen])
+  useLayoutEffect(() => place.current(), [spot, gloss, noteText])
 
   if (!spot) return null
 
-  const go = (q: string) => {
-    const t = q.trim()
-    if (!t || busy) return
-    onAsk(t, spot.quote)
-    hide()
-  }
-  const createAnn = (annotationType: AnnotationType, color: string, comment = '', openPanel = false) => {
-    if (!onAnnotate) return
+  const from = spot.range.startContainer
+  const fromEl = from instanceof Element ? from : from.parentElement
+  const right = !!fromEl?.closest('.split-right-col')
+  const passage = (): Passage => {
+    if (spot.pdf) {
+      const { text, anchor, position, pageLabel } = spot.pdf
+      return { text, anchor, position, pageHint: position.pageIndex, pageLabel }
+    }
     const anchor = buildAnchor(spot.range, spot.quote)
-    const inOriginal = !!(
-      (spot.range.startContainer instanceof Element ? spot.range.startContainer : spot.range.startContainer.parentElement)?.closest('.en')
-    )
-    const annText = inOriginal ? spot.quote : (anchor?.context || spot.quote)
-    onAnnotate(
-      {
-        annotationType,
-        color,
-        text: annText,
-        comment,
-        anchor,
-      },
-      openPanel
-    )
+    return { text: fromEl?.closest('.en') ? spot.quote : anchor?.context || spot.quote, anchor }
+  }
+  const mark = (kind: AnnotationType, hex: string) => {
+    const comment = noteText.trim()
+    onAnnotate?.({ ...passage(), annotationType: kind, color: hex, comment }, !!comment, right)
+  }
+  const done = () => {
     window.getSelection()?.removeAllRanges()
     hide()
   }
+  const createAnn = (hex: string) => {
+    localStorage.setItem(MARK_COLOR_KEY, hex)
+    setColor(hex)
+    mark(annKind, hex)
+    done()
+  }
+  const go = (q: string) => {
+    const question = q.trim()
+    if (!question || busy) return
+    onAsk(question, spot.quote, passage(), right)
+    // A note already written is not lost to the question.
+    if (noteText.trim()) mark(annKind, color)
+    done()
+  }
+  /** The key of the sentence the selection starts in. */
+  const sentence = () => {
+    if (spot.pdf) return spot.pdf.sentenceKey
+    const node = spot.range.startContainer
+    return (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-s]')?.dataset.s
+  }
   // The sentence the selection starts in, so a word is translated in the sense it has there.
   const context = () => {
+    if (spot.pdf) return spot.pdf.context
     const node = spot.range.startContainer
     const el = node instanceof Element ? node : node.parentElement
     return el?.closest('[data-s]')?.textContent?.trim() ?? spot.quote
@@ -1355,11 +1499,11 @@ export function SelectionAsk({
                 <button
                   key={c.hex}
                   type="button"
-                  className={`ann-swatch${annKind === 'underline' ? ' swatch-u' : ''}`}
+                  className={`ann-swatch${annKind === 'underline' ? ' swatch-u' : ''}${color === c.hex ? ' on' : ''}`}
                   style={annKind === 'underline' ? ({ '--sw': c.hex } as React.CSSProperties) : { background: c.hex }}
                   title={label}
                   aria-label={label}
-                  onClick={() => createAnn(annKind, c.hex)}
+                  onClick={() => createAnn(c.hex)}
                 >
                   {annKind === 'underline' && <span aria-hidden="true">U</span>}
                 </button>
@@ -1367,27 +1511,19 @@ export function SelectionAsk({
             })}
           </div>
           <div className="sel-ann-actions">
-          <button
-            type="button"
-            className="sel-ann-btn"
-            onClick={() => {
-              if (!spot) return
-              onAsk(t('Explain the intuition, math, and role of this passage in the paper.'), spot.quote)
-              window.getSelection()?.removeAllRanges()
-              hide()
-            }}
-            title={t('Explain this passage with AI')}
-          >
-            {t('Explain')}
-          </button>
-          <button
-            type="button"
-            className={`sel-ann-btn${noteOpen ? ' on' : ''}`}
-            onClick={() => setNoteOpen(v => !v)}
-            title={t('Highlight and add note')}
-          >
-            {t('Note')}
-          </button>
+          {onFindCode && sentence() && (
+            <button
+              type="button"
+              className="sel-bm-btn"
+              title={t('Find this in the code')}
+              aria-label={t('Find this in the code')}
+              onClick={() => {
+                onFindCode(sentence()!)
+                done()
+              }}
+              dangerouslySetInnerHTML={{ __html: CODE_ICON }}
+            />
+          )}
           <button
             type="button"
             className="sel-bm-btn"
@@ -1395,12 +1531,9 @@ export function SelectionAsk({
             aria-label={t('Bookmark this sentence')}
             onClick={() => {
               const node = spot.range.startContainer
-              const sEl = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-s]')
-              if (sEl?.dataset.s) {
-                window.dispatchEvent(new CustomEvent('readdikulus:toggle-bookmark', { detail: sEl.dataset.s }))
-              }
-              window.getSelection()?.removeAllRanges()
-              hide()
+              const key = sentence()
+              if (key) node.dispatchEvent(new CustomEvent('readdikulus:toggle-bookmark', { detail: key, bubbles: true }))
+              done()
             }}
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -1410,41 +1543,32 @@ export function SelectionAsk({
           </div>
         </div>
       )}
-      {onAnnotate && noteOpen && (
+      {onAnnotate && (
         <form
           className="sel-note-form"
           onSubmit={e => {
             e.preventDefault()
-            createAnn(annKind, noteColor, noteText.trim(), true)
+            if (noteText.trim()) createAnn(color)
           }}
         >
           <textarea
             value={noteText}
             onChange={e => setNoteText(e.target.value)}
-            placeholder={t('Write a note for this highlight…')}
-            rows={2}
-            autoFocus
+            placeholder={t('Write a note…')}
+            aria-label={t('Note')}
+            rows={1}
             onKeyDown={e => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                createAnn('highlight', noteColor, noteText.trim(), true)
+                if (noteText.trim()) createAnn(color)
               }
             }}
           />
-          <div className="sel-note-foot">
-            <div className="sel-ann-colors">
-              {QUICK_COLORS.map(c => (
-                <button
-                  key={c.hex}
-                  type="button"
-                  className={`ann-swatch${noteColor === c.hex ? ' on' : ''}`}
-                  style={{ background: c.hex }}
-                  onClick={() => setNoteColor(c.hex)}
-                />
-              ))}
-            </div>
-            <button type="submit" className="primary">{t('Save')}</button>
-          </div>
+          {noteText.trim() && (
+            <button type="submit" className="sel-ask-send" title={t('Save the note ({shortcut})', { shortcut: '⌘↵' })} aria-label={t('Save')}>
+              <CheckIcon size={14} />
+            </button>
+          )}
         </form>
       )}
       {gloss.state === 'done' && (
@@ -1469,11 +1593,24 @@ export function SelectionAsk({
           spellCheck={false}
           disabled={busy}
         />
-        {short && !text.trim() && (
-          <button type="button" className="sel-tr" onClick={translate} disabled={gloss.state === 'loading'} title={t('Translate the selection')}>
-            {gloss.state === 'loading' ? t('Translating…') : t('Translate')}
+        {short && (
+          <button type="button" className={`sel-tool${gloss.state === 'loading' ? ' busy' : ''}`} onClick={translate} disabled={gloss.state === 'loading'} title={t('Translate the selection')} aria-label={t('Translate the selection')}>
+            <TranslateIcon size={15} />
           </button>
         )}
+        <button
+          type="button"
+          className="sel-tool"
+          disabled={busy}
+          onClick={() => go(t('Explain the intuition, math, and role of this passage in the paper.'))}
+          title={t('Explain this passage with AI')}
+          aria-label={t('Explain this passage with AI')}
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5.9 11.200c0-1.1-.5-1.7-1.1-2.400a4.3 4.3 0 1 1 6.4 0c-.6.7-1.1 1.3-1.1 2.400Z" />
+            <path d="M6.3 13.800h3.4" />
+          </svg>
+        </button>
         <button type="submit" className="sel-ask-send" disabled={busy || !text.trim()} aria-label={t('Send')} title={t('Send (Enter)')}><EnterIcon /></button>
       </form>
     </div>

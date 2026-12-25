@@ -632,6 +632,7 @@ mod tests {
             ],
             math: vec![],
             anchors: Default::default(),
+            reader: 0,
         };
         assert_eq!(arxiv_ids_in(&doc), vec!["1508.04025", "1409.0473"]);
         assert_eq!(seed_arxiv_id(&doc).as_deref(), Some("1706.03762"));
@@ -744,6 +745,7 @@ mod tests {
             blocks: vec![],
             math: vec![],
             anchors: Default::default(),
+            reader: 0,
         };
         let mut steps = Vec::new();
         let g = gather(&doc, &mut |s| steps.push(s));

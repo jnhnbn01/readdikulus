@@ -1,5 +1,7 @@
+import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { api, type UsageTotals } from './api'
+import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { formatCombo, useKeymap } from './keymap'
 import type { LayoutPreset } from './layouts'
@@ -101,7 +103,7 @@ export function StatusBar(p: StatusBarProps) {
   return (
     <footer className="status-bar" role="status" aria-label={t('Status bar')}>
       <div className="sb-left">
-        {p.paper ? (
+        {p.paper && (
           <nav className="sb-crumbs" aria-label={t('Breadcrumb')}>
             <span className="sb-crumb sb-crumb-paper" title={p.paper.title}>
               {p.paper.title}
@@ -120,8 +122,6 @@ export function StatusBar(p: StatusBarProps) {
               </span>
             ))}
           </nav>
-        ) : (
-          <span className="sb-muted">Readdikulus</span>
         )}
       </div>
       <div className="sb-right">
@@ -146,7 +146,7 @@ export function StatusBar(p: StatusBarProps) {
             <path d="M8 2.2 14.3 13.4H1.7z" strokeLinejoin="round" />
             <path d="M8 6.5v3.2M8 11.6v.1" strokeLinecap="round" />
           </svg>
-          {p.problems}
+          {p.problems > 0 && p.problems}
         </button>
         {p.zotero.connected && (
           <span className={`sb-item${p.zotero.error ? ' warn' : ''}`} title={p.zotero.error ?? (p.zotero.syncing ? t('Syncing with Zotero…') : t('Zotero connected'))}>
@@ -171,20 +171,19 @@ export function StatusBar(p: StatusBarProps) {
           {t('Library Q&A')}
         </button>
         <button type="button" className="sb-item sb-btn" onClick={p.onOpenActivity} title={usageTitle}>
-          {p.modelLabel && <span className="sb-model">{p.modelLabel}</span>}
-          {usage && <span className="sb-tokens">≈ {formatTokens(usage.tokensIn + usage.tokensOut)} tok</span>}
+          {usage ? `${formatTokens(usage.tokensIn + usage.tokensOut)} tok` : p.modelLabel}
         </button>
         <button
           type="button"
           className="sb-item sb-btn"
           onClick={e => setMenu({ kind: 'layout', rect: e.currentTarget.getBoundingClientRect() })}
           title={t('Layout presets')}
+          aria-label={t('Layout presets')}
         >
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
             <rect x="2" y="2.5" width="12" height="11" rx="2" />
             <path d="M6 2.5v11M6 8h8" />
           </svg>
-          {t('Layout')}
         </button>
         <button
           type="button"
@@ -242,7 +241,7 @@ export function StatusBar(p: StatusBarProps) {
               </button>
               {!l.builtin && (
                 <button type="button" className="sb-pop-x" onClick={() => p.onDeleteLayout(l.id)} aria-label={t('Delete layout')} title={t('Delete layout')}>
-                  ×
+                  <CloseIcon size={12} />
                 </button>
               )}
             </div>
@@ -265,9 +264,7 @@ export function StatusBar(p: StatusBarProps) {
               }}
             >
               <input autoFocus value={naming} onChange={e => setNaming(e.target.value)} placeholder={t('Layout name')} aria-label={t('Layout name')} maxLength={40} />
-              <button type="submit" className="sb-pop-save">
-                {t('Save')}
-              </button>
+              <button type="submit" className="sb-pop-save ico" title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
             </form>
           )}
         </Popover>

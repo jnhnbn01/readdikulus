@@ -3,6 +3,7 @@ import {
   api,
   errorText,
   type Annotation,
+  type CreateAnnotationInput,
   type Doc,
   type Lang,
   type Meta,
@@ -40,8 +41,11 @@ export type SecondaryPaper = {
   retranslate: () => Promise<void>
   retryUnit: (unitId: number) => Promise<void>
   loadRoadmap: (fresh?: boolean) => Promise<void>
+  createAnnotation: (input: CreateAnnotationInput) => Promise<Annotation | undefined>
   updateAnnotation: (id: string, patch: UpdateAnnotationInput) => Promise<void>
   deleteAnnotation: (id: string) => Promise<void>
+  /** Shows a freshly synced list, if it is this paper's. */
+  applyAnnotations: (docId: string, list: Annotation[]) => void
 }
 
 export function useSecondaryPaper(
@@ -50,7 +54,9 @@ export function useSecondaryPaper(
   docId: string | null,
   setDocId: (id: string | null) => void,
   allPapers: Meta[],
-  lang: Lang
+  lang: Lang,
+  /** Called after an annotation of this paper changed, so it reaches Zotero. */
+  onAnnotationEdit: (docId: string) => void
 ): SecondaryPaper {
   const [doc, setDoc] = useState<Doc | null>(null)
   const [tr, setTr] = useState<Tr>({})
@@ -65,6 +71,8 @@ export function useSecondaryPaper(
   const [roadmap, setRoadmap] = useState<RoadmapState | null>(null)
   const loadSeq = useRef(0)
   const roadmapSeq = useRef(0)
+  const docIdRef = useRef(docId)
+  docIdRef.current = docId
 
   // Auto-select a sensible secondary paper when Split Mode opens with none chosen.
   useEffect(() => {
@@ -250,23 +258,44 @@ export function useSecondaryPaper(
     }
   }, [docId, roadmap])
 
+  const createAnnotation = useCallback(
+    async (input: CreateAnnotationInput) => {
+      if (!docId) return
+      try {
+        const created = await api.annotationCreate(docId, input)
+        if (docIdRef.current === docId) setAnnotations(prev => (prev.some(a => a.id === created.id || a.localId === created.id) ? prev : [...prev, created]))
+        onAnnotationEdit(docId)
+        return created
+      } catch (err) {
+        setError(errorText(err))
+      }
+    },
+    [docId, onAnnotationEdit]
+  )
+
   const updateAnnotation = useCallback(
     async (id: string, patch: UpdateAnnotationInput) => {
       if (!docId) return
       const updated = await api.annotationUpdate(docId, id, patch)
-      setAnnotations(prev => prev.map(a => (a.id === id ? updated : a)))
+      setAnnotations(prev => prev.map(a => (a.id === id || a.localId === id ? updated : a)))
+      onAnnotationEdit(docId)
     },
-    [docId]
+    [docId, onAnnotationEdit]
   )
 
   const deleteAnnotation = useCallback(
     async (id: string) => {
       if (!docId) return
       await api.annotationDelete(docId, id)
-      setAnnotations(prev => prev.filter(a => a.id !== id))
+      setAnnotations(prev => prev.filter(a => a.id !== id && a.localId !== id))
+      onAnnotationEdit(docId)
     },
-    [docId]
+    [docId, onAnnotationEdit]
   )
+
+  const applyAnnotations = useCallback((id: string, list: Annotation[]) => {
+    if (docIdRef.current === id) setAnnotations(list)
+  }, [])
 
   return {
     docId,
@@ -291,7 +320,9 @@ export function useSecondaryPaper(
     retranslate,
     retryUnit,
     loadRoadmap,
+    createAnnotation,
     updateAnnotation,
     deleteAnnotation,
+    applyAnnotations,
   }
 }

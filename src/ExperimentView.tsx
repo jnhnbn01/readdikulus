@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   api,
@@ -12,7 +13,7 @@ import {
   type ZoteroItem,
 } from './api'
 import { copyToClipboard } from './citations'
-import { ChevronDownIcon, PlusIcon } from './Icons'
+import { ChevronDownIcon, CloseIcon, ExternalIcon, PlusIcon } from './Icons'
 import { t, useT } from './i18n'
 import { modKey } from './platform'
 import { PromptFeedbackButton } from './PromptHarness'
@@ -455,9 +456,7 @@ export function ExperimentView({
         <aside className="syn-rail">
           <div className="syn-rail-head">
             <b>{t('Experiments')}</b>
-            <button type="button" className="ui-btn primary syn-new-btn" onClick={startNewPlan}>
-              + {t('New plan')}
-            </button>
+            <button type="button" className="ui-btn primary syn-new-btn ico" onClick={startNewPlan} title={t('New plan')} aria-label={t('New plan')}><Glyph name="plus" /></button>
           </div>
 
           <div className="syn-rail-search">
@@ -488,7 +487,7 @@ export function ExperimentView({
                   title={t('Delete')}
                   aria-label={t('Delete')}
                 >
-                  ×
+                  <CloseIcon size={12} />
                 </button>
               </li>
             ))}
@@ -547,23 +546,17 @@ export function ExperimentView({
 
                 <button
                   type="button"
-                  className={`ui-btn${dirty ? ' primary' : ''}`}
+                  className={`ui-btn${dirty ? ' primary' : ''} ico`}
                   disabled={!!busy}
                   onClick={() => void saveCurrent()}
-                  title="⌘S"
-                >
-                  {busy === 'save' ? t('Saving…') : dirty ? `${t('Save')} •` : t('Save')}
-                </button>
+                  title="⌘S" aria-label={busy === 'save' ? t('Saving…') : t('Save')}><Glyph name="save" busy={busy === 'save'} /></button>
 
                 <div className="syn-pop-wrap">
                   <button
                     type="button"
-                    className={`ui-btn${openMenu === 'export' ? ' on' : ''}`}
-                    onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))}
-                  >
-                    <span>{t('Export')}</span>
-                    <ChevronDownIcon size={12} />
-                  </button>
+                    className={`ui-btn${openMenu === 'export' ? ' on' : ''} ico-menu`}
+                    onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))} title={t('Export')} aria-label={t('Export')}><Glyph name="download" />
+<ChevronDownIcon size={11} /></button>
                   {openMenu === 'export' && (
                     <div className="matrix-pop" role="menu">
                       <button
@@ -596,11 +589,8 @@ export function ExperimentView({
 
                 <button
                   type="button"
-                  className={`ui-btn${drawerOpen ? ' on' : ''}`}
-                  onClick={() => setDrawerOpen(v => !v)}
-                >
-                  {t('Inspector')}
-                </button>
+                  className={`ui-btn${drawerOpen ? ' on' : ''} ico`}
+                  onClick={() => setDrawerOpen(v => !v)} title={t('Inspector')} aria-label={t('Inspector')}><Glyph name="sidebar" /></button>
               </>
             )}
           </div>
@@ -673,7 +663,7 @@ export function ExperimentView({
                         onClick={() => togglePaper(pid)}
                         aria-label={t('Remove')}
                       >
-                        ×
+                        <CloseIcon size={12} />
                       </button>
                     </span>
                   )
@@ -686,7 +676,7 @@ export function ExperimentView({
                     onClick={() => void api.openExternalUrl(res.url)}
                     title={res.url}
                   >
-                    {res.kind === 'github' ? 'GitHub' : res.kind === 'huggingface' ? 'HF' : res.label} ↗
+                    {res.kind === 'github' ? 'GitHub' : res.kind === 'huggingface' ? 'HF' : res.label} <ExternalIcon />
                   </button>
                 ))}
               </div>
@@ -935,7 +925,7 @@ export function ExperimentView({
                   className={drawerTab === 'resources' ? 'on' : ''}
                   onClick={() => setDrawerTab('resources')}
                 >
-                  {t('Code')} <span>{resourcesByPaper.length}</span>
+                  {t('Official code')} <span>{resourcesByPaper.length}</span>
                 </button>
                 <button
                   type="button"
@@ -981,7 +971,7 @@ export function ExperimentView({
                             title={t('Open paper')}
                             aria-label={t('Open paper')}
                           >
-                            ↗
+                            <ExternalIcon />
                           </button>
                         </div>
                       )
@@ -1053,7 +1043,7 @@ export function ExperimentView({
                                 className="syn-check-jump"
                                 onClick={() => onOpenPaper(c.paperId, c.anchor || undefined)}
                               >
-                                {c.anchor || t('Open paper')} ↗
+                                {c.anchor || t('Open paper')} <ExternalIcon />
                               </button>
                             )}
                           </div>

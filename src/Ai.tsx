@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AiMode, Hit, Lang, PromptId, SavedRoadmapSummary } from './api'
-import { NewChatIcon } from './Icons'
+import { ExternalIcon, NewChatIcon } from './Icons'
 import { t, tx, useT } from './i18n'
 import { PromptFeedbackButton, SendIcon } from './PromptHarness'
 import { WorkingLabel, type Working } from './Working'
@@ -148,7 +148,7 @@ export function AiChat({
                         className="ui-btn primary"
                         onClick={() => onOpenRoadmap(m.roadmapRef!.docId, m.roadmapRef!.title)}
                       >
-                        {t('Open roadmap')} →
+                        {t('Open roadmap')}
                       </button>
                     </div>
                   )}
@@ -181,11 +181,11 @@ export function AiChat({
                               onClick={() => !isInZotero && !isAddingZotero && onAddZotero(hit)}
                               disabled={isAddingZotero || isInZotero}
                             >
-                              {isAddingZotero ? t('Adding…') : isInZotero ? t('In Zotero ✓') : t('+ Add to Zotero')}
+                              {isAddingZotero ? t('Adding…') : isInZotero ? t('In Zotero') : t('Add to Zotero')}
                             </button>
                           )}
                           <button type="button" className="ui-btn" onClick={() => onWeb(hit)} title={`https://arxiv.org/abs/${hit.id}`}>
-                            arxiv.org ↗
+                            arXiv <ExternalIcon />
                           </button>
                         </div>
                       </div>
@@ -202,7 +202,7 @@ export function AiChat({
         </div>
       </div>
 
-      {/* Unified Floating Liquid Glass Dock: Mode + Prompt Feedback + Inline Chat Composer */}
+      {/* Floating dock: Mode + Prompt Feedback + Inline Chat Composer */}
       <div className="ws-dock-wrap ai-dock-wrap">
         <form
           className="reader-dock ai-dock"

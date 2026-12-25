@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorText, type GlossaryEntry, type Lang } from './api'
+import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 
 /** Per-paper translation glossary editor: lock consistent translations for recurring domain terms. */
@@ -145,7 +146,7 @@ export function GlossaryDialog({
                   onClick={() => void persist(entries.filter((_, idx) => idx !== i))}
                   aria-label={t('Remove')}
                 >
-                  ×
+                  <CloseIcon size={12} />
                 </button>
               </div>
             ))

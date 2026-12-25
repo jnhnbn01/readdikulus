@@ -1,0 +1,49 @@
+import type { ReactNode } from 'react'
+
+/** The drawing on a button whose meaning needs no word. The button itself carries the name. */
+const DRAWN = {
+  check: <path d="M3.2 8.6 6.6 12 12.9 4.6" />,
+  close: <path d="m4 4 8 8M12 4l-8 8" />,
+  plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
+  trash: <path d="M2.8 4.4h10.4M6.2 4.2V2.8h3.6v1.4M4.2 4.4l.6 8.8h6.4l.6-8.8M6.8 7v3.6M9.2 7v3.6" />,
+  pencil: <path d="M10.6 2.8 13.2 5.4 5.6 13H3v-2.6zM9 4.4 11.6 7" />,
+  copy: <><rect x="5.6" y="5.6" width="7.8" height="7.8" rx="1.6" /><path d="M10.4 5.6V4.2a1.6 1.6 0 0 0-1.6-1.6H4.2a1.6 1.6 0 0 0-1.6 1.6v4.6a1.6 1.6 0 0 0 1.6 1.6h1.4" /></>,
+  download: <path d="M8 2.6v7.6M4.9 7.2 8 10.3l3.1-3.1M3 13.2h10" />,
+  save: <path d="M3 3.8a.9.9 0 0 1 .9-.9h6.6L13 5.4v6.8a.9.9 0 0 1-.9.9H3.9a.9.9 0 0 1-.9-.9zM5.4 2.9v3h4.4v-3M5.2 13.1V9.3h5.6v3.8" />,
+  refresh: <path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.8M13.3 2.6v2.7h-2.7" />,
+  undo: <path d="M5.6 3.4 2.8 6.2 5.6 9M3 6.2h6.4a3.6 3.6 0 0 1 0 7.2H6.2" />,
+  stop: <rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.6" fill="currentColor" />,
+  eye: <><path d="M1.8 8S4 3.9 8 3.9 14.2 8 14.2 8 12 12.1 8 12.1 1.8 8 1.8 8Z" /><circle cx="8" cy="8" r="1.9" /></>,
+  columns: <><rect x="2.4" y="3" width="11.2" height="10" rx="1.8" /><path d="M8 3v10" /></>,
+  sidebar: <><rect x="2.4" y="3" width="11.2" height="10" rx="1.8" /><path d="M10 3v10" /></>,
+  sidebarLeft: <><rect x="2.4" y="3" width="11.2" height="10" rx="1.8" /><path d="M6 3v10" /></>,
+  table: <><rect x="2.4" y="3" width="11.2" height="10" rx="1.6" /><path d="M2.4 6.4h11.2M2.4 9.7h11.2M6.4 6.4V13" /></>,
+  cards: <><rect x="2.6" y="2.6" width="4.4" height="4.4" rx="1.1" /><rect x="9" y="2.6" width="4.4" height="4.4" rx="1.1" /><rect x="2.6" y="9" width="4.4" height="4.4" rx="1.1" /><rect x="9" y="9" width="4.4" height="4.4" rx="1.1" /></>,
+  marker: <path d="M9.9 3 13 6.1 7.6 11.5H4.5V8.4zM3 13.6h10" />,
+  underline: <path d="M4.6 2.8v4.4a3.4 3.4 0 0 0 6.8 0V2.8M3.8 13.4h8.4" />,
+  tag: <><path d="M2.8 7.4V3.7a.9.9 0 0 1 .9-.9h3.7l5.9 5.9a1 1 0 0 1 0 1.4l-3.2 3.2a1 1 0 0 1-1.4 0z" /><circle cx="5.6" cy="5.6" r=".5" /></>,
+  folder: <path d="M2.2 12V4.4a1 1 0 0 1 1-1h3l1.4 1.5h5.2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1Z" />,
+  quote: <path d="M6.6 4.2C4.6 4.8 3.2 6.4 3.2 8.8v2.6h3.6V8H5M12.8 4.2c-2 .6-3.4 2.2-3.4 4.6v2.6H13V8h-1.8" />,
+  link: <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 1 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 1 0 3.7 3.7l.9-.9" />,
+  selectAll: <><rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.4" /><path d="M5.3 8.3 7.3 10.2 10.8 6" /></>,
+  wand: <path d="m3 13 7-7M9 5l2 2M11.8 2.2v2.6M10.5 3.5h2.6M5 2.8v2M4 3.8h2M12.4 9.4v2M11.4 10.4h2" />,
+  file: <path d="M4 2.6h5l3 3v7.8H4zM9 2.6v3h3M6 8.4h4M6 10.8h4" />,
+  fit: <path d="M2.8 6V2.8H6M10 2.8h3.2V6M13.2 10v3.2H10M6 13.2H2.8V10" />,
+  shuffle: <path d="M2.6 4.6h2.2c3 0 3.4 6.8 6.4 6.8h2M11.4 9.4l2 2-2 2M2.6 11.4h2.2c1 0 1.7-.7 2.2-1.6M9 6.2c.5-.9 1.2-1.6 2.2-1.6h2M11.4 2.6l2 2-2 2" />,
+  roadmap: <><circle cx="4" cy="4" r="1.5" /><circle cx="12" cy="12" r="1.5" /><path d="M5.5 4h4.8a2 2 0 0 1 0 4H5.7a2 2 0 0 0 0 4h4.8" /></>,
+  newChat: <path d="M8 2.8H4.2A1.4 1.4 0 0 0 2.8 4.2v7.6a1.4 1.4 0 0 0 1.4 1.4h7.6a1.4 1.4 0 0 0 1.4-1.4V8M12 2.6 13.4 4 8.4 9l-2 .6.6-2z" />,
+  open: <path d="M9.4 2.8h3.8v3.8M13 3 7.6 8.4M11.4 9.4v2.8a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V5.6a1 1 0 0 1 1-1h2.8" />,
+  shrink: <path d="M6 2.8V6H2.8M10 2.8V6h3.2M13.2 10H10v3.2M2.8 10H6v3.2" />,
+  imageOff: <><path d="M5.2 3h6.6A1.4 1.4 0 0 1 13.2 4.4v6.4M12.4 13H4.2a1.4 1.4 0 0 1-1.4-1.4V4.4c0-.3.1-.6.3-.9M2.8 10.8l3-2.8 4.9 4.9M2.2 2.2l11.6 11.6" /><circle cx="10.2" cy="6" r=".6" /></>,
+  translateOff: <path d="M5.4 4H9M2.4 4h.8M5.8 2.6V4M7.9 4c-.3 1.2-.8 2.2-1.5 3M4 4.6c.6 1.8 1.7 3.2 3.2 4M2.6 9.2c1.1-.4 2-1 2.8-1.8M10.4 7.2l2.8 6M8 13.2l1.2-2.6M2.2 2.2l11.6 11.6" />,
+} satisfies Record<string, ReactNode>
+export type GlyphName = keyof typeof DRAWN
+
+export function Glyph({ name, size = 15, busy = false }: { name: GlyphName; size?: number; busy?: boolean }) {
+  if (busy) return <span className="working-spin" aria-hidden="true" />
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {DRAWN[name]}
+    </svg>
+  )
+}

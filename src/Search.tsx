@@ -1,4 +1,5 @@
 import type { Hit } from './api'
+import { ExternalIcon } from './Icons'
 import { t, useT } from './i18n'
 import { WorkingLabel, type Working } from './Working'
 
@@ -80,10 +81,10 @@ export function SearchResults({
                   onClick={() => !inZotero && !isAdding && onAddZotero(h)}
                   disabled={isAdding || inZotero}
                 >
-                  {isAdding ? t('Adding…') : inZotero ? t('In Zotero ✓') : t('+ Add to Zotero')}
+                  {isAdding ? t('Adding…') : inZotero ? t('In Zotero') : t('Add to Zotero')}
                 </button>
               )}
-              <button className="web" onClick={() => onWeb(h)}>arxiv.org ↗</button>
+              <button className="web" onClick={() => onWeb(h)}>arXiv <ExternalIcon /></button>
             </div>
           </article>
         )

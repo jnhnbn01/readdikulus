@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -110,9 +111,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <h3>{t('Workspace commands')}</h3>
               <span className="sc-hint">{t('Click a shortcut to change it')}</span>
               {customized && (
-                <button type="button" className="sc-reset-all" onClick={resetAllBindings}>
-                  {t('Reset all')}
-                </button>
+                <button type="button" className="sc-reset-all ico" onClick={resetAllBindings} title={t('Reset all')} aria-label={t('Reset all')}><Glyph name="undo" /></button>
               )}
             </div>
             {notice && <div className="sc-notice" role="alert">{notice}</div>}

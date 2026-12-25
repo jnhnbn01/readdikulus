@@ -107,6 +107,9 @@ pub struct Annotation {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zotero_key: Option<String>,
+    /// The id it had before its first upload, so an edit or undo made just then still finds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zotero_version: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,10 +137,40 @@ pub struct Annotation {
     pub context_hint: Option<String>,
     #[serde(default)]
     pub sync_state: SyncState,
+    /// The position was corrected here and has to be sent with the next update.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moved: bool,
     #[serde(default)]
     pub date_added: String,
     #[serde(default)]
     pub date_modified: String,
+}
+
+impl Annotation {
+    pub fn is(&self, id: &str) -> bool {
+        self.id == id || self.local_id.as_deref() == Some(id)
+    }
+
+    /// Highlights and underlines: the only kinds Zotero accepts `annotationText` for.
+    pub fn marks_text(&self) -> bool {
+        matches!(self.annotation_type, AnnotationType::Highlight | AnnotationType::Underline)
+    }
+
+    /// Same content as `other`, whatever their sync bookkeeping says.
+    pub fn same_content(&self, other: &Self) -> bool {
+        self.annotation_type == other.annotation_type
+            && self.color == other.color
+            && self.text == other.text
+            && self.comment == other.comment
+            && self.tags == other.tags
+    }
+
+    /// Forgets the Zotero item, so the next sync uploads this as a new one.
+    pub fn detach(&mut self) {
+        self.zotero_key = None;
+        self.zotero_version = None;
+        self.sync_state = SyncState::PendingCreate;
+    }
 }
 
 fn default_color() -> String {
@@ -188,6 +221,11 @@ pub struct SyncSummary {
     pub pushed: usize,
     pub pulled: usize,
     pub deleted: usize,
+    /// Highlights whose text isn't in the PDF; they stay on this computer.
+    pub unplaced: usize,
+    /// Annotations Zotero refused, and why the first one was.
+    pub failed: usize,
+    pub error: Option<String>,
     pub synced_at: u64,
 }
 
@@ -298,13 +336,7 @@ pub fn create_local(
             .page_label
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| (p_idx + 1).to_string());
-        let top = pos
-            .rects
-            .as_ref()
-            .and_then(|r| r.first())
-            .map(|r| r[1].max(0.0) as u32)
-            .unwrap_or(0);
-        let sort = format!("{p_idx:05}|000000|{top:05}");
+        let sort = pdfmap::sort_index_at(pdf_map, &pos);
         (Some(pos), label, sort)
     } else {
         match located {
@@ -339,6 +371,7 @@ pub fn create_local(
     Annotation {
         id: new_local_id(),
         zotero_key: None,
+        local_id: None,
         zotero_version: None,
         parent_attachment: link.map(|l| l.attachment_key.clone()),
         annotation_type: input.annotation_type,
@@ -352,36 +385,104 @@ pub fn create_local(
         anchor: input.anchor,
         context_hint,
         sync_state,
+        moved: false,
         date_added: now.clone(),
         date_modified: now,
     }
 }
 
-/// Ensures an annotation has a valid Zotero `annotationPosition` JSON before pushing to Zotero.
-pub fn ensure_position(ann: &mut Annotation, pdf_map: Option<&PdfMap>) {
-    if ann.position.is_some() {
-        return;
+/// Finds where a highlight or underline sits in the PDF: by its own text, else by the sentence it
+/// was made in (`source`: that sentence in the original language, for marks on a translation).
+fn locate_mark(ann: &Annotation, pdf_map: &PdfMap, source: Option<&str>) -> Option<pdfmap::LocatedPosition> {
+    let context = ann.anchor.as_ref().and_then(|a| a.context.as_deref());
+    [Some(ann.text.as_str()), source, context]
+        .into_iter()
+        .flatten()
+        .filter(|t| !t.trim().is_empty())
+        .find_map(|t| pdfmap::find_text_position(pdf_map, t, None))
+}
+
+/// Gives an annotation the PDF position Zotero needs. Returns false when a highlight's text can't
+/// be found: it must not be uploaded then, since any position would mark the wrong passage.
+pub fn ensure_position(ann: &mut Annotation, pdf_map: Option<&PdfMap>, source: Option<&str>) -> bool {
+    if ann.position.as_ref().is_some_and(|p| !(ann.marks_text() && pdfmap::is_placeholder(p))) {
+        return true;
     }
-    let probe = if !ann.text.is_empty() {
-        ann.text.as_str()
-    } else {
-        ann.context_hint.as_deref().unwrap_or("")
-    };
-    let located = match ann.annotation_type {
-        AnnotationType::Note | AnnotationType::Text => {
-            pdfmap::note_position_for_text(pdf_map, probe, None)
+    let located = if ann.marks_text() {
+        match pdf_map.and_then(|m| locate_mark(ann, m, source)) {
+            Some(l) => l,
+            None => return false,
         }
-        _ => pdf_map
-            .and_then(|m| pdfmap::find_text_position(m, probe, None))
-            .unwrap_or_else(|| pdfmap::note_position_for_text(pdf_map, probe, None)),
+    } else {
+        let probe = if ann.text.is_empty() {
+            ann.context_hint.as_deref().unwrap_or("")
+        } else {
+            ann.text.as_str()
+        };
+        pdfmap::note_position_for_text(pdf_map, probe, None)
     };
     ann.position = Some(located.position);
-    if ann.page_label.is_empty() {
-        ann.page_label = located.page_label;
+    ann.page_label = located.page_label;
+    ann.sort_index = located.sort_index;
+    true
+}
+
+/// Moves a mark that was uploaded at the made-up spot on page 1 to where its text is. Returns
+/// whether it moved; the next push then sends the new position.
+pub fn repair_position(ann: &mut Annotation, pdf_map: &PdfMap, source: Option<&str>) -> bool {
+    if ann.sync_state != SyncState::Synced
+        || !ann.marks_text()
+        || !ann.position.as_ref().is_some_and(pdfmap::is_placeholder)
+        || !ensure_position(ann, Some(pdf_map), source)
+    {
+        return false;
     }
-    if ann.sort_index.is_empty() {
-        ann.sort_index = located.sort_index;
+    ann.context_hint = ann.position.as_ref().and_then(|p| pdfmap::context_at_position(pdf_map, p));
+    ann.moved = true;
+    ann.sync_state = SyncState::PendingUpdate;
+    true
+}
+
+/// The original sentence an annotation was made in.
+pub fn source_sentence(doc: Option<&crate::model::Doc>, ann: &Annotation) -> Option<String> {
+    let anchor = ann.anchor.as_ref()?;
+    doc?.units()
+        .into_iter()
+        .find(|u| u.id == anchor.unit_id)?
+        .sentences
+        .get(anchor.sentence_index)
+        .cloned()
+}
+
+/// Moves a mark that this app placed with `old`, a map with wrong word boxes, to where `new` has
+/// the same text. A mark that isn't exactly where `old` would have put it was placed by other
+/// means (Zotero's own reader, a selection on the page) and stays. Returns whether it moved.
+pub fn relocate(ann: &mut Annotation, old: &PdfMap, new: &PdfMap, source: Option<&str>) -> bool {
+    if !ann.marks_text() || ann.sync_state == SyncState::PendingDelete {
+        return false;
     }
+    let differ = |a: &AnnotationPosition, b: &AnnotationPosition, by: f64| {
+        let (Some(x), Some(y)) = (&a.rects, &b.rects) else { return true };
+        a.page_index != b.page_index
+            || x.len() != y.len()
+            || x.iter().flatten().zip(y.iter().flatten()).any(|(p, q)| (p - q).abs() > by)
+    };
+    let Some(now) = &ann.position else { return false };
+    let was = locate_mark(ann, old, source);
+    if !was.is_some_and(|w| !differ(&w.position, now, 0.5)) {
+        return false;
+    }
+    let Some(to) = locate_mark(ann, new, source).filter(|t| t.position.page_index == now.page_index && differ(&t.position, now, 1.5)) else {
+        return false;
+    };
+    ann.position = Some(to.position);
+    ann.page_label = to.page_label;
+    ann.sort_index = to.sort_index;
+    if ann.zotero_key.is_some() {
+        ann.moved = true;
+        ann.sync_state = SyncState::PendingUpdate;
+    }
+    true
 }
 
 /// Serializes an [`Annotation`] into a Zotero Web API v3 `itemType: "annotation"` JSON object
@@ -414,12 +515,11 @@ pub fn to_zotero_create_payload(ann: &Annotation, attachment_key: &str) -> serde
         ann.sort_index.clone()
     };
 
-    serde_json::json!({
+    let mut payload = serde_json::json!({
         "itemType": "annotation",
         "parentItem": attachment_key,
         "annotationType": ann.annotation_type.as_str(),
         "annotationAuthorName": "",
-        "annotationText": ann.text,
         "annotationComment": ann.comment,
         "annotationColor": ann.color,
         "annotationPageLabel": page_label,
@@ -427,7 +527,12 @@ pub fn to_zotero_create_payload(ann: &Annotation, attachment_key: &str) -> serde
         "annotationPosition": pos_str,
         "tags": tags,
         "relations": {}
-    })
+    });
+    // Zotero refuses this field on notes, images and drawings.
+    if ann.marks_text() {
+        payload["annotationText"] = ann.text.as_str().into();
+    }
+    payload
 }
 
 /// Serializes mutable fields into a Zotero Web API v3 `PATCH` payload.
@@ -437,13 +542,22 @@ pub fn to_zotero_patch_payload(ann: &Annotation) -> serde_json::Value {
         .iter()
         .map(|t| serde_json::json!({ "tag": t }))
         .collect();
-    serde_json::json!({
-        "annotationType": ann.annotation_type.as_str(),
-        "annotationText": ann.text,
+    let mut patch = serde_json::json!({
         "annotationComment": ann.comment,
         "annotationColor": ann.color,
         "tags": tags
-    })
+    });
+    if ann.marks_text() {
+        // Only highlight ↔ underline can be switched on an existing annotation.
+        patch["annotationType"] = ann.annotation_type.as_str().into();
+        patch["annotationText"] = ann.text.as_str().into();
+    }
+    if let Some(pos) = ann.position.as_ref().filter(|_| ann.moved) {
+        patch["annotationPosition"] = serde_json::to_string(pos).unwrap_or_default().into();
+        patch["annotationSortIndex"] = ann.sort_index.as_str().into();
+        patch["annotationPageLabel"] = ann.page_label.as_str().into();
+    }
+    patch
 }
 
 /// Parses a Zotero `annotationPosition` JSON string or object, normalizing both flat `[x, y, ...]`
@@ -568,6 +682,7 @@ pub fn from_zotero_item(
     Some(Annotation {
         id: key.clone(),
         zotero_key: Some(key),
+        local_id: None,
         zotero_version: version,
         parent_attachment,
         annotation_type,
@@ -581,6 +696,7 @@ pub fn from_zotero_item(
         anchor: None,
         context_hint,
         sync_state: SyncState::Synced,
+        moved: false,
         date_added,
         date_modified,
     })
@@ -613,8 +729,8 @@ pub fn merge_remote(
             if prev.zotero_version != rem.zotero_version {
                 pulled += 1;
             }
-            // Keep pending local update if a push didn't clear it (e.g., offline), otherwise accept remote.
-            if prev.sync_state == SyncState::PendingUpdate {
+            // A local edit or delete not pushed yet (made during this sync, or refused) stays.
+            if matches!(prev.sync_state, SyncState::PendingUpdate | SyncState::PendingDelete) {
                 merged.push(prev);
             } else {
                 // Preserve local OpenPaper text anchor & context hint when remote didn't change them.
@@ -624,8 +740,18 @@ pub fn merge_remote(
                 if rem.context_hint.is_none() {
                     rem.context_hint = prev.context_hint;
                 }
+                rem.local_id = prev.local_id;
                 merged.push(rem);
             }
+        } else if let Some(i) = unsynced
+            .iter()
+            .position(|a| a.position.is_some() && a.position == rem.position && a.same_content(&rem))
+        {
+            // Uploaded earlier, but the reply never arrived: it's this one, not a new one.
+            let prev = unsynced.swap_remove(i);
+            rem.local_id = Some(prev.id);
+            rem.anchor = prev.anchor;
+            merged.push(rem);
         } else {
             pulled += 1;
             merged.push(rem);
@@ -633,7 +759,16 @@ pub fn merge_remote(
     }
 
     // Any remaining entry in `local_by_zkey` was previously synced and no longer exists in Zotero.
-    let remote_deleted = local_by_zkey.len();
+    // One edited here since is kept and uploaded again instead of losing the edit.
+    let mut remote_deleted = 0usize;
+    for mut ann in local_by_zkey.into_values() {
+        if ann.sync_state == SyncState::PendingUpdate {
+            ann.detach();
+            unsynced.push(ann);
+        } else if ann.sync_state != SyncState::PendingDelete {
+            remote_deleted += 1;
+        }
+    }
 
     merged.extend(unsynced);
     merged.sort_by(|a, b| {

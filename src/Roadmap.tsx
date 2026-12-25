@@ -1,4 +1,5 @@
 import type { Lang, PromptId, Roadmap, RoadmapItem, RoadmapRelation, RoadmapStep } from './api'
+import { ExternalIcon } from './Icons'
 import { t, useT } from './i18n'
 import { PromptFeedbackButton } from './PromptHarness'
 import { WorkingLabel, type Working } from './Working'
@@ -114,11 +115,11 @@ export function RoadmapView({
               disabled={adding || have}
               onClick={() => !have && !adding && onAddZotero(item)}
             >
-              {adding ? t('Adding…') : have ? t('In Zotero ✓') : t('+ Add to Zotero')}
+              {adding ? t('Adding…') : have ? t('In Zotero') : t('Add to Zotero')}
             </button>
           )}
           <button className="bar-link" onClick={() => onWeb(item.id)} title={t('Open arxiv.org in your browser')}>
-            arxiv.org ↗
+            arXiv <ExternalIcon />
           </button>
         </div>
       </li>

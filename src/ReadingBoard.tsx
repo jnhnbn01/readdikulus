@@ -1,3 +1,4 @@
+import { CloseIcon } from './Icons'
 import { useMemo, useState } from 'react'
 import type { Meta } from './api'
 import { t, useT } from './i18n'
@@ -107,7 +108,7 @@ export function ReadingBoard({
           <h2>{t('Reading board')}</h2>
           <input className="board-search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Filter papers')} aria-label={t('Filter papers')} autoFocus />
           <button type="button" className="bp-close" onClick={onClose} aria-label={t('Close')}>
-            ×
+            <CloseIcon size={14} />
           </button>
         </header>
         <div className="board-cols">

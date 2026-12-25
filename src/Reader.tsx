@@ -1,17 +1,22 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, type Annotation, type Block, type Doc, type Lang, type PaperResource, type Unit, type UpdateAnnotationInput } from './api'
-import { annotationTypeLabel, matchAnnotationsToDoc, renderAnnotatedSentence, ZOTERO_COLORS, type DocAnnotationMap } from './Annotations'
-import { latestBookmark, loadBookmarks, saveBookmarks, stripFormatting, type Bookmark } from './bookmarks'
+import { matchAnnotationsToDoc, renderAnnotatedSentence, type DocAnnotationMap } from './Annotations'
+import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
+import { latestBookmark, loadBookmarks, stripFormatting, type Bookmark } from './bookmarks'
+import { useBookmarks } from './useBookmarks'
 import { FindBar } from './Find'
 import { modKey, shortcut } from './platform'
-import { applyPos, loadPos, posKey, readPos } from './position'
+import type { PdfPictures } from './pdfLink'
+import { applyPos, loadPos, posKey, readPos, takeHandoff } from './position'
 import { inline, tex } from './render'
 import { buildReferenceIndex, linkCitationsInHtml, resolveGroundedCitation, type ReferenceIndex } from './references'
 import { dragSplit, stored } from './resize'
+import { CloseIcon, ExternalIcon } from './Icons'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
-import { BlockCopy, tableToCsv, tableToMarkdown } from './BlockCopy'
+import { askAboutBlock, BlockCopy, blockTools, equationCopies, equationPictures, PaperId, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
 import { HoverPreview } from './HoverPreview'
+import { TextMarks, usePaperMarks } from './PaperMarks'
 import { GlossaryTerms } from './GlossaryTerms'
 
 /** Translated sentences by unit id. */
@@ -295,7 +300,7 @@ function FigureImages({
   )
 }
 
-function FigureLightbox({
+export function FigureLightbox({
   images,
   index,
   onChange,
@@ -326,7 +331,7 @@ function FigureLightbox({
   return (
     <div className="lightbox-back" onClick={e => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
       <button type="button" className="lightbox-close" onClick={onClose} aria-label={t('Close')}>
-        ✕
+        <CloseIcon size={12} />
       </button>
       {images.length > 1 && (
         <button
@@ -391,6 +396,7 @@ const BlockView = memo(function BlockView({
   onDoubleClickAnnotation?: (id: string) => void
   onZoomImage: (images: string[], index: number) => void
 }) {
+  const paperId = useContext(PaperId)
   switch (block.kind) {
     case 'heading': {
       const refBlock = refIndex.byBlockIndex.get(blockIndex)
@@ -453,19 +459,48 @@ const BlockView = memo(function BlockView({
     case 'equation':
       return (
         <div className="wide equation-block block-copyable" data-block-index={blockIndex}>
-          <div className="equation" dangerouslySetInnerHTML={{ __html: block.tex.map(t => tex(t, true)).join('') }} />
+          {block.image ? (
+            <div className="equation">
+              {/* Drawn at three times the PDF's size; shown a little larger than print. */}
+              <img className="equation-image" srcSet={`${block.image} 2.1x`} alt={block.tex.join(' ')} decoding="async" draggable={false} />
+            </div>
+          ) : (
+            <div className="equation" dangerouslySetInnerHTML={{ __html: block.tex.map(t => tex(t, true)).join('') }} />
+          )}
+          <SideTools block={block} blockIndex={blockIndex} math={math} />
           <BlockCopy
             title={t('Copy equation')}
-            options={[
-              { label: 'LaTeX', text: () => block.tex.join('\n') },
-              { label: '$$', text: () => block.tex.map(x => `$$\n${x}\n$$`).join('\n\n') },
-            ]}
+            options={equationCopies([block], paperId ? { docId: paperId, indices: [blockIndex] } : null)}
+            code={paperId ? { docId: paperId, index: blockIndex } : null}
+            ask={{
+              label: t('Ask AI about this equation'),
+              run: () =>
+                askAboutBlock({
+                  question: t('Explain this equation: what each symbol means, the intuition behind it, and its role in the paper.'),
+                  quote: block.tex.map(x => `$$\n${x}\n$$`).join('\n'),
+                  images: equationPictures([block]),
+                }),
+            }}
           />
         </div>
       )
     case 'figure':
       return (
-        <figure className="wide-figure" data-block-index={blockIndex}>
+        <figure className="wide-figure block-copyable" data-block-index={blockIndex}>
+          <SideTools block={block} blockIndex={blockIndex} math={math} />
+          <BlockCopy
+            title={t('Figure')}
+            options={[]}
+            ask={{
+              label: t('Ask AI about this figure'),
+              run: () =>
+                askAboutBlock({
+                  question: t('Explain this figure: what it shows, how to read it, and what it means for the paper.'),
+                  quote: block.caption?.sentences.join(' ').trim() || t('(figure without a caption)'),
+                  images: block.images,
+                }),
+            }}
+          />
           {block.images.length > 0 && <FigureImages images={block.images} onZoom={onZoomImage} />}
           {block.caption && <Pair unit={block.caption} math={math} tr={tr} lang={lang} as="figcaption" className="caption" annMap={annMap} refIndex={refIndex} bookmarkedKeys={bookmarkedKeys} cols={cols} onToggleBookmark={onToggleBookmark} onClickAnnotation={onClickAnnotation} onDoubleClickAnnotation={onDoubleClickAnnotation} />}
         </figure>
@@ -523,13 +558,27 @@ const BlockView = memo(function BlockView({
       ) : null
       return (
         <figure className={`wide-figure${isLinkIconTable ? ' link-icon-figure' : ' block-copyable'}`} data-block-index={blockIndex}>
+          {!isLinkIconTable && <SideTools block={block} blockIndex={blockIndex} math={math} />}
           {!isLinkIconTable && !hasImages && (
             <BlockCopy
               title={t('Copy table')}
               options={[
-                { label: 'Markdown', text: () => tableToMarkdown(block.rows) },
-                { label: 'CSV', text: () => tableToCsv(block.rows) },
+                { label: 'LaTeX', text: () => tableToLatex(block.rows, math, block.caption?.sentences.join(' ')) },
+                { label: 'Markdown', text: () => tableToMarkdown(block.rows, math) },
+                { label: 'CSV', text: () => tableToCsv(block.rows, math) },
               ]}
+              ask={{
+                label: t('Ask AI about this table'),
+                run: () => {
+                  const cap = block.caption?.sentences.join(' ').trim()
+                  const md = tableToMarkdown(block.rows, math)
+                  askAboutBlock({
+                    question: t('Explain this table: what is compared, the key numbers, and what conclusion it supports.'),
+                    // Long tables are cut so the question stays within the model's budget.
+                    quote: `${cap ? `${cap}\n\n` : ''}${md.length > 6000 ? `${md.slice(0, 6000)}\n…` : md}`,
+                  })
+                },
+              }}
             />
           )}
           {!hasImages && captionNode}
@@ -583,6 +632,20 @@ const BlockView = memo(function BlockView({
     }
   }
 })
+
+/** The copy buttons in the translation beside the PDF: the same ones as on the page. */
+export const SidePictures = createContext<PdfPictures | 'none' | null>(null)
+function SideTools({ block, blockIndex, math }: { block: Block; blockIndex: number; math: string[] }) {
+  const pictures = useContext(SidePictures)
+  const paperId = useContext(PaperId)
+  if (!pictures) return null
+  const from = pictures === 'none' ? null : pictures
+  return (
+    <div className="side-tools">
+      <BlockCopy {...blockTools([block], math, from?.of(blockIndex) ?? null, async () => from?.enlarge(blockIndex), paperId ? { docId: paperId, indices: [blockIndex] } : null)} />
+    </div>
+  )
+}
 
 function unitIds(block: Block): number[] {
   switch (block.kind) {
@@ -706,34 +769,66 @@ const TrSlice = memo(
     unitIds(a.block).every(id => a.tr[String(id)] === b.tr[String(id)])
 )
 
-type TocItem = { unitId: number; level: number; depth: 1 | 2 | 3; label: string }
+export type TocItem = { unitId: number; level: number; depth: 1 | 2 | 3; label: string }
+
+/**
+ * Section headings for the floating contents list.
+ * Normalizes heading hierarchy using both semantic level and numbering (e.g. `3.1` -> depth 2,
+ * `3.1.1` / `A.1.2` -> depth 3) so subsubsections always nest cleanly under subsections.
+ */
+export function buildToc(doc: Doc, tr: Tr, translated: boolean, tocDepth: number): TocItem[] {
+  const maxD = Math.max(1, Math.min(3, tocDepth))
+  const items: TocItem[] = []
+  for (const b of doc.blocks) {
+    if (b.kind !== 'heading' || b.level <= 1) continue
+    const origRaw = b.unit.sentences.join(' ')
+    const trTitle = tr[String(b.unit.id)]?.join(' ')
+    const label = stripFormatting(translated && trTitle ? trTitle : origRaw)
+    if (!label) continue
+    const cleanOrig = stripFormatting(origRaw)
+    let depth: 1 | 2 | 3 = b.level <= 2 ? 1 : b.level === 3 ? 2 : 3
+    if (/^(?:\d+|[A-Z])\.\d+\.\d+(?:\.\d+)*\.?(?:\s|$)/.test(cleanOrig)) {
+      depth = 3
+    } else if (/^(?:\d+|[A-Z])\.\d+\.?(?:\s|$)/.test(cleanOrig)) {
+      depth = 2
+    } else if (/^(?:\d+|[A-Z])\.?\s+/.test(cleanOrig) && b.level <= 2) {
+      depth = 1
+    }
+    if (depth <= maxD) items.push({ unitId: b.unit.id, level: depth + 1, depth, label })
+  }
+  return items
+}
 
 /**
  * Isolated Notion-style floating Edge TOC minimap + bookmark quick-jump.
  * Owns its own hover wave, fade, and throttled binary-search active-heading state so
  * scrolling or hovering the TOC never re-renders the main paper blocks.
  */
-const EdgeToc = memo(function EdgeToc({
+export const EdgeToc = memo(function EdgeToc({
   rootRef,
   docId,
   tocItems,
   bookmarks,
-  annOpen,
+  activeUnitId,
   onJumpHeading,
   onJumpSentence,
   onRemoveBookmark,
 }: {
   rootRef: React.RefObject<HTMLDivElement | null>
+  /** The section in view, from a view that has no heading rows to look for (the PDF). */
+  activeUnitId?: number | null
   docId: string
   tocItems: TocItem[]
   bookmarks: Bookmark[]
-  annOpen: boolean
   onJumpHeading: (unitId: number) => void
   onJumpSentence: (key: string) => void
   onRemoveBookmark: (key: string) => void
 }) {
   useT()
   const [activeHeadingId, setActiveHeadingId] = useState<number | null>(null)
+  useEffect(() => {
+    if (activeUnitId !== undefined) setActiveHeadingId(activeUnitId)
+  }, [activeUnitId])
   const [tocWavePos, setTocWavePos] = useState<number | null>(null)
   const [tocHoverIdx, setTocHoverIdx] = useState<number | null>(null)
   const [tocFade, setTocFade] = useState<{ top: boolean; bottom: boolean }>({ top: false, bottom: false })
@@ -886,7 +981,7 @@ const EdgeToc = memo(function EdgeToc({
 
   return (
     <nav
-      className={`edge-toc${annOpen ? ' shifted' : ''}`}
+      className="edge-toc"
       aria-label={t('Table of contents')}
       onClick={e => e.stopPropagation()}
       onMouseLeave={() => {
@@ -975,7 +1070,7 @@ const EdgeToc = memo(function EdgeToc({
                     title={t('Remove bookmark')}
                     aria-label={t('Remove bookmark')}
                   >
-                    ×
+                    <CloseIcon size={12} />
                   </button>
                 </div>
               ))}
@@ -1029,7 +1124,6 @@ export function Reader({
   zoom,
   trLabel,
   annotations = [],
-  annOpen = false,
   tocDepth = 3,
   jumpTo,
   resources = [],
@@ -1041,6 +1135,8 @@ export function Reader({
   onRetryUnit,
   onProgress,
   onActiveBlock,
+  onHoverSentence,
+  range,
 }: {
   doc: Doc
   tr: Tr
@@ -1050,11 +1146,11 @@ export function Reader({
   zoom: number
   trLabel: string
   annotations?: Annotation[]
-  annOpen?: boolean
   tocDepth?: number
   jumpTo?: { id: string; seq: number } | null
   resources?: PaperResource[]
-  pane?: 'single' | 'left' | 'right'
+  /** `side`: the translation beside the PDF, which owns the shortcuts, position and progress. */
+  pane?: 'single' | 'left' | 'right' | 'side'
   onSwap?: () => void
   onOpenAnnotationSidebar?: (id: string) => void
   onUpdateAnnotation?: (id: string, patch: UpdateAnnotationInput) => Promise<void> | void
@@ -1064,6 +1160,10 @@ export function Reader({
   onProgress?: (ratio: number) => void
   /** Block index of the section heading the view is in, as it scrolls. */
   onActiveBlock?: (blockIndex: number) => void
+  /** The sentence under the pointer, or an empty key. */
+  onHoverSentence?: (key: string) => void
+  /** Only these blocks, from and up to. The panel beside the PDF draws a long paper part by part. */
+  range?: [number, number]
 }) {
   useT()
   const root = useRef<HTMLDivElement>(null)
@@ -1071,6 +1171,8 @@ export function Reader({
   onProgressRef.current = onProgress
   const onActiveBlockRef = useRef(onActiveBlock)
   onActiveBlockRef.current = onActiveBlock
+  const onHoverSentenceRef = useRef(onHoverSentence)
+  onHoverSentenceRef.current = onHoverSentence
   const annMap = useMemo(() => matchAnnotationsToDoc(doc, annotations), [doc, annotations])
   const refIndex = useMemo(() => buildReferenceIndex(doc), [doc])
   const refFlashTimer = useRef<number | null>(null)
@@ -1083,64 +1185,11 @@ export function Reader({
   }, [doc.id])
 
   // Local multi-bookmark pins per paper (stored independently of Zotero).
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => loadBookmarks(doc.id))
-  useEffect(() => {
-    setBookmarks(loadBookmarks(doc.id))
-  }, [doc.id])
-  const bookmarkedKeys = useMemo(() => new Set(bookmarks.map(b => b.key)), [bookmarks])
+  const { bookmarks, bookmarkedKeys, toggleBookmark, removeBookmark } = useBookmarks(doc, tr, cols !== 'en')
 
-  const sentenceSnippet = useCallback(
-    (key: string): string => {
-      const [uStr, sStr] = key.split(':')
-      const uid = Number(uStr)
-      const sidx = Number(sStr)
-      const trSents = tr[String(uid)]
-      if (cols !== 'en' && trSents?.[sidx]) {
-        const txt = stripFormatting(trSents[sidx]!)
-        if (txt) return txt.slice(0, 72)
-      }
-      for (const b of doc.blocks) {
-        const unit =
-          b.kind === 'heading' || b.kind === 'para'
-            ? b.unit
-            : b.kind === 'figure' || b.kind === 'table'
-              ? b.caption
-              : null
-        if (unit && unit.id === uid) {
-          const txt = stripFormatting(unit.sentences[sidx] ?? unit.sentences.join(' '))
-          return txt.slice(0, 72)
-        }
-      }
-      return ''
-    },
-    [doc.blocks, tr, cols]
-  )
-
-  const toggleBookmark = useCallback(
-    (key: string) => {
-      setBookmarks(prev => {
-        const exists = prev.some(b => b.key === key)
-        const next = exists
-          ? prev.filter(b => b.key !== key)
-          : [{ key, snippet: sentenceSnippet(key), createdAt: Date.now() }, ...prev]
-        saveBookmarks(doc.id, next)
-        return next
-      })
-    },
-    [doc.id, sentenceSnippet]
-  )
-
-  const removeBookmark = useCallback(
-    (key: string) => {
-      setBookmarks(prev => {
-        const next = prev.filter(b => b.key !== key)
-        saveBookmarks(doc.id, next)
-        return next
-      })
-    },
-    [doc.id]
-  )
-
+  const allMarks = usePaperMarks(doc, lang)
+  // Beside the PDF, the buttons for the code are on the page.
+  const marks = useMemo(() => (pane === 'side' ? { ...allMarks, code: new Map<string, string>() } : allMarks), [allMarks, pane])
   const jumpToSentence = useCallback((key: string) => {
     const target = root.current?.querySelector<HTMLElement>(`.s[data-s="${CSS.escape(key)}"]`)
     if (!target) return
@@ -1151,36 +1200,7 @@ export function Reader({
     window.setTimeout(() => target.classList.remove('bm-flash'), 1100)
   }, [])
 
-  // Section headings for the Notion-style floating Edge TOC minimap.
-  // Normalizes heading hierarchy using both semantic level and numbering (e.g. `3.1` -> depth 2,
-  // `3.1.1` / `A.1.2` -> depth 3) so subsubsections always nest cleanly under subsections.
-  const tocItems = useMemo(() => {
-    const maxD = Math.max(1, Math.min(3, tocDepth))
-    const items: TocItem[] = []
-    for (const b of doc.blocks) {
-      if (b.kind === 'heading' && b.level > 1) {
-        const origRaw = b.unit.sentences.join(' ')
-        const trTitle = tr[String(b.unit.id)]?.join(' ')
-        const raw = cols !== 'en' && trTitle ? trTitle : origRaw
-        const label = stripFormatting(raw)
-        if (!label) continue
-        const cleanOrig = stripFormatting(origRaw)
-        let depth: 1 | 2 | 3 =
-          b.level <= 2 ? 1 : b.level === 3 ? 2 : 3
-        if (/^(?:\d+|[A-Z])\.\d+\.\d+(?:\.\d+)*\.?(?:\s|$)/.test(cleanOrig)) {
-          depth = 3
-        } else if (/^(?:\d+|[A-Z])\.\d+\.?(?:\s|$)/.test(cleanOrig)) {
-          depth = 2
-        } else if (/^(?:\d+|[A-Z])\.?\s+/.test(cleanOrig) && b.level <= 2) {
-          depth = 1
-        }
-        if (depth <= maxD) {
-          items.push({ unitId: b.unit.id, level: depth + 1, depth, label })
-        }
-      }
-    }
-    return items
-  }, [doc.blocks, tr, cols, tocDepth])
+  const tocItems = useMemo(() => buildToc(doc, tr, cols !== 'en', tocDepth), [doc, tr, cols, tocDepth])
 
   const jumpToHeading = useCallback((unitId: number) => {
     const target = root.current?.querySelector<HTMLElement>(`[data-unit-id="${unitId}"]`)
@@ -1224,6 +1244,7 @@ export function Reader({
       activeEls = []
       current = key
       hoveredKeyRef.current = key
+      onHoverSentenceRef.current?.(key)
       if (!key) return
       const scope = rowHint ?? el
       const found = Array.from(scope.querySelectorAll<HTMLElement>(`[data-s="${key}"]`))
@@ -1281,13 +1302,16 @@ export function Reader({
   // after scrolling pauses so 60–120fps scrolling never triggers forced layout thrashing.
   const pinned = useRef<ReturnType<typeof loadPos>>(null)
   const anchor = useRef<ReturnType<typeof loadPos>>(null)
+  // When the user last moved the view (wheel, key, pointer). `anchor` is only refreshed once
+  // scrolling pauses, so while they scroll it lags behind and must not be re-applied.
+  const userScrollAt = useRef(0)
   const progressBarRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = root.current
     const main = el?.closest<HTMLElement>('.split-scroll-pane, .main')
-    if (!el || !main) return
+    if (!el || !main || pane === 'side') return
     const id = doc.id
-    const latestBm = latestBookmark(loadBookmarks(id))
+    const latestBm = takeHandoff(id) ? null : latestBookmark(loadBookmarks(id))
     const bmPos = latestBm ? { s: latestBm.key, dy: 120 } : null
     const pos = bmPos ?? loadPos(id)
     pinned.current = pos
@@ -1323,7 +1347,13 @@ export function Reader({
       if (p) localStorage.setItem(posKey(id), JSON.stringify(p))
       else if (p === null) localStorage.removeItem(posKey(id))
     }
+    // Dragging the scroll bar sends no wheel events: count its scrolling as the user's too.
+    let dragging = false
+    const dragEnd = () => {
+      dragging = false
+    }
     const scroll = () => {
+      if (dragging) userScrollAt.current = performance.now()
       if (!progRaf) progRaf = requestAnimationFrame(paintProgress)
       if (pinned.current) return
       if (saveTimer) window.clearTimeout(saveTimer)
@@ -1335,13 +1365,16 @@ export function Reader({
       if (!progRaf) progRaf = requestAnimationFrame(paintProgress)
     })
     resized.observe(el)
-    const release = () => {
+    const release = (e?: Event) => {
+      if (e?.type === 'pointerdown') dragging = true
+      userScrollAt.current = performance.now()
       pinned.current = null
       resized.disconnect()
     }
     main.addEventListener('scroll', scroll, { passive: true })
     main.addEventListener('wheel', release, { passive: true })
     main.addEventListener('pointerdown', release)
+    window.addEventListener('pointerup', dragEnd, true)
     window.addEventListener('keydown', release, true)
     return () => {
       if (saveTimer) window.clearTimeout(saveTimer)
@@ -1350,13 +1383,18 @@ export function Reader({
       main.removeEventListener('scroll', scroll)
       main.removeEventListener('wheel', release)
       main.removeEventListener('pointerdown', release)
+      window.removeEventListener('pointerup', dragEnd, true)
       window.removeEventListener('keydown', release, true)
     }
-  }, [doc])
+  }, [doc, pane])
   useLayoutEffect(() => {
     const el = root.current
     const main = el?.closest<HTMLElement>('.split-scroll-pane, .main')
-    const pos = pinned.current ?? anchor.current
+    // While the user is scrolling, `anchor` still holds where the view was before they started:
+    // re-applying it on each streamed translation chunk yanked the view back, so scrolling seemed
+    // to stop working until the translation finished.
+    const scrolling = !pinned.current && performance.now() - userScrollAt.current < 600
+    const pos = pinned.current ?? (scrolling ? null : anchor.current)
     if (el && main && pos) applyPos(main, el, pos)
     // Only a translation update, swap, column or text size change re-anchors; doc changes are handled above.
   }, [tr, swapped, cols, zoom])
@@ -1364,38 +1402,18 @@ export function Reader({
   const [finding, setFinding] = useState(false)
   const [findFocus, setFindFocus] = useState(0)
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null)
-  const [annPop, setAnnPop] = useState<{ ids: string[]; activeId: string; x: number; y: number; above: boolean } | null>(null)
-  const [deletingAnn, setDeletingAnn] = useState(false)
-  const annPopRef = useRef<HTMLDivElement>(null)
+  const [annPop, setAnnPop] = useState<AnnPop | null>(null)
+  const scroller = useCallback(() => root.current?.closest<HTMLElement>('.split-scroll-pane, .main'), [])
   const onZoomImage = useCallback((images: string[], index: number) => {
     setLightbox({ images, index })
   }, [])
-  const popAnnotations = useMemo(() => {
-    if (!annPop) return []
-    const byId = new Map(annotations.map(a => [a.id, a]))
-    return annPop.ids.map(id => byId.get(id)).filter((a): a is Annotation => !!a)
-  }, [annPop, annotations])
-  const activeAnn = useMemo(
-    () => (annPop ? popAnnotations.find(a => a.id === annPop.activeId) ?? popAnnotations[0] ?? null : null),
-    [annPop, popAnnotations]
-  )
-  useEffect(() => {
-    if (annPop && !activeAnn) setAnnPop(null)
-  }, [annPop, activeAnn])
   useEffect(() => {
     setAnnPop(null)
   }, [doc.id])
 
   const openAnnPopup = useCallback((ids: string[], anchor: HTMLElement) => {
-    const uniq = Array.from(new Set(ids.filter(Boolean)))
-    if (!uniq.length) return
-    const r = anchor.getBoundingClientRect()
-    const vw = document.documentElement.clientWidth
-    const half = 170
-    const x = Math.round(Math.min(Math.max(r.left + r.width / 2, half + 12), Math.max(half + 12, vw - half - 12)))
-    const above = r.top > 250
-    const y = Math.round(above ? r.top - 10 : r.bottom + 10)
-    setAnnPop({ ids: uniq, activeId: uniq[0]!, x, y, above })
+    const pop = annPopAt(ids, anchor.getBoundingClientRect())
+    if (pop) setAnnPop(pop)
   }, [])
 
   const onClickAnnotation = useCallback(
@@ -1422,57 +1440,9 @@ export function Reader({
     [onOpenAnnotationSidebar]
   )
 
-  const removeActiveAnn = useCallback(async () => {
-    if (!activeAnn || deletingAnn) return
-    setDeletingAnn(true)
-    try {
-      const removedId = activeAnn.id
-      await onDeleteAnnotation?.(removedId)
-      setAnnPop(prev => {
-        if (!prev) return null
-        const remaining = prev.ids.filter(id => id !== removedId)
-        return remaining.length ? { ...prev, ids: remaining, activeId: remaining[0]! } : null
-      })
-    } finally {
-      setDeletingAnn(false)
-    }
-  }, [activeAnn, deletingAnn, onDeleteAnnotation])
-
-  useEffect(() => {
-    if (!annPop) return
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null
-      if (annPopRef.current?.contains(target)) return
-      if (target?.closest('[data-ann-id], [data-ann-badge]')) return
-      setAnnPop(null)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setAnnPop(null)
-        return
-      }
-      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const tag = (document.activeElement as HTMLElement | null)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement as HTMLElement | null)?.isContentEditable) {
-          return
-        }
-        e.preventDefault()
-        void removeActiveAnn()
-      }
-    }
-    const main = root.current?.closest<HTMLElement>('.split-scroll-pane, .main')
-    const onScroll = () => setAnnPop(null)
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    main?.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-      main?.removeEventListener('scroll', onScroll)
-    }
-  }, [annPop, removeActiveAnn])
   const findContent = useMemo(() => ({}), [doc, tr, swapped, cols])
   useEffect(() => {
+    if (pane === 'side') return
     const key = (e: KeyboardEvent) => {
       if (pane !== 'right' && matchesKey(e, 'findInPaper')) {
         e.preventDefault()
@@ -1498,7 +1468,8 @@ export function Reader({
       }
     }
     const onBookmarkEvent = (ev: Event) => {
-      if (pane === 'right') return
+      // Sent from the selected text, which in split view may be the other paper's.
+      if (pane !== 'single' && !root.current?.contains(ev.target as Node)) return
       const k = (ev as CustomEvent<string>).detail
       if (k) toggleBookmark(k)
     }
@@ -1515,7 +1486,7 @@ export function Reader({
   useEffect(() => {
     const el = root.current
     const main = el?.closest<HTMLElement>('.split-scroll-pane, .main')
-    if (!el || !main || pane === 'right') return
+    if (!el || !main || pane === 'right' || pane === 'side') return
     let heads: HTMLElement[] = []
     let timer = 0
     const compute = () => {
@@ -1704,7 +1675,40 @@ export function Reader({
     }
   }
 
+  // Links to code and models belong with the title, so they follow it when the paper opens with one.
+  const first = doc.blocks[0]
+  const titleFirst = first?.kind === 'heading' && first.level === 1
+  const resourceRow = resources.length > 0 && (
+    <div className="paper-resources" aria-label={t('Paper resources')}>
+      {resources.map(r => (
+        <button
+          key={r.url}
+          type="button"
+          className={`res-badge kind-${r.kind}`}
+          onClick={e => {
+            e.stopPropagation()
+            void api.openExternalUrl(r.url).catch(() => {})
+          }}
+          title={r.url}
+        >
+          <span className="res-badge-kind">
+            {r.kind === 'github'
+              ? 'GitHub'
+              : r.kind === 'huggingface'
+                ? 'HF'
+                : r.kind === 'openreview'
+                  ? 'OpenReview'
+                  : 'Project'}
+          </span>
+          <span className="res-badge-label">{r.label}</span>
+          <ExternalIcon />
+        </button>
+      ))}
+    </div>
+  )
+
   return (
+    <PaperId.Provider value={doc.id}>
     <div
       className={`reader${swapped ? ' swapped' : ''}${cols === 'both' ? '' : ` only-${cols}`}${pane !== 'single' ? ' in-split-pane' : ''}`}
       ref={root}
@@ -1718,6 +1722,7 @@ export function Reader({
       {finding && <FindBar root={root} content={findContent} paper={doc.id} focus={findFocus} onClose={() => setFinding(false)} />}
       <HoverPreview root={root} refIndex={refIndex} />
       <GlossaryTerms root={root} docId={doc.id} lang={lang} layoutKey={`${cols}:${zoom}:${swapped}`} />
+      <TextMarks root={root} doc={doc} lang={lang} marks={marks} layoutKey={`${cols}:${zoom}:${swapped}:${split}`} />
       {cols === 'both' && <div
         className="col-resize"
         role="separator"
@@ -1748,37 +1753,12 @@ export function Reader({
         )}
         <span className="tr">{trLabel}</span>
       </div>
-      {resources.length > 0 && (
-        <div className="paper-resources" aria-label={t('Paper resources')}>
-          {resources.map(r => (
-            <button
-              key={r.url}
-              type="button"
-              className={`res-badge kind-${r.kind}`}
-              onClick={e => {
-                e.stopPropagation()
-                void api.openExternalUrl(r.url).catch(() => {})
-              }}
-              title={r.url}
-            >
-              <span className="res-badge-kind">
-                {r.kind === 'github'
-                  ? 'GitHub'
-                  : r.kind === 'huggingface'
-                    ? 'HF'
-                    : r.kind === 'openreview'
-                      ? 'OpenReview'
-                      : 'Project'}
-              </span>
-              <span className="res-badge-label">{r.label}</span>
-              <span aria-hidden="true">↗</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {doc.blocks.map((block, i) => (
+      {!titleFirst && resourceRow}
+      {(range ? doc.blocks.slice(...range) : doc.blocks).map((block, n) => {
+        const i = n + (range?.[0] ?? 0)
+        return (
+        <Fragment key={i}>
         <TrSlice
-          key={i}
           block={block}
           blockIndex={i}
           math={doc.math}
@@ -1793,7 +1773,10 @@ export function Reader({
           onDoubleClickAnnotation={openAnnInSidebar}
           onZoomImage={onZoomImage}
         />
-      ))}
+        {i === 0 && titleFirst && resourceRow}
+        </Fragment>
+        )
+      })}
       {jumpBackY !== null && (
         <div className="jump-back-bar">
           <button
@@ -1820,131 +1803,20 @@ export function Reader({
           docId={doc.id}
           tocItems={tocItems}
           bookmarks={bookmarks}
-          annOpen={annOpen}
           onJumpHeading={jumpToHeading}
           onJumpSentence={jumpToSentence}
           onRemoveBookmark={removeBookmark}
         />
       )}
-      {annPop && activeAnn && (
-        <div
-          ref={annPopRef}
-          className={`ann-pop${annPop.above ? ' above' : ' below'}`}
-          style={{ left: annPop.x, top: annPop.y, '--ann-color': activeAnn.color } as React.CSSProperties}
-          role="dialog"
-          aria-label={t('Annotation details')}
-          onClick={e => e.stopPropagation()}
-          onDoubleClick={e => e.stopPropagation()}
-        >
-          <div className="ann-pop-head">
-            <span className="ann-pop-dot" aria-hidden="true" />
-            <span className="ann-pop-kind">{annotationTypeLabel(activeAnn.annotationType)}</span>
-            {activeAnn.pageLabel && <span className="ann-pop-page">p. {activeAnn.pageLabel}</span>}
-            {popAnnotations.length > 1 && (
-              <div className="ann-pop-layers" role="tablist" aria-label={t('Overlapping annotations')}>
-                {popAnnotations.map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={item.id === activeAnn.id}
-                    className={`ann-pop-layer${item.id === activeAnn.id ? ' on' : ''}`}
-                    style={{ '--ann-color': item.color } as React.CSSProperties}
-                    title={annotationTypeLabel(item.annotationType)}
-                    onClick={() => setAnnPop(prev => (prev ? { ...prev, activeId: item.id } : null))}
-                  >
-                    {item.annotationType === 'underline' ? 'U' : 'H'}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              className="ann-pop-close"
-              onClick={() => setAnnPop(null)}
-              aria-label={t('Close')}
-            >
-              ✕
-            </button>
-          </div>
-          {onUpdateAnnotation && (
-            <div className="ann-pop-style">
-              {(activeAnn.annotationType === 'highlight' || activeAnn.annotationType === 'underline') && (
-                <div className="ann-type-switch" role="group" aria-label={t('Annotation style')}>
-                  <button
-                    type="button"
-                    className={activeAnn.annotationType === 'highlight' ? 'on' : ''}
-                    onClick={() =>
-                      activeAnn.annotationType !== 'highlight' &&
-                      void onUpdateAnnotation(activeAnn.id, { annotationType: 'highlight' })
-                    }
-                  >
-                    {t('Highlight')}
-                  </button>
-                  <button
-                    type="button"
-                    className={activeAnn.annotationType === 'underline' ? 'on' : ''}
-                    onClick={() =>
-                      activeAnn.annotationType !== 'underline' &&
-                      void onUpdateAnnotation(activeAnn.id, { annotationType: 'underline' })
-                    }
-                  >
-                    {t('Underline')}
-                  </button>
-                </div>
-              )}
-              <div className="ann-pop-swatches">
-                {ZOTERO_COLORS.map(c => (
-                  <button
-                    key={c.hex}
-                    type="button"
-                    className={`ann-swatch${activeAnn.color.toLowerCase() === c.hex ? ' on' : ''}`}
-                    style={{ background: c.hex }}
-                    title={t(c.name)}
-                    aria-label={t(c.name)}
-                    onClick={() =>
-                      activeAnn.color.toLowerCase() !== c.hex &&
-                      void onUpdateAnnotation(activeAnn.id, { color: c.hex })
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-          {activeAnn.text && <blockquote className="ann-pop-quote">{activeAnn.text}</blockquote>}
-          <div className={`ann-pop-note${activeAnn.comment ? '' : ' empty'}`}>
-            {activeAnn.comment || t('No note added')}
-          </div>
-          {activeAnn.tags.length > 0 && (
-            <div className="ann-pop-tags">
-              {activeAnn.tags.map(tag => (
-                <span key={tag} className="ann-tag">
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="ann-pop-foot">
-            <button
-              type="button"
-              className="ann-pop-open"
-              onClick={() => openAnnInSidebar(activeAnn.id)}
-              title={t('Double-click the annotation to open the sidebar')}
-            >
-              {t('Open in sidebar')}
-            </button>
-            <button
-              type="button"
-              className="ann-pop-del"
-              disabled={deletingAnn}
-              onClick={() => void removeActiveAnn()}
-              title={t('Delete (⌫)')}
-            >
-              {t('Delete')} <kbd className="ann-pop-kbd">⌫</kbd>
-            </button>
-          </div>
-        </div>
-      )}
+      <AnnotationPopup
+        pop={annPop}
+        setPop={setAnnPop}
+        annotations={annotations}
+        scroller={scroller}
+        onUpdate={onUpdateAnnotation}
+        onDelete={onDeleteAnnotation}
+        onOpenSidebar={openAnnInSidebar}
+      />
       {lightbox && (
         <FigureLightbox
           images={lightbox.images}
@@ -1954,5 +1826,6 @@ export function Reader({
         />
       )}
     </div>
+    </PaperId.Provider>
   )
 }

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errorText, type HotPaper, type HotPapersFeed, type Lang } from './api'
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
 import { DockScroll } from './DockScroll'
-import { AllSourcesIcon, AlphaXivIcon, ClockMiniIcon, CloseIcon, FlameMiniIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
-import { t, useT } from './i18n'
+import { AllSourcesIcon, AlphaXivIcon, CheckIcon, ClockMiniIcon, CloseIcon, ExternalIcon, FlameMiniIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
+import { t, uiLang, useT } from './i18n'
 import { Logo, type LogoId } from './logos'
 
 type SourceFilter = 'all' | 'alphaxiv' | 'huggingface'
@@ -16,6 +16,12 @@ const feedCache = new Map<IntervalOption, { feed: HotPapersFeed; at: number }>()
 function formatCompact(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
   return String(n)
+}
+
+/** "Dec 19" in the interface language; the feed gives an ISO date. */
+function shortDate(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(uiLang(), { month: 'short', day: 'numeric' })
 }
 
 export function HotPapersView({
@@ -147,6 +153,10 @@ export function HotPapersView({
           </div>
         )}
 
+        <header className="hot-page-head">
+          <h1>{t('Hot Papers')}</h1>
+          {feed && <span>{visibleItems.length}</span>}
+        </header>
         {!feed && loading ? (
           <div className="split-empty-state muted">{t('Fetching trending papers from alphaXiv and Hugging Face…')}</div>
         ) : visibleItems.length === 0 ? (
@@ -158,7 +168,6 @@ export function HotPapersView({
               const isSaved = bareArxiv ? saved.has(bareArxiv) : false
               const isWorking = bareArxiv ? bareArxiv in working : false
               const isAdding = bareArxiv ? addingZotero.has(bareArxiv) : false
-              const isBoth = item.sources.includes('alphaxiv') && item.sources.includes('huggingface')
 
               // Strict arXiv-first external link rule: use arXiv whenever mapped, fallback to alphaXiv/HF only when absent
               const externalLabel = item.arxivUrl
@@ -170,65 +179,30 @@ export function HotPapersView({
 
               return (
                 <article key={item.id} className="hot-card">
-                  <div className="hot-card-rank">
-                    <span className="hot-rank-num">{idx + 1}</span>
-                    <div className="hot-vote-stack">
-                      {item.hfUpvotes !== null && (
-                        <span className="hot-metric hf" title={t('Hugging Face upvotes')}>
-                          <em className="hot-src-dot hf" />▲ {formatCompact(item.hfUpvotes)}
-                        </span>
-                      )}
-                      {item.alphaxivVotes !== null && (
-                        <span className="hot-metric ax" title={t('alphaXiv likes')}>
-                          <em className="hot-src-dot ax" />▲ {formatCompact(item.alphaxivVotes)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
+                  <span className="hot-rank-num">{idx + 1}</span>
                   <div className="hot-card-body">
-                    <div className="hot-card-top">
-                      <div className="hot-badges">
-                        {isBoth && <span className="hot-pill both">alphaXiv + HF</span>}
-                        {!isBoth && item.sources.includes('alphaxiv') && <span className="hot-pill ax">alphaXiv</span>}
-                        {!isBoth && item.sources.includes('huggingface') && <span className="hot-pill hf">Hugging Face</span>}
-                        {item.arxivId && <span className="hot-pill arxiv">arXiv:{item.arxivId}</span>}
-                        {item.published && <span className="hot-meta-date">{item.published}</span>}
-                        {item.organizations.slice(0, 2).map(org => (
-                          <span key={org} className="hot-meta-org">{org}</span>
-                        ))}
-                      </div>
-
-                      <div className="hot-submetrics">
-                        {item.alphaxivViews !== null && item.alphaxivViews > 0 && (
-                          <span title={t('alphaXiv views')}>👁 {formatCompact(item.alphaxivViews)}</span>
-                        )}
-                        {item.hfComments !== null && item.hfComments > 0 && (
-                          <span title={t('Hugging Face comments')}>💬 {formatCompact(item.hfComments)}</span>
-                        )}
-                        {item.githubUrl && (
-                          <button
-                            type="button"
-                            className="hot-gh-chip"
-                            onClick={() => onOpenWeb(item.githubUrl!)}
-                            title={item.githubUrl}
-                          >
-                            GitHub{item.githubStars ? ` ★ ${formatCompact(item.githubStars)}` : ' ↗'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
                     <h3 className="hot-card-title" lang="en">
-                      {item.title}
+                      <button
+                        type="button"
+                        disabled={isWorking}
+                        onClick={() => {
+                          setActionErr(null)
+                          onOpen(item)
+                        }}
+                      >
+                        {item.title}
+                      </button>
                     </h3>
-
-                    {item.authors.length > 0 && (
-                      <p className="hot-card-authors" lang="en">
-                        {item.authors.slice(0, 5).join(', ')}
-                        {item.authors.length > 5 ? ` +${item.authors.length - 5}` : ''}
-                      </p>
-                    )}
+                    <div className="hot-card-meta">
+                      {item.authors.length > 0 && (
+                        <span lang="en">
+                          {item.authors.slice(0, 3).join(', ')}
+                          {item.authors.length > 3 ? ` +${item.authors.length - 3}` : ''}
+                        </span>
+                      )}
+                      {item.organizations[0] && <span lang="en">{item.organizations[0]}</span>}
+                      {item.published && <span>{shortDate(item.published)}</span>}
+                    </div>
 
                     {item.summary && (
                       <p className="hot-card-summary" lang="en">
@@ -236,56 +210,59 @@ export function HotPapersView({
                       </p>
                     )}
 
-                    <div className="hot-card-footer">
-                      <div className="hot-topics">
-                        {item.topics.slice(0, 4).map(tp => (
-                          <span key={tp} className="hot-topic-chip" lang="en">{tp}</span>
-                        ))}
-                      </div>
-
-                      <div className="hot-card-actions">
+                    <div className="hot-card-actions">
+                      <button
+                        type="button"
+                        className="ui-btn primary"
+                        disabled={isWorking}
+                        onClick={() => {
+                          setActionErr(null)
+                          onOpen(item)
+                        }}
+                      >
+                        {isWorking ? t('Opening…') : t('Open')}
+                      </button>
+                      {item.arxivId && (
                         <button
                           type="button"
-                          className="ui-btn primary"
-                          disabled={isWorking}
+                          className={`ui-btn${isSaved ? ' is-saved' : ''}`}
+                          disabled={isSaved || isAdding}
                           onClick={() => {
                             setActionErr(null)
-                            onOpen(item)
+                            onAddZotero(item)
                           }}
                         >
-                          {isWorking ? t('Opening…') : isSaved ? t('Open') : t('Open')}
+                          {isSaved && <CheckIcon size={13} />}
+                          {isSaved ? t('Saved') : isAdding ? t('Adding…') : t('Add to Zotero')}
                         </button>
-
-                        {item.arxivId && (
-                          <button
-                            type="button"
-                            className={`ui-btn ${isSaved ? 'is-saved' : ''}`}
-                            disabled={isSaved || isAdding}
-                            onClick={() => {
-                              setActionErr(null)
-                              onAddZotero(item)
-                            }}
-                          >
-                            {isSaved
-                              ? `✓ ${t('Saved')}`
-                              : isAdding
-                                ? t('Adding…')
-                                : t('+ Add to Zotero')}
-                          </button>
-                        )}
-
-                        {externalUrl && (
-                          <button
-                            type="button"
-                            className="ui-btn"
-                            onClick={() => onOpenWeb(externalUrl)}
-                            title={externalUrl}
-                          >
-                            {externalLabel} ↗
-                          </button>
-                        )}
-                      </div>
+                      )}
+                      {externalUrl && (
+                        <button type="button" className="ui-btn" onClick={() => onOpenWeb(externalUrl)} title={externalLabel}>
+                          {item.arxivUrl ? 'arXiv' : item.alphaxivUrl ? 'alphaXiv' : 'Hugging Face'}
+                          <ExternalIcon />
+                        </button>
+                      )}
+                      {item.githubUrl && (
+                        <button type="button" className="ui-btn" onClick={() => onOpenWeb(item.githubUrl!)} title={item.githubUrl}>
+                          GitHub{item.githubStars ? ` ${formatCompact(item.githubStars)}` : ''}
+                          <ExternalIcon />
+                        </button>
+                      )}
                     </div>
+                  </div>
+                  <div className="hot-votes">
+                    {item.hfUpvotes !== null && (
+                      <span title={t('Hugging Face upvotes')}>
+                        {formatCompact(item.hfUpvotes)}
+                        <HuggingFaceIcon size={13} />
+                      </span>
+                    )}
+                    {item.alphaxivVotes !== null && (
+                      <span title={t('alphaXiv likes')}>
+                        {formatCompact(item.alphaxivVotes)}
+                        <AlphaXivIcon size={12} />
+                      </span>
+                    )}
                   </div>
                 </article>
               )
@@ -294,7 +271,7 @@ export function HotPapersView({
         )}
       </div>
 
-      {/* Unified Floating Liquid Glass Dock */}
+      {/* Floating dock */}
       <div className="ws-dock-wrap">
         {hotAsk.open && (
           <DockAssistantChat ask={hotAsk} docTitle={t('Hot Papers')} modelLogoId={modelLogoId} />

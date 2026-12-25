@@ -6,12 +6,53 @@ use crate::recommend::Turn;
 use crate::translate;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::sync::atomic::AtomicBool;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 const HISTORY_TURNS: usize = 8;
 const TURN_CHARS: usize = 1500;
 const PAPER_CHARS: usize = 60_000;
 const QUOTE_CHARS: usize = 4000;
+
+/// Answers being written that the reader can stop, by the id the window gave them.
+static RUNNING: Mutex<Option<HashMap<String, Arc<AtomicBool>>>> = Mutex::new(None);
+
+/// One answer being written. It can be stopped by its id until this is dropped.
+pub struct Running {
+    id: Option<String>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Running {
+    pub fn start(id: Option<String>) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        if let Some(id) = &id {
+            let mut running = RUNNING.lock().unwrap();
+            running.get_or_insert_default().insert(id.clone(), cancel.clone());
+        }
+        Self { id, cancel }
+    }
+
+    pub fn cancel(&self) -> &AtomicBool {
+        &self.cancel
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let (Some(id), Some(running)) = (&self.id, RUNNING.lock().unwrap().as_mut()) {
+            running.remove(id);
+        }
+    }
+}
+
+/// Stops the answer `id` if it is still being written.
+pub fn stop(id: &str) {
+    if let Some(cancel) = RUNNING.lock().unwrap().as_ref().and_then(|r| r.get(id)) {
+        cancel.store(true, Ordering::Relaxed);
+    }
+}
 
 /// Longest selection the quick translation takes; longer passages go through a question.
 pub const GLOSS_MAX: usize = 300;
@@ -52,6 +93,45 @@ pub fn gloss(
         translation,
         note: g.note.trim().to_string(),
     })
+}
+
+/// An answer boiled down to a note to keep with the paper.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AnswerNote {
+    pub title: String,
+    pub note: String,
+}
+
+/// Boils an answer down to a short note in `lang`. `before` is the exchange before the question,
+/// for a question that only makes sense after it.
+pub fn note(
+    backend: &crate::llm::Backend,
+    passage: &str,
+    before: &str,
+    question: &str,
+    answer: &str,
+    lang: Lang,
+) -> Result<AnswerNote, String> {
+    if answer.trim().is_empty() {
+        return Err("There is no answer to keep".into());
+    }
+    let input = serde_json::json!({
+        "passage": clip(passage.trim(), QUOTE_CHARS),
+        "before": clip(before.trim(), TURN_CHARS),
+        "question": clip(question.trim(), TURN_CHARS),
+        "answer": clip(answer.trim(), 12_000),
+    });
+    let prompt = translate::fill(include_str!("../prompts/template/note.md"), lang);
+    let reply = backend.complete(&prompt, &input.to_string(), &AtomicBool::new(false))?;
+    read_note(&reply).ok_or_else(|| "No note came back. Try again".to_string())
+}
+
+fn read_note(reply: &str) -> Option<AnswerNote> {
+    let n: AnswerNote = serde_json::from_str(translate::extract_json(reply)?).ok()?;
+    let title = n.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = title.trim_start_matches('#').trim().to_string();
+    let note = n.note.trim().to_string();
+    (!note.is_empty()).then_some(AnswerNote { title, note })
 }
 
 /// The system prompt for questions, answered in `lang`.
@@ -99,7 +179,7 @@ fn recent(history: &[Turn]) -> Vec<Turn> {
 }
 
 /// Replaces `⟦M<n>⟧` placeholders with `$tex$`. Unknown indexes are left as they are.
-fn restore_math(text: &str, math: &[String]) -> String {
+pub(crate) fn restore_math(text: &str, math: &[String]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("⟦M") {
@@ -142,7 +222,7 @@ pub fn paper_text(doc: &Doc) -> String {
                 Some(c) => unit_text(c, m),
                 None => continue,
             },
-            Block::Equation { tex } => format!("$${}$$", tex.join(" \\\\ ")),
+            Block::Equation { tex, .. } => format!("$${}$$", tex.join(" \\\\ ")),
             Block::Table { caption, rows } => {
                 let mut lines: Vec<String> = caption.iter().map(|c| unit_text(c, m)).collect();
                 lines.extend(rows.iter().map(|r| restore_math(&r.join(" | "), m)));
@@ -197,36 +277,114 @@ pub fn ask(
     history: &[Turn],
     lang: Lang,
 ) -> Result<String, String> {
-    ask_stream(backend, doc, question, quote, &[], history, lang, |_| {})
+    ask_stream(backend, doc, question, quote, &[], &[], history, lang, &AtomicBool::new(false), |_| {})
 }
 
 /// [`ask`], calling `on_delta` with each piece of the answer as Claude writes it.
+/// Shown above an answer when the model couldn't take the figure image.
+fn no_image_note(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Ko => "_이 모델은 이미지를 볼 수 없어서 캡션과 본문만으로 설명해요._\n\n",
+        Lang::Ja => "_このモデルは画像を読めないため、キャプションと本文だけで説明します。_\n\n",
+        Lang::Zh => "_此模型无法查看图片，因此仅根据图注和正文进行解释。_\n\n",
+        Lang::Es => "_Este modelo no puede ver imágenes, así que lo explico solo con el pie y el texto._\n\n",
+        Lang::Fr => "_Ce modèle ne peut pas voir les images : l’explication s’appuie sur la légende et le texte._\n\n",
+        Lang::De => "_Dieses Modell kann keine Bilder sehen, daher erkläre ich es nur anhand der Bildunterschrift und des Texts._\n\n",
+        Lang::Pt => "_Este modelo não consegue ver imagens, então explico só com a legenda e o texto._\n\n",
+    }
+}
+
 pub fn ask_stream(
     backend: &crate::llm::Backend,
     doc: Option<&Doc>,
     question: &str,
     quote: Option<&str>,
     annotations: &[String],
+    images: &[crate::llm::ImageInput],
     history: &[Turn],
     lang: Lang,
-    on_delta: impl FnMut(&str),
+    cancel: &AtomicBool,
+    mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
     let question = question.trim();
     if question.is_empty() {
         return Err("Type a question".into());
     }
-    let input = build_input(doc, question, quote, annotations, history);
-    let reply = backend.stream(
-        &ask_prompt(lang),
-        &input.to_string(),
-        &AtomicBool::new(false),
-        on_delta,
-    )?;
+    let input = build_input(doc, question, quote, annotations, history).to_string();
+    let system = ask_prompt(lang);
+    let reply = if images.is_empty() {
+        backend.stream(&system, &input, cancel, on_delta)?
+    } else {
+        let mut sent = false;
+        match backend.stream_with_images(&system, &input, images, cancel, |d| {
+            sent = true;
+            on_delta(d)
+        }) {
+            Ok(r) => r,
+            // The model can't look at images: answer from the caption and the paper, and say so.
+            Err(e) if !sent && !cancel.load(Ordering::Relaxed) => {
+                let note = no_image_note(lang);
+                on_delta(note);
+                let text = backend.stream(&system, &input, cancel, &mut on_delta).map_err(|_| e)?;
+                format!("{note}{text}")
+            }
+            Err(e) => return Err(e),
+        }
+    };
     let reply = reply.trim();
     if reply.is_empty() {
         return Err("No answer came back. Try asking again".into());
     }
     Ok(reply.to_string())
+}
+
+const EQUATION_PROMPT: &str = "You transcribe equations. The picture shows one displayed equation from a research paper. \
+Write it as LaTeX that compiles with amsmath and KaTeX, exactly as printed: do not simplify, correct or explain anything. \
+Use aligned for several lines. Leave out the equation number at the margin. \
+The input holds the characters a PDF reader found there; their order is unreliable, so trust the picture. \
+Reply with the LaTeX alone, without $$, \\[ \\] or a code fence.";
+
+/// Reads an equation the PDF gave only as a picture. `rough` is the text found at its place.
+pub fn read_equation(
+    backend: &crate::llm::Backend,
+    picture: &crate::llm::ImageInput,
+    rough: &str,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let input = serde_json::json!({ "extractedText": rough }).to_string();
+    let reply = backend.stream_with_images(EQUATION_PROMPT, &input, std::slice::from_ref(picture), cancel, |_| {})?;
+    clean_equation(&reply).ok_or_else(|| "Couldn't read this equation. Try again or copy it as an image".to_string())
+}
+
+/// The LaTeX in a model's reply, without the wrapping some models add. `None` when it can't be an
+/// equation.
+fn clean_equation(reply: &str) -> Option<String> {
+    let mut s = reply.trim();
+    if let Some(at) = s.find("```") {
+        let inner = &s[at + 3..];
+        let inner = inner.split_once('\n').map_or(inner, |(_, rest)| rest);
+        s = inner.split("```").next().unwrap_or(inner).trim();
+    }
+    for (open, close) in [("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")] {
+        if let Some(x) = s.strip_prefix(open).and_then(|x| x.strip_suffix(close)) {
+            s = x.trim();
+        }
+    }
+    let mut depth = 0i32;
+    let mut escaped = false;
+    for c in s.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    (depth == 0 && !s.is_empty() && s.len() < 8000 && !s.contains("$$")).then(|| s.to_string())
 }
 
 /// Writes an explainer post about `doc` in `lang`, calling `on_delta` with each piece as it is
@@ -236,13 +394,14 @@ pub fn summarize_stream(
     doc: &Doc,
     annotations: &[String],
     lang: Lang,
+    cancel: &AtomicBool,
     on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
     let input = summary_input(doc, annotations);
     let reply = backend.stream(
         &summary_prompt(lang),
         &input.to_string(),
-        &AtomicBool::new(false),
+        cancel,
         on_delta,
     )?;
     let reply = reply.trim();
@@ -276,6 +435,7 @@ pub fn compare_papers_stream(
     question: &str,
     history: &[Turn],
     lang: Lang,
+    cancel: &AtomicBool,
     on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
     if papers.len() < 2 {
@@ -309,7 +469,7 @@ pub fn compare_papers_stream(
     let reply = backend.stream(
         &system,
         &input.to_string(),
-        &AtomicBool::new(false),
+        cancel,
         on_delta,
     )?;
     let reply = reply.trim();
@@ -383,6 +543,8 @@ mod tests {
         b.para(&format!("We square {m} here. Then we stop."));
         b.blocks.push(Block::Equation {
             tex: vec!["a=b".into(), "c=d".into()],
+            image: None,
+            read: false,
         });
         b.blocks.push(Block::Figure {
             images: vec![],
@@ -390,6 +552,33 @@ mod tests {
         });
         b.fixed("[1] A reference.", false);
         b.finish("x".into(), "arxiv")
+    }
+
+    #[test]
+    fn equation_replies_are_unwrapped() {
+        let want = Some(r"\frac{a}{b} = \left\{ x \right.".to_string());
+        for r in [
+            r"\frac{a}{b} = \left\{ x \right.",
+            "```latex\n\\frac{a}{b} = \\left\\{ x \\right.\n```",
+            "Here it is:\n```\n$$\\frac{a}{b} = \\left\\{ x \\right.$$\n```",
+            r"\[ \frac{a}{b} = \left\{ x \right. \]",
+        ] {
+            assert_eq!(clean_equation(r), want, "{r}");
+        }
+        assert_eq!(clean_equation(r"\frac{a}{b"), None);
+        assert_eq!(clean_equation("  "), None);
+    }
+
+    #[test]
+    fn an_answer_can_be_stopped_until_it_is_finished() {
+        let a = Running::start(Some("test-stop-a".into()));
+        let b = Running::start(Some("test-stop-b".into()));
+        stop("test-stop-a");
+        assert!(a.cancel().load(Ordering::Relaxed));
+        assert!(!b.cancel().load(Ordering::Relaxed));
+        drop(b);
+        assert!(!RUNNING.lock().unwrap().as_ref().unwrap().contains_key("test-stop-b"));
+        stop("test-stop-b");
     }
 
     #[test]
@@ -479,6 +668,16 @@ mod tests {
             .unwrap_err(),
             "Type a question"
         );
+    }
+
+    #[test]
+    fn a_note_is_read_from_the_reply() {
+        let n = read_note("Here:\n{\"title\": \"# TOLD\\n모델\", \"note\": \" TOLD는 잠재 공간에서 예측한다.\\n- 재구성 손실이 없다 \"}").unwrap();
+        assert_eq!((n.title.as_str(), n.note.as_str()), ("TOLD 모델", "TOLD는 잠재 공간에서 예측한다.\n- 재구성 손실이 없다"));
+        assert!(read_note(r#"{"title": "x", "note": " "}"#).is_none());
+        assert!(read_note("no json").is_none());
+        let prompt = translate::fill(include_str!("../prompts/template/note.md"), Lang::Ko);
+        assert!(prompt.contains("Korean") && !prompt.contains("{LANG}"));
     }
 
     #[test]
@@ -574,6 +773,7 @@ pub fn ask_library_stream(
     question: &str,
     history: &[Turn],
     lang: Lang,
+    cancel: &AtomicBool,
     on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
     let question = question.trim();
@@ -593,10 +793,11 @@ pub fn ask_library_stream(
     };
     let system = format!("{}\n\n{}", ask_prompt(lang), LIBRARY_RULES);
     let input = serde_json::to_value(input).expect("library input is JSON");
-    let reply = backend.stream(&system, &input.to_string(), &AtomicBool::new(false), on_delta)?;
+    let reply = backend.stream(&system, &input.to_string(), cancel, on_delta)?;
     let reply = reply.trim();
     if reply.is_empty() {
         return Err("No answer came back. Try asking again".into());
     }
     Ok(reply.to_string())
+
 }

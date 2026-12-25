@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Glyph } from './Glyph'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type PaperNote, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink, type ZoteroUpdateItemInput } from './api'
 import { CollapsibleCollectionPicker } from './Zotero'
+import { CheckIcon, CloseIcon } from './Icons'
 import { t, useT } from './i18n'
+import { TagInput } from './TagInput'
+import { RichMarkdown } from './RichMarkdown'
 import { inline } from './render'
 
 export const ZOTERO_COLORS: { hex: string; name: string }[] = [
@@ -129,6 +133,64 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
     if (!targetKey.has(ann.id)) targetKey.set(ann.id, sentenceKey)
   }
 
+  /** Marks the sentences holding the annotation's text; false when nothing in the paper resembles it. */
+  const markByText = (ann: Annotation): boolean => {
+    const q = normalizePlain(ann.text)
+    if (q.length < 2) return false
+    // Single-sentence exact normalized substring match.
+    for (const s of flat) {
+      const at = s.norm.indexOf(q)
+      if (at >= 0) {
+        const start = s.map[at] ?? 0
+        const endIdx = at + q.length - 1
+        const end = (s.map[endIdx] ?? sentEnd(s.raw)) + 1
+        addSentenceHl(s.key, { annotation: ann, start, end: Math.min(end, s.raw.length) })
+        return true
+      }
+    }
+    // Multi-sentence or slightly differing PDF text: find sentence(s) containing prefix/suffix or high token overlap.
+    const words = q.split(' ').filter(w => w.length >= 3)
+    if (words.length >= 2) {
+      const probe = words.slice(0, Math.min(6, words.length)).join(' ')
+      for (let i = 0; i < flat.length; i++) {
+        const s = flat[i]!
+        const at = s.norm.indexOf(probe)
+        if (at >= 0) {
+          const start = s.map[at] ?? 0
+          addSentenceHl(s.key, { annotation: ann, start, end: s.raw.length })
+          // If the highlight continues into the next sentence, highlight it too.
+          const tail = words.slice(-Math.min(4, words.length)).join(' ')
+          if (!s.norm.includes(tail) && i + 1 < flat.length) {
+            const next = flat[i + 1]!
+            const tAt = next.norm.indexOf(tail)
+            if (tAt >= 0) {
+              const end = (next.map[tAt + tail.length - 1] ?? next.raw.length - 1) + 1
+              addSentenceHl(next.key, { annotation: ann, start: 0, end: Math.min(end, next.raw.length) })
+            }
+          }
+          return true
+        }
+      }
+      // Fallback: best token overlap sentence.
+      let best: FlatSentence | null = null
+      let bestScore = 0
+      for (const s of flat) {
+        let hits = 0
+        for (const w of words) if (s.norm.includes(w)) hits++
+        const score = hits / words.length
+        if (score >= 0.65 && score > bestScore) {
+          bestScore = score
+          best = s
+        }
+      }
+      if (best) {
+        addSentenceHl(best.key, { annotation: ann, start: 0, end: best.raw.length })
+        return true
+      }
+    }
+    return false
+  }
+
   for (const ann of annotations) {
     const isTextMark = ann.annotationType === 'highlight' || ann.annotationType === 'underline'
 
@@ -165,6 +227,10 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
               }
             }
           }
+          // The text isn't in that sentence as it stands (it runs into the next one, holds a formula, or
+          // the paper was fetched again and its paragraphs moved): look for it in the whole paper first,
+          // and only then mark the stored offsets.
+          if (normalizePlain(ann.text).length >= 12 && markByText(ann)) continue
           const start = Math.max(0, Math.min(ann.anchor.startOffset, sent.raw.length))
           const end = Math.max(start, Math.min(ann.anchor.endOffset, sent.raw.length))
           if (end > start) {
@@ -179,69 +245,7 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
     }
 
     // 2. Match Zotero highlight / underline text against sentences.
-    if (isTextMark && ann.text.trim()) {
-      const q = normalizePlain(ann.text)
-      if (q.length >= 2) {
-        let matched = false
-        // Single-sentence exact normalized substring match.
-        for (const s of flat) {
-          const at = s.norm.indexOf(q)
-          if (at >= 0) {
-            const start = s.map[at] ?? 0
-            const endIdx = at + q.length - 1
-            const end = (s.map[endIdx] ?? sentEnd(s.raw)) + 1
-            addSentenceHl(s.key, { annotation: ann, start, end: Math.min(end, s.raw.length) })
-            matched = true
-            break
-          }
-        }
-        if (matched) continue
-
-        // Multi-sentence or slightly differing PDF text: find sentence(s) containing prefix/suffix or high token overlap.
-        const words = q.split(' ').filter(w => w.length >= 3)
-        if (words.length >= 2) {
-          const probe = words.slice(0, Math.min(6, words.length)).join(' ')
-          for (let i = 0; i < flat.length; i++) {
-            const s = flat[i]!
-            const at = s.norm.indexOf(probe)
-            if (at >= 0) {
-              const start = s.map[at] ?? 0
-              addSentenceHl(s.key, { annotation: ann, start, end: s.raw.length })
-              // If the highlight continues into the next sentence, highlight it too.
-              const tail = words.slice(-Math.min(4, words.length)).join(' ')
-              if (!s.norm.includes(tail) && i + 1 < flat.length) {
-                const next = flat[i + 1]!
-                const tAt = next.norm.indexOf(tail)
-                if (tAt >= 0) {
-                  const end = (next.map[tAt + tail.length - 1] ?? next.raw.length - 1) + 1
-                  addSentenceHl(next.key, { annotation: ann, start: 0, end: Math.min(end, next.raw.length) })
-                }
-              }
-              matched = true
-              break
-            }
-          }
-          if (matched) continue
-
-          // Fallback: best token overlap sentence.
-          let best: FlatSentence | null = null
-          let bestScore = 0
-          for (const s of flat) {
-            let hits = 0
-            for (const w of words) if (s.norm.includes(w)) hits++
-            const score = hits / words.length
-            if (score >= 0.65 && score > bestScore) {
-              bestScore = score
-              best = s
-            }
-          }
-          if (best) {
-            addSentenceHl(best.key, { annotation: ann, start: 0, end: best.raw.length })
-            continue
-          }
-        }
-      }
-    }
+    if (isTextMark && ann.text.trim() && markByText(ann)) continue
 
     // 3. Anchor note / text / ink / image annotations using `contextHint` or `text`.
     const probe = normalizePlain(ann.contextHint || ann.text)
@@ -515,77 +519,14 @@ export function annotationTypeLabel(type: AnnotationType): string {
 }
 
 type Filter = 'all' | 'highlight' | 'underline' | 'note' | 'other'
-type PanelTab = 'highlights' | 'notes' | 'ai' | 'info'
+type PanelTab = 'highlights' | 'notes' | 'info'
 
-/** Renders a lightweight safe Markdown preview for Zotero rich child notes. */
-function NoteMarkdownPreview({ markdown }: { markdown: string }) {
-  const lines = markdown.split('\n')
-  const nodes: React.ReactNode[] = []
-  let i = 0
-  let key = 0
-  while (i < lines.length) {
-    const raw = lines[i] ?? ''
-    const trimmed = raw.trim()
-    if (!trimmed) {
-      i++
-      continue
-    }
-    if (trimmed.startsWith('```')) {
-      const codeLines: string[] = []
-      i++
-      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
-        codeLines.push(lines[i] ?? '')
-        i++
-      }
-      i++
-      nodes.push(<pre key={key++} className="note-md-pre"><code>{codeLines.join('\n')}</code></pre>)
-      continue
-    }
-    if (trimmed.startsWith('### ')) {
-      nodes.push(<h5 key={key++} dangerouslySetInnerHTML={{ __html: inline(trimmed.slice(4), []) }} />)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('## ')) {
-      nodes.push(<h4 key={key++} dangerouslySetInnerHTML={{ __html: inline(trimmed.slice(3), []) }} />)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('# ')) {
-      nodes.push(<h3 key={key++} dangerouslySetInnerHTML={{ __html: inline(trimmed.slice(2), []) }} />)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('> ')) {
-      nodes.push(<blockquote key={key++} dangerouslySetInnerHTML={{ __html: inline(trimmed.slice(2), []) }} />)
-      i++
-      continue
-    }
-    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      const items: string[] = []
-      while (i < lines.length) {
-        const lt = (lines[i] ?? '').trim()
-        if (lt.startsWith('- ') || lt.startsWith('* ')) {
-          items.push(lt.slice(2))
-          i++
-        } else break
-      }
-      nodes.push(
-        <ul key={key++}>
-          {items.map((it, idx) => (
-            <li key={idx} dangerouslySetInnerHTML={{ __html: inline(it, []) }} />
-          ))}
-        </ul>,
-      )
-      continue
-    }
-    nodes.push(<p key={key++} dangerouslySetInnerHTML={{ __html: inline(trimmed, []) }} />)
-    i++
-  }
-  return <div className="note-md-preview">{nodes}</div>
-}
+/** A paper note as it reads. Parts only Zotero can show stand in the text as `⟦1: label⟧`; here the label is enough. */
+const NotePreview = memo(function NotePreview({ markdown }: { markdown: string }) {
+  return <RichMarkdown className="note-md-preview" text={markdown.replace(/⟦\d+: ([^⟧]*)⟧/g, '$1')} />
+})
 
-/** Right-hand Zotero-compatible annotations, rich child notes, and Zotero metadata inspector drawer. */
+/** Zotero-compatible annotations, rich child notes and Zotero metadata, in the left sidebar. */
 function SyncSvg({ size = 13 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -637,6 +578,149 @@ function TrashSvg({ size = 13 }: { size?: number }) {
   )
 }
 
+/** The comment and tags of an annotation being edited. It keeps the text itself, so typing doesn't redraw the list. */
+function AnnotationFields({ annotation, onCancel, onSave }: { annotation: Annotation; onCancel: () => void; onSave: (patch: UpdateAnnotationInput) => Promise<void> }) {
+  const [comment, setComment] = useState(annotation.comment)
+  const [tags, setTags] = useState(annotation.tags)
+  return (
+    <>
+      <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder={t('Add a comment or note…')} rows={3} autoFocus />
+      <TagInput value={tags} onChange={setTags} />
+      <div className="ann-edit-actions">
+        <button type="button" onClick={onCancel} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
+        <button type="button" className="primary ico" onClick={() => void onSave({ comment, tags })} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
+      </div>
+    </>
+  )
+}
+
+/** A new sticky note. Like the other fields here it keeps its own text, so typing doesn't redraw the list;
+    `draft` holds it while another tab of the panel is open. */
+function NewNoteForm({ draft, onCancel, onAdd }: { draft: React.RefObject<string>; onCancel: () => void; onAdd: (text: string, color: string) => Promise<void> }) {
+  const [text, setText] = useState(draft.current)
+  const [color, setColor] = useState('#ffd400')
+  const write = (next: string) => {
+    draft.current = next
+    setText(next)
+  }
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!text.trim()) return
+    await onAdd(text.trim(), color)
+    draft.current = ''
+  }
+  return (
+    <form className="ann-composer" onSubmit={e => void submit(e)}>
+      <textarea
+        value={text}
+        onChange={e => write(e.target.value)}
+        placeholder={t('Write a Zotero-compatible note…')}
+        rows={3}
+        autoFocus
+      />
+      <div className="ann-composer-foot">
+        <div className="ann-swatches">
+          {ZOTERO_COLORS.slice(0, 6).map(c => (
+            <button
+              key={c.hex}
+              type="button"
+              className={`ann-swatch${color === c.hex ? ' on' : ''}`}
+              style={{ background: c.hex }}
+              title={t(c.name)}
+              onClick={() => setColor(c.hex)}
+            />
+          ))}
+        </div>
+        <div className="ann-composer-btns">
+          <button type="button" onClick={onCancel} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
+          <button type="submit" className="primary ico" disabled={!text.trim()} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
+        </div>
+      </div>
+    </form>
+  )
+}
+
+/** A Markdown note on the paper being written; `draft` starts it and holds it while another tab is open. */
+function ChildNoteEditor({ isNew, draft, onCancel, onSave }: { isNew: boolean; draft: React.RefObject<string>; onCancel: () => void; onSave: (markdown: string) => Promise<unknown> }) {
+  const [text, setText] = useState(draft.current)
+  const [preview, setPreview] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const write = (next: string) => {
+    draft.current = next
+    setText(next)
+  }
+  const save = async () => {
+    if (!text.trim() || saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(text)
+      draft.current = ''
+    } catch (e) {
+      // The text stays here to be saved again.
+      setError(errorText(e))
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="note-editor">
+      <div className="note-editor-bar">
+        <span className="note-editor-label">
+          {isNew ? t('New child note') : t('Edit note')}
+        </span>
+        <div className="note-editor-mode">
+          <button
+            type="button"
+            className={`ico${!preview ? ' on' : ''}`}
+            onClick={() => setPreview(false)} title={t('Write')} aria-label={t('Write')}><Glyph name="pencil" /></button>
+          <button
+            type="button"
+            className={`ico${preview ? ' on' : ''}`}
+            onClick={() => setPreview(true)} title={t('Preview')} aria-label={t('Preview')}><Glyph name="eye" /></button>
+        </div>
+      </div>
+      {preview ? (
+        <div className="note-editor-preview">
+          {text.trim() ? (
+            <NotePreview markdown={text} />
+          ) : (
+            <span className="ann-empty">{t('Nothing to preview')}</span>
+          )}
+        </div>
+      ) : (
+        <textarea
+          value={text}
+          onChange={e => write(e.target.value)}
+          placeholder={t('Write a Markdown study note… (syncs as Zotero child note)')}
+          rows={7}
+          autoFocus
+          onKeyDown={e => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void save()
+            }
+          }}
+        />
+      )}
+      {error && <div className="ann-error" role="alert">{error}</div>}
+      <div className="ann-edit-actions">
+        <button
+          type="button"
+          onClick={() => {
+            draft.current = ''
+            onCancel()
+          }} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
+        <button
+          type="button"
+          className="primary ico"
+          disabled={!text.trim() || saving}
+          onClick={() => void save()} title={saving ? t('Saving…') : t('Save')} aria-label={saving ? t('Saving…') : t('Save')}><Glyph name="check" busy={saving} /></button>
+      </div>
+    </div>
+  )
+}
+
 export function AnnotationsPanel({
   annotations,
   notes = [],
@@ -656,6 +740,8 @@ export function AnnotationsPanel({
   onUpdate,
   onDelete,
   onSavePaperNote,
+  showNote = null,
+  onNoteShown,
   onDeletePaperNote,
   onSaveZoteroItem,
   onSaveDocToZotero,
@@ -663,10 +749,7 @@ export function AnnotationsPanel({
   onExportMarkdown,
   onSync,
   onClose,
-  aiPane,
   onOrganizeHighlights,
-  activeTabOverride,
-  onPanelTabChange,
 }: {
   annotations: Annotation[]
   notes?: PaperNote[]
@@ -685,7 +768,11 @@ export function AnnotationsPanel({
   onAddNote: (comment: string, color: string) => Promise<void>
   onUpdate: (id: string, patch: UpdateAnnotationInput) => Promise<void>
   onDelete: (id: string) => Promise<void>
-  onSavePaperNote?: (noteId: string | null, markdown: string) => Promise<void>
+  /** Rejects when the note could not be saved. */
+  onSavePaperNote?: (noteId: string | null, markdown: string) => Promise<unknown>
+  /** A note to open the notes at; `onNoteShown` is called once it is in view. */
+  showNote?: string | null
+  onNoteShown?: () => void
   onDeletePaperNote?: (noteId: string) => Promise<void>
   onSaveZoteroItem?: (updated: ZoteroItem) => void
   onSaveDocToZotero?: (selectedCols: string[]) => Promise<void>
@@ -693,34 +780,38 @@ export function AnnotationsPanel({
   onExportMarkdown?: () => void
   onSync: () => Promise<void>
   onClose: () => void
-  aiPane?: React.ReactNode
   onOrganizeHighlights?: () => void
-  activeTabOverride?: PanelTab | null
-  onPanelTabChange?: (tab: PanelTab) => void
 }) {
   useT()
-  const [panelTab, setPanelTabState] = useState<PanelTab>('highlights')
-  const setPanelTab = (next: PanelTab) => {
-    setPanelTabState(next)
-    onPanelTabChange?.(next)
-  }
-  useEffect(() => {
-    if (activeTabOverride) setPanelTabState(activeTabOverride)
-  }, [activeTabOverride])
+  const [panelTab, setPanelTab] = useState<PanelTab>('highlights')
   const [filter, setFilter] = useState<Filter>('all')
   const [colorFilter, setColorFilter] = useState<string | null>(null)
   const [addingNote, setAddingNote] = useState(false)
-  const [newNoteText, setNewNoteText] = useState('')
-  const [newNoteColor, setNewNoteColor] = useState('#ffd400')
+  const newNoteDraft = useRef('')
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editComment, setEditComment] = useState('')
-  const [editTags, setEditTags] = useState('')
   const [copiedMd, setCopiedMd] = useState(false)
   // Rich child notes state
   const [editingChildId, setEditingChildId] = useState<string | 'new' | null>(null)
-  const [childDraft, setChildDraft] = useState('')
-  const [childPreview, setChildPreview] = useState(false)
-  const [savingChild, setSavingChild] = useState(false)
+  const childDraft = useRef('')
+  const editNote = (n: PaperNote) => {
+    childDraft.current = n.markdown
+    setEditingChildId(n.id)
+  }
+  const saveChild = async (text: string) => {
+    await onSavePaperNote?.(editingChildId === 'new' ? null : editingChildId, text)
+    setEditingChildId(null)
+  }
+  const noteList = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!showNote) return
+    setPanelTab('notes')
+    const card = panelTab === 'notes' ? noteList.current?.querySelector(`[data-note="${CSS.escape(showNote)}"]`) : null
+    if (!card) return
+    card.scrollIntoView({ block: 'nearest' })
+    card.classList.add('shown')
+    window.setTimeout(() => card.classList.remove('shown'), 1600)
+    onNoteShown?.()
+  }, [showNote, panelTab, notes, onNoteShown])
   // Zotero metadata info editor state
   const [infoTitle, setInfoTitle] = useState(zoteroItem?.title ?? docTitle)
   const [infoShortTitle, setInfoShortTitle] = useState(zoteroItem?.shortTitle ?? '')
@@ -728,7 +819,6 @@ export function AnnotationsPanel({
   const [infoDoi, setInfoDoi] = useState(zoteroItem?.doi ?? '')
   const [infoUrl, setInfoUrl] = useState(zoteroItem?.url ?? '')
   const [infoTags, setInfoTags] = useState<string[]>(zoteroItem?.tags ?? [])
-  const [infoTagInput, setInfoTagInput] = useState('')
   const [infoCols, setInfoCols] = useState<Set<string>>(() => new Set(zoteroItem?.collections ?? []))
   const [infoSaving, setInfoSaving] = useState(false)
   const [infoSavedNotice, setInfoSavedNotice] = useState<string | null>(null)
@@ -744,41 +834,14 @@ export function AnnotationsPanel({
     setInfoDoi(zoteroItem?.doi ?? '')
     setInfoUrl(zoteroItem?.url ?? '')
     setInfoTags(zoteroItem?.tags ?? [])
-    setInfoTagInput('')
     setInfoCols(new Set(zoteroItem?.collections ?? []))
     setInfoError(null)
     setInfoConflict(null)
     setInfoSavedNotice(null)
   }, [zoteroItem?.key, zoteroItem?.version, zoteroItem?.title, docTitle])
 
-  const addInfoTags = (raw: string) => {
-    const parts = raw.split(',').map(s => s.trim()).filter(Boolean)
-    if (!parts.length) return
-    setInfoTags(prev => {
-      const seen = new Set(prev.map(x => x.toLowerCase()))
-      const next = [...prev]
-      for (const p of parts) {
-        if (!seen.has(p.toLowerCase())) {
-          seen.add(p.toLowerCase())
-          next.push(p)
-        }
-      }
-      return next
-    })
-    setInfoTagInput('')
-  }
-
   const submitInfoSave = async (force = false) => {
     if (!zoteroItem || !infoTitle.trim() || infoSaving) return
-    const pending = infoTagInput.split(',').map(s => s.trim()).filter(Boolean)
-    const finalTags = [...infoTags]
-    const seen = new Set(finalTags.map(x => x.toLowerCase()))
-    for (const p of pending) {
-      if (!seen.has(p.toLowerCase())) {
-        seen.add(p.toLowerCase())
-        finalTags.push(p)
-      }
-    }
     setInfoSaving(true)
     setInfoError(null)
     setInfoConflict(null)
@@ -789,14 +852,13 @@ export function AnnotationsPanel({
       year: infoYear.trim(),
       doi: infoDoi.trim(),
       url: infoUrl.trim(),
-      tags: finalTags,
+      tags: infoTags,
       collections: [...infoCols],
       expectedVersion: force ? undefined : zoteroItem.version,
       force,
     }
     try {
       const updated = await api.zoteroUpdateItem(zoteroItem.key, patch)
-      setInfoTagInput('')
       onSaveZoteroItem?.(updated)
       setInfoSavedNotice(t('Saved to Zotero'))
       window.setTimeout(() => setInfoSavedNotice(null), 2200)
@@ -813,19 +875,6 @@ export function AnnotationsPanel({
       }
     } finally {
       setInfoSaving(false)
-    }
-  }
-
-  const commitChildNote = async () => {
-    if (!onSavePaperNote || !childDraft.trim() || savingChild) return
-    setSavingChild(true)
-    try {
-      await onSavePaperNote(editingChildId === 'new' ? null : editingChildId, childDraft)
-      setEditingChildId(null)
-      setChildDraft('')
-      setChildPreview(false)
-    } finally {
-      setSavingChild(false)
     }
   }
 
@@ -847,33 +896,12 @@ export function AnnotationsPanel({
     [annotations, filter, colorFilter]
   )
 
-  const startEdit = (a: Annotation) => {
-    setEditingId(a.id)
-    setEditComment(a.comment)
-    setEditTags(a.tags.join(', '))
-  }
-
-  const commitEdit = async (a: Annotation) => {
-    const tags = editTags
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean)
-    await onUpdate(a.id, { comment: editComment, tags })
-    setEditingId(null)
-  }
-
-  const submitNewNote = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newNoteText.trim()) return
-    await onAddNote(newNoteText.trim(), newNoteColor)
-    setNewNoteText('')
-    setAddingNote(false)
-  }
+  const startEdit = (a: Annotation) => setEditingId(a.id)
 
   return (
     <aside className="ann-panel" aria-label={t('Annotations')}>
       <div className="ann-ide-head">
-        <div className="ann-panel-tabs quad" role="tablist">
+        <div className="ann-panel-tabs" role="tablist">
           <button
             type="button"
             role="tab"
@@ -892,17 +920,6 @@ export function AnnotationsPanel({
           >
             {t('Notes')} <span className="ann-tab-n">{notes.length}</span>
           </button>
-          {aiPane && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={panelTab === 'ai'}
-              className={panelTab === 'ai' ? 'on' : ''}
-              onClick={() => setPanelTab('ai')}
-            >
-              AI
-            </button>
-          )}
           <button
             type="button"
             role="tab"
@@ -935,7 +952,7 @@ export function AnnotationsPanel({
               {pendingCount > 0 && <span className="ann-sync-n">{pendingCount}</span>}
             </button>
           )}
-          <button type="button" className="asst-close" onClick={onClose} aria-label={t('Close')}>×</button>
+          <button type="button" className="asst-close" onClick={onClose} aria-label={t('Close')}><CloseIcon size={12} /></button>
         </div>
       </div>
 
@@ -989,7 +1006,7 @@ export function AnnotationsPanel({
                 title={t('Copy Markdown note')}
                 aria-label={t('Copy Markdown note')}
               >
-                {copiedMd ? '✓' : <CopySvg />}
+                {copiedMd ? <CheckIcon size={13} /> : <CopySvg />}
               </button>
             )}
             {onExportMarkdown && (
@@ -1012,26 +1029,20 @@ export function AnnotationsPanel({
           {onSavePaperNote && (
             <button
               type="button"
-              className="ann-add-btn"
+              className="ann-add-btn ico"
               onClick={() => {
+                if (editingChildId === 'new') return
                 setEditingChildId('new')
-                setChildDraft('')
-                setChildPreview(false)
+                childDraft.current = ''
               }}
-              title={t('New Markdown child note')}
-            >
-              + {t('New note')}
-            </button>
+              title={t('New Markdown child note')} aria-label={t('New note')}><Glyph name="plus" /></button>
           )}
           {onOrganizeHighlights && annotations.length > 0 && (
             <button
               type="button"
-              className="ann-add-btn"
+              className="ann-add-btn ico"
               onClick={onOrganizeHighlights}
-              title={t('Organize highlights into a structured study note with AI')}
-            >
-              {t('AI organize')}
-            </button>
+              title={t('Organize highlights into a structured study note with AI')} aria-label={t('AI organize')}><Glyph name="wand" /></button>
           )}
           <div className="ann-ide-bar-right">
             {onCopyMarkdown && (
@@ -1047,7 +1058,7 @@ export function AnnotationsPanel({
                 title={t('Copy Markdown note')}
                 aria-label={t('Copy Markdown note')}
               >
-                {copiedMd ? '✓' : <CopySvg />}
+                {copiedMd ? <CheckIcon size={13} /> : <CopySvg />}
               </button>
             )}
             {onExportMarkdown && (
@@ -1065,11 +1076,9 @@ export function AnnotationsPanel({
         </div>
       )}
 
-      {syncError && panelTab !== 'info' && panelTab !== 'ai' && <div className="ann-error" role="alert">{syncError}</div>}
+      {syncError && panelTab !== 'info' && <div className="ann-error" role="alert">{syncError}</div>}
 
-      {panelTab === 'ai' && aiPane ? (
-        aiPane
-      ) : panelTab === 'info' ? (
+      {panelTab === 'info' ? (
         <div className="ann-list ann-info-pane">
           {zoteroItem ? (
             <form
@@ -1126,36 +1135,7 @@ export function AnnotationsPanel({
 
               <div className="field">
                 <label htmlFor="ai-tag-in">{t('Tags')}</label>
-                <div className="ze-tags-box">
-                  {infoTags.map(tag => (
-                    <span key={tag} className="ze-tag-chip">
-                      {tag}
-                      <button
-                        type="button"
-                        onClick={() => setInfoTags(prev => prev.filter(x => x !== tag))}
-                        aria-label={t('Remove')}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                  <input
-                    id="ai-tag-in"
-                    value={infoTagInput}
-                    onChange={e => setInfoTagInput(e.target.value)}
-                    onKeyDown={e => {
-                      if ((e.key === 'Enter' || e.key === ',') && !e.nativeEvent.isComposing) {
-                        e.preventDefault()
-                        addInfoTags(infoTagInput)
-                      } else if (e.key === 'Backspace' && !infoTagInput && infoTags.length > 0) {
-                        setInfoTags(prev => prev.slice(0, -1))
-                      }
-                    }}
-                    onBlur={() => infoTagInput.trim() && addInfoTags(infoTagInput)}
-                    placeholder={t('Add tag and press Enter…')}
-                    spellCheck={false}
-                  />
-                </div>
+                <TagInput id="ai-tag-in" value={infoTags} onChange={setInfoTags} />
               </div>
 
               {collections.length > 0 && (
@@ -1260,105 +1240,39 @@ export function AnnotationsPanel({
           )}
         </div>
       ) : panelTab === 'notes' ? (
-        <div className="ann-list note-list">
-          {editingChildId && (
-            <div className="note-editor">
-              <div className="note-editor-bar">
-                <span className="note-editor-label">
-                  {editingChildId === 'new' ? t('New child note') : t('Edit note')}
-                </span>
-                <div className="note-editor-mode">
-                  <button
-                    type="button"
-                    className={!childPreview ? 'on' : ''}
-                    onClick={() => setChildPreview(false)}
-                  >
-                    {t('Write')}
-                  </button>
-                  <button
-                    type="button"
-                    className={childPreview ? 'on' : ''}
-                    onClick={() => setChildPreview(true)}
-                  >
-                    {t('Preview')}
-                  </button>
-                </div>
-              </div>
-              {childPreview ? (
-                <div className="note-editor-preview">
-                  {childDraft.trim() ? (
-                    <NoteMarkdownPreview markdown={childDraft} />
-                  ) : (
-                    <span className="ann-empty">{t('Nothing to preview')}</span>
-                  )}
-                </div>
-              ) : (
-                <textarea
-                  value={childDraft}
-                  onChange={e => setChildDraft(e.target.value)}
-                  placeholder={t('Write a Markdown study note… (syncs as Zotero child note)')}
-                  rows={7}
-                  autoFocus
-                />
-              )}
-              <div className="ann-edit-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingChildId(null)
-                    setChildDraft('')
-                    setChildPreview(false)
-                  }}
-                >
-                  {t('Cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!childDraft.trim() || savingChild}
-                  onClick={() => void commitChildNote()}
-                >
-                  {savingChild ? t('Saving…') : t('Save')}
-                </button>
-              </div>
-            </div>
+        <div className="ann-list note-list" ref={noteList}>
+          {editingChildId === 'new' && (
+            <ChildNoteEditor key="new" isNew draft={childDraft} onCancel={() => setEditingChildId(null)} onSave={saveChild} />
           )}
 
-          {notes.map(n => (
-            <article key={n.id} className="note-card">
-              <div className="note-card-head">
-                <span className={`ann-state ${n.zoteroKey ? 'synced' : 'local'}`} title={n.zoteroKey ? t('Synced with Zotero') : t('Saved locally')} />
-                <span className="note-card-meta">
-                  {n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}
-                </span>
-                <div className="ann-card-tools">
-                  {onSavePaperNote && (
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => {
-                        setEditingChildId(n.id)
-                        setChildDraft(n.markdown)
-                        setChildPreview(false)
-                      }}
-                    >
-                      {t('Edit')}
-                    </button>
-                  )}
-                  {onDeletePaperNote && (
-                    <button
-                      type="button"
-                      className="link danger"
-                      onClick={() => void onDeletePaperNote(n.id)}
-                    >
-                      {t('Delete')}
-                    </button>
-                  )}
+          {notes.map(n =>
+            editingChildId === n.id ? (
+              <ChildNoteEditor key={n.id} isNew={false} draft={childDraft} onCancel={() => setEditingChildId(null)} onSave={saveChild} />
+            ) : (
+              <article key={n.id} className="note-card" data-note={n.id} onDoubleClick={() => onSavePaperNote && editNote(n)}>
+                <div className="note-card-head">
+                  <span
+                    className={`ann-state ${n.syncState}`}
+                    title={n.syncState === 'synced' ? t('Synced with Zotero') : n.syncState === 'local' ? t('Saved locally') : t('Pending sync to Zotero')}
+                  />
+                  <span className="note-card-meta">{n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}</span>
+                  <div className="ann-card-tools">
+                    {onSavePaperNote && (
+                      <button type="button" className="ann-card-icon-btn" onClick={() => editNote(n)} title={t('Edit')} aria-label={t('Edit')}>
+                        <PencilSvg />
+                      </button>
+                    )}
+                    {onDeletePaperNote && (
+                      <button type="button" className="ann-card-icon-btn danger" onClick={() => void onDeletePaperNote(n.id)} title={t('Delete')} aria-label={t('Delete')}>
+                        <TrashSvg />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <NoteMarkdownPreview markdown={n.markdown} />
-            </article>
-          ))}
+                <NotePreview markdown={n.markdown} />
+              </article>
+            )
+          )}
 
           {notes.length === 0 && !editingChildId && (
             <div className="ann-empty">
@@ -1370,33 +1284,14 @@ export function AnnotationsPanel({
         <>
 
       {addingNote && (
-        <form className="ann-composer" onSubmit={e => void submitNewNote(e)}>
-          <textarea
-            value={newNoteText}
-            onChange={e => setNewNoteText(e.target.value)}
-            placeholder={t('Write a Zotero-compatible note…')}
-            rows={3}
-            autoFocus
-          />
-          <div className="ann-composer-foot">
-            <div className="ann-swatches">
-              {ZOTERO_COLORS.slice(0, 6).map(c => (
-                <button
-                  key={c.hex}
-                  type="button"
-                  className={`ann-swatch${newNoteColor === c.hex ? ' on' : ''}`}
-                  style={{ background: c.hex }}
-                  title={t(c.name)}
-                  onClick={() => setNewNoteColor(c.hex)}
-                />
-              ))}
-            </div>
-            <div className="ann-composer-btns">
-              <button type="button" onClick={() => setAddingNote(false)}>{t('Cancel')}</button>
-              <button type="submit" className="primary" disabled={!newNoteText.trim()}>{t('Save')}</button>
-            </div>
-          </div>
-        </form>
+        <NewNoteForm
+          draft={newNoteDraft}
+          onCancel={() => setAddingNote(false)}
+          onAdd={async (text, color) => {
+            await onAddNote(text, color)
+            setAddingNote(false)
+          }}
+        />
       )}
 
       <div className="ann-list">
@@ -1494,18 +1389,12 @@ export function AnnotationsPanel({
                     <div className="ann-type-switch" role="group" aria-label={t('Annotation style')}>
                       <button
                         type="button"
-                        className={a.annotationType === 'highlight' ? 'on' : ''}
-                        onClick={() => a.annotationType !== 'highlight' && void onUpdate(a.id, { annotationType: 'highlight' })}
-                      >
-                        {t('Highlight')}
-                      </button>
+                        className={`ico${a.annotationType === 'highlight' ? ' on' : ''}`}
+                        onClick={() => a.annotationType !== 'highlight' && void onUpdate(a.id, { annotationType: 'highlight' })} title={t('Highlight')} aria-label={t('Highlight')}><Glyph name="marker" /></button>
                       <button
                         type="button"
-                        className={a.annotationType === 'underline' ? 'on' : ''}
-                        onClick={() => a.annotationType !== 'underline' && void onUpdate(a.id, { annotationType: 'underline' })}
-                      >
-                        {t('Underline')}
-                      </button>
+                        className={`ico${a.annotationType === 'underline' ? ' on' : ''}`}
+                        onClick={() => a.annotationType !== 'underline' && void onUpdate(a.id, { annotationType: 'underline' })} title={t('Underline')} aria-label={t('Underline')}><Glyph name="underline" /></button>
                     </div>
                   )}
                   <div className="ann-swatches">
@@ -1520,23 +1409,14 @@ export function AnnotationsPanel({
                       />
                     ))}
                   </div>
-                  <textarea
-                    value={editComment}
-                    onChange={e => setEditComment(e.target.value)}
-                    placeholder={t('Add a comment or note…')}
-                    rows={3}
-                    autoFocus
+                  <AnnotationFields
+                    annotation={a}
+                    onCancel={() => setEditingId(null)}
+                    onSave={async patch => {
+                      await onUpdate(a.id, patch)
+                      setEditingId(null)
+                    }}
                   />
-                  <input
-                    value={editTags}
-                    onChange={e => setEditTags(e.target.value)}
-                    placeholder={t('Tags, comma-separated')}
-                    spellCheck={false}
-                  />
-                  <div className="ann-edit-actions">
-                    <button type="button" onClick={() => setEditingId(null)}>{t('Cancel')}</button>
-                    <button type="button" className="primary" onClick={() => void commitEdit(a)}>{t('Save')}</button>
-                  </div>
                 </div>
               ) : (
                 <>

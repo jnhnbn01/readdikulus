@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   api,
@@ -13,7 +14,7 @@ import {
   type ZoteroItem,
 } from './api'
 import { copyToClipboard } from './citations'
-import { ChevronDownIcon, PlusIcon } from './Icons'
+import { ChevronDownIcon, CloseIcon, CompareIcon, ExternalIcon, PlusIcon } from './Icons'
 import { t, useT } from './i18n'
 import { PromptFeedbackButton } from './PromptHarness'
 
@@ -660,7 +661,7 @@ export function MatrixView({
               aria-label={t('Delete matrix')}
               onClick={() => void deleteCurrentMatrix()}
             >
-              ×
+              <CloseIcon size={12} />
             </button>
           )}
         </div>
@@ -681,7 +682,7 @@ export function MatrixView({
                 title={t('Stop')}
                 aria-label={t('Stop')}
               >
-                ×
+                <CloseIcon size={12} />
               </button>
             </div>
           ) : (
@@ -730,12 +731,9 @@ export function MatrixView({
           <div className="matrix-pop-wrap">
             <button
               type="button"
-              className={`ui-btn${openMenu === 'export' ? ' on' : ''}`}
-              onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))}
-            >
-              <span>{t('Export')}</span>
-              <ChevronDownIcon size={12} />
-            </button>
+              className={`ui-btn${openMenu === 'export' ? ' on' : ''} ico-menu`}
+              onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))} title={t('Export')} aria-label={t('Export')}><Glyph name="download" />
+<ChevronDownIcon size={11} /></button>
             {openMenu === 'export' && (
               <div className="matrix-pop" role="menu">
                 <button type="button" role="menuitem" onClick={() => exportMarkdown(false)}>
@@ -777,7 +775,7 @@ export function MatrixView({
           />
           {searchQ && (
             <button type="button" className="matrix-clear-x" onClick={() => setSearchQ('')} aria-label={t('Clear')}>
-              ×
+              <CloseIcon size={12} />
             </button>
           )}
         </div>
@@ -797,12 +795,8 @@ export function MatrixView({
         </div>
 
         <div className="seg-control matrix-filter-seg" role="group" aria-label={t('View mode')}>
-          <button type="button" className={viewMode === 'table' ? 'on' : ''} onClick={() => setViewMode('table')}>
-            {t('Table')}
-          </button>
-          <button type="button" className={viewMode === 'cards' ? 'on' : ''} onClick={() => setViewMode('cards')}>
-            {t('Cards')}
-          </button>
+          <button type="button" className={`ico${viewMode === 'table' ? ' on' : ''}`} onClick={() => setViewMode('table')} title={t('Table')} aria-label={t('Table')}><Glyph name="table" /></button>
+          <button type="button" className={`ico${viewMode === 'cards' ? ' on' : ''}`} onClick={() => setViewMode('cards')} title={t('Cards')} aria-label={t('Cards')}><Glyph name="cards" /></button>
         </div>
 
         {selectedIds.size > 0 ? (
@@ -811,7 +805,7 @@ export function MatrixView({
             {onComparePapers && selectedIds.size >= 2 && selectedIds.size <= 6 && (
               <button
                 type="button"
-                className="ui-btn primary"
+                className="ui-btn primary ico"
                 onClick={() => {
                   const chosen: CompareRequestPaper[] = matrix.rows
                     .filter(r => selectedIds.has(r.paperId))
@@ -828,17 +822,10 @@ export function MatrixView({
                       }
                     })
                   onComparePapers(chosen)
-                }}
-              >
-                {t('Compare')} ({selectedIds.size})
-              </button>
+                }} title={t('Compare')} aria-label={t('Compare')}><CompareIcon size={15} /></button>
             )}
-            <button type="button" className="ui-btn danger" onClick={() => removeRows(selectedIds)}>
-              {t('Remove')}
-            </button>
-            <button type="button" className="ui-btn" onClick={() => setSelectedIds(new Set())}>
-              {t('Clear')}
-            </button>
+            <button type="button" className="ui-btn danger ico" onClick={() => removeRows(selectedIds)} title={t('Remove')} aria-label={t('Remove')}><Glyph name="trash" /></button>
+            <button type="button" className="ui-btn ico" onClick={() => setSelectedIds(new Set())} title={t('Clear')} aria-label={t('Clear')}><Glyph name="close" /></button>
           </div>
         ) : availableToAdd.length > 0 ? (
           <div className="matrix-add-inline matrix-pop-wrap">
@@ -899,12 +886,8 @@ export function MatrixView({
             placeholder={t('New matrix name (e.g. 3DGS Benchmarks)')}
             autoFocus
           />
-          <button type="submit" className="primary" disabled={!newMatrixName.trim()}>
-            {t('Create')}
-          </button>
-          <button type="button" onClick={() => setCreatingMatrix(false)}>
-            {t('Cancel')}
-          </button>
+          <button type="submit" className="primary ico" disabled={!newMatrixName.trim()} title={t('Create')} aria-label={t('Create')}><Glyph name="check" /></button>
+          <button type="button" onClick={() => setCreatingMatrix(false)} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
         </form>
       )}
 
@@ -918,12 +901,8 @@ export function MatrixView({
         >
           <input value={colLabel} onChange={e => setColLabel(e.target.value)} placeholder={t('Column name (e.g. Memory)')} autoFocus />
           <input value={colHint} onChange={e => setColHint(e.target.value)} placeholder={t('AI extraction hint (optional)')} />
-          <button type="submit" className="primary" disabled={!colLabel.trim()}>
-            {t('Add')}
-          </button>
-          <button type="button" onClick={() => setAddingCol(false)}>
-            {t('Cancel')}
-          </button>
+          <button type="submit" className="primary ico" disabled={!colLabel.trim()} title={t('Add')} aria-label={t('Add')}><Glyph name="check" /></button>
+          <button type="button" onClick={() => setAddingCol(false)} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
         </form>
       )}
 
@@ -946,9 +925,7 @@ export function MatrixView({
             onChange={e => setEditingCol({ ...editingCol, hint: e.target.value })}
             placeholder={t('AI extraction hint (optional)')}
           />
-          <button type="submit" className="primary" disabled={!editingCol.label.trim()}>
-            {t('Save')}
-          </button>
+          <button type="submit" className="primary ico" disabled={!editingCol.label.trim()} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
           <button type="button" onClick={() => moveColumn(editingCol.key, -1)} title={t('Move left')}>
             ←
           </button>
@@ -956,13 +933,9 @@ export function MatrixView({
             →
           </button>
           {matrix.columns.length > 1 && (
-            <button type="button" className="danger" onClick={() => deleteColumn(editingCol.key)}>
-              {t('Delete')}
-            </button>
+            <button type="button" className="danger ico" onClick={() => deleteColumn(editingCol.key)} title={t('Delete')} aria-label={t('Delete')}><Glyph name="trash" /></button>
           )}
-          <button type="button" onClick={() => setEditingCol(null)}>
-            {t('Cancel')}
-          </button>
+          <button type="button" onClick={() => setEditingCol(null)} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
         </form>
       )}
 
@@ -1024,7 +997,7 @@ export function MatrixView({
                           onClick={() => removeRows(new Set([row.paperId]))}
                           title={t('Remove')}
                         >
-                          ×
+                          <CloseIcon size={12} />
                         </button>
                       </div>
                     </div>
@@ -1047,7 +1020,7 @@ export function MatrixView({
                                   onClick={() => void api.openExternalUrl(url).catch(() => {})}
                                 >
                                   <span>{shortUrlLabel(url)}</span>
-                                  <span aria-hidden="true">↗</span>
+                                  <ExternalIcon />
                                 </button>
                               ) : val && val.trim() !== '—' ? (
                                 <span>{val}</span>
@@ -1242,7 +1215,7 @@ export function MatrixView({
                                   title={url}
                                 >
                                   <span>{shortUrlLabel(url)}</span>
-                                  <span aria-hidden="true">↗</span>
+                                  <ExternalIcon />
                                 </button>
                               ) : val && val.trim() !== '—' ? (
                                 <p className="matrix-cell-text">{val}</p>
@@ -1314,7 +1287,7 @@ export function MatrixView({
                         title={t('Remove')}
                         aria-label={t('Remove')}
                       >
-                        ×
+                        <CloseIcon size={12} />
                       </button>
                     </td>
                   </tr>

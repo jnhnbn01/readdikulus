@@ -1,6 +1,7 @@
 //! Best-effort structure recovery from PDF text.
 
 use crate::layout;
+use crate::pdflow::{self, Crop, Item};
 use crate::model::{Block, Builder, normalize};
 use regex::Regex;
 use std::collections::HashSet;
@@ -209,34 +210,27 @@ fn looks_like_title(s: &str) -> bool {
     (2..=25).contains(&words) && s.len() <= 200 && !s.contains('@') && !s.ends_with('.')
 }
 
-/// A run of text lines between paragraph breaks, or a block the layout reader already built.
-enum Chunk<'a> {
-    Title(&'a str),
-    Lines(Vec<&'a str>),
-    Block(Block),
-}
-
 /// Splits plain text into chunks at blank lines, dropping page numbers and starting a new chunk
 /// at a heading that follows a finished sentence.
-fn text_chunks(text: &str) -> Vec<Chunk<'_>> {
+fn text_chunks(text: &str) -> Vec<Vec<&str>> {
     let mut chunks = Vec::new();
     let mut current: Vec<&str> = Vec::new();
     for line in text.lines() {
         if line.trim().is_empty() {
             if !current.is_empty() {
-                chunks.push(Chunk::Lines(std::mem::take(&mut current)));
+                chunks.push(std::mem::take(&mut current));
             }
         } else {
             push_line(&mut chunks, &mut current, line);
         }
     }
     if !current.is_empty() {
-        chunks.push(Chunk::Lines(current));
+        chunks.push(current);
     }
     chunks
 }
 
-fn push_line<'a>(chunks: &mut Vec<Chunk<'a>>, current: &mut Vec<&'a str>, line: &'a str) {
+fn push_line<'a>(chunks: &mut Vec<Vec<&'a str>>, current: &mut Vec<&'a str>, line: &'a str) {
     if PAGE_NOISE.is_match(line.trim()) {
         return;
     }
@@ -245,40 +239,9 @@ fn push_line<'a>(chunks: &mut Vec<Chunk<'a>>, current: &mut Vec<&'a str>, line: 
         .last()
         .is_some_and(|l| l.trim_end().ends_with(['.', ':', ')', ']']) || l.contains("arXiv:"));
     if after_sentence && heading_level(line).is_some() {
-        chunks.push(Chunk::Lines(std::mem::take(current)));
+        chunks.push(std::mem::take(current));
     }
     current.push(line);
-}
-
-fn layout_chunks(items: &[layout::Item]) -> Vec<Chunk<'_>> {
-    let mut chunks = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    for item in items {
-        match item {
-            layout::Item::Line(line) => push_line(&mut chunks, &mut current, line),
-            layout::Item::Title(title) => {
-                if !current.is_empty() {
-                    chunks.push(Chunk::Lines(std::mem::take(&mut current)));
-                }
-                chunks.push(Chunk::Title(title));
-            }
-            layout::Item::Break => {
-                if !current.is_empty() {
-                    chunks.push(Chunk::Lines(std::mem::take(&mut current)));
-                }
-            }
-            layout::Item::Block(block) => {
-                if !current.is_empty() {
-                    chunks.push(Chunk::Lines(std::mem::take(&mut current)));
-                }
-                chunks.push(Chunk::Block(block.clone()));
-            }
-        }
-    }
-    if !current.is_empty() {
-        chunks.push(Chunk::Lines(current));
-    }
-    chunks
 }
 
 pub fn structure(text: &str) -> Builder {
@@ -286,36 +249,11 @@ pub fn structure(text: &str) -> Builder {
     assemble(Builder::default(), &vocabulary(&text), text_chunks(&text))
 }
 
-fn assemble(mut b: Builder, vocab: &HashSet<String>, chunks: Vec<Chunk>) -> Builder {
-    let has_abstract = chunks.iter().any(|c| match c {
-        Chunk::Lines(lines) => lines[0]
-            .trim()
-            .trim_end_matches(':')
-            .eq_ignore_ascii_case("abstract"),
-        Chunk::Block(_) | Chunk::Title(_) => false,
-    });
-    let mut in_front = has_abstract;
-    // The layout reader found the title by its size; don't guess another one.
-    let has_title = chunks.iter().any(|c| matches!(c, Chunk::Title(_)));
+fn assemble(mut b: Builder, vocab: &HashSet<String>, chunks: Vec<Vec<&str>>) -> Builder {
+    let mut in_front =
+        chunks.iter().any(|lines| lines[0].trim().trim_end_matches(':').eq_ignore_ascii_case("abstract"));
     let mut in_refs = false;
-    for chunk in chunks {
-        let lines = match chunk {
-            Chunk::Lines(lines) => lines,
-            Chunk::Block(block) => {
-                in_front = false;
-                b.blocks.push(block);
-                continue;
-            }
-            Chunk::Title(title) => {
-                if b.title.is_empty() {
-                    b.title = normalize(title);
-                    b.heading(1, title);
-                } else {
-                    b.fixed(title, false);
-                }
-                continue;
-            }
-        };
+    for lines in chunks {
         // A heading often sits on the first line of a block followed by body text.
         let first = lines[0].trim();
         let mut body = &lines[..];
@@ -341,7 +279,7 @@ fn assemble(mut b: Builder, vocab: &HashSet<String>, chunks: Vec<Chunk>) -> Buil
         }
         let joined = join_lines(body, vocab);
         if in_front {
-            if !has_title && b.title.is_empty() && looks_like_title(&joined) {
+            if b.title.is_empty() && looks_like_title(&joined) {
                 b.title = joined.clone();
                 b.heading(1, &joined);
             } else {
@@ -401,33 +339,104 @@ fn structure_lenient(text: &str) -> Builder {
     b
 }
 
-/// Builds structured blocks and a PDF word coordinate map from extracted page glyphs.
-fn assemble_from_pages(pages: Vec<layout::Page>) -> Option<(Builder, crate::pdfmap::PdfMap)> {
-    let map = crate::pdfmap::from_pages(&pages);
-    let mut b = Builder::default();
-    let items = layout::items(pages, &mut b);
-    let text: String = items
-        .iter()
-        .filter_map(|i| match i {
-            layout::Item::Line(l) => Some(format!("{l}\n")),
-            _ => None,
-        })
-        .collect();
-    let vocab = vocabulary(&text);
-    let b = assemble(b, &vocab, layout_chunks(&items));
-    (b.translatable_count() > 0).then_some((b, map))
+/// A paper read from positioned text: its blocks, where its words are, and the parts of pages that
+/// become pictures (by block index).
+struct Read {
+    builder: Builder,
+    map: crate::pdfmap::PdfMap,
+    crops: Vec<(usize, Crop)>,
 }
 
-/// Reads the PDF from glyph positions (see [`layout`]). `None` when that finds no text or panics.
-fn from_layout_with_map(bytes: &[u8]) -> Option<(Builder, crate::pdfmap::PdfMap)> {
-    let owned = bytes.to_vec();
-    std::panic::catch_unwind(move || {
-        let pages = layout::glyphs(&owned).ok()?;
-        assemble_from_pages(pages)
+fn assemble_from_pages(pages: Vec<layout::Page>, outline: &[crate::pdfread::OutlineEntry]) -> Option<Read> {
+    let map = crate::pdfmap::from_pages(&pages);
+    let mut b = Builder::default();
+    let items = pdflow::items(pages, outline, &mut b);
+    let mut text = String::new();
+    for lines in items.iter().filter_map(|i| match i {
+        Item::Para(l) | Item::Note(l) | Item::Front(l) => Some(l),
+        Item::Figure { caption, .. } | Item::Table { caption, .. } => Some(caption),
+        _ => None,
+    }) {
+        lines.iter().for_each(|l| text.extend([l, "\n"]));
+        text.push('\n');
+    }
+    let vocab = vocabulary(&text);
+    let join = |lines: &[String]| join_lines(&lines.iter().map(String::as_str).collect::<Vec<_>>(), &vocab);
+    let mut crops = Vec::new();
+    let mut in_refs = false;
+    for item in items {
+        let at = b.blocks.len();
+        match item {
+            Item::Title(t) if b.title.is_empty() => {
+                b.title = normalize(&t);
+                b.heading(1, &t);
+            }
+            Item::Title(t) => b.fixed(&t, false),
+            Item::Front(l) => b.fixed(&join(&l), false),
+            Item::Heading(level, l) => {
+                let text = join(&l);
+                in_refs = is_reference_heading(&text);
+                b.heading(level, &text);
+            }
+            Item::Para(l) if in_refs || looks_tabular(&l.iter().map(String::as_str).collect::<Vec<_>>()) => {
+                b.fixed(&join(&l), false)
+            }
+            Item::Para(l) => b.para(&join(&l)),
+            Item::Note(l) => b.para(&join(&l)),
+            Item::Block(block) => b.blocks.push(block),
+            Item::Figure { crop, caption } => {
+                crops.push((at, crop));
+                let caption = b.unit(&join(&caption));
+                b.blocks.push(Block::Figure { images: Vec::new(), caption });
+            }
+            Item::Table { rows, caption, .. } => {
+                let caption = b.unit(&join(&caption));
+                b.blocks.push(Block::Table { caption, rows });
+            }
+            Item::Equation { tex, crop } => {
+                crops.extend(crop.map(|c| (at, c)));
+                b.blocks.push(Block::Equation { tex: vec![normalize(&tex)], image: None, read: false });
+            }
+        }
+    }
+    (b.translatable_count() > 0).then_some(Read { builder: b, map, crops })
+}
+
+/// Reads the PDF from the positions of its characters (see [`crate::pdfread`]). `None` when that
+/// finds no text or fails.
+fn from_layout(bytes: &[u8]) -> Option<Candidate> {
+    std::panic::catch_unwind(|| {
+        let text = crate::pdfread::read(bytes).ok()?;
+        let unknown = text.unknown as f32 / text.total.max(1) as f32;
+        let read = assemble_from_pages(text.pages, &text.outline)?;
+        let mut c = Candidate::new(read.builder, Some(read.map), read.crops);
+        // Characters the PDF gives no meaning for are missing from the text.
+        c.quality = (c.quality - 4. * (unknown - 0.01).max(0.)).max(0.);
+        Some(c)
     })
     .ok()
     .flatten()
 }
+
+/// Draws the figures, and the equations that TeX can't hold, from the PDF's pages.
+fn draw(bytes: &[u8], b: &mut Builder, crops: &[(usize, Crop)]) {
+    use base64::Engine;
+    let Some(r) = (!crops.is_empty()).then(|| crate::pdfkit::Renderer::new(bytes)).flatten() else { return };
+    let url = |kind: &str, bytes: Vec<u8>| {
+        format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    };
+    for (at, c) in crops {
+        let area = [c.area.x0 - 2., c.area.y0, c.area.x1 + 2., c.area.y1];
+        match &mut b.blocks[*at] {
+            Block::Figure { images, .. } => images.extend(r.crop(c.page, area, 2.4, false).map(|i| url("jpeg", i))),
+            Block::Equation { image, .. } => *image = r.crop(c.page, area, 3., true).map(|i| url("png", i)),
+            _ => {}
+        }
+    }
+}
+
+/// Goes up when papers made from a PDF come out clearly better than before.
+pub const READER: u32 = 2;
 
 pub fn parse(bytes: &[u8]) -> Result<Builder, String> {
     Ok(parse_with_map(bytes)?.0)
@@ -480,14 +489,15 @@ fn text_quality(text: &str) -> f32 {
 struct Candidate {
     builder: Builder,
     map: Option<crate::pdfmap::PdfMap>,
+    crops: Vec<(usize, Crop)>,
     quality: f32,
     chars: usize,
 }
 
 impl Candidate {
-    fn new(builder: Builder, map: Option<crate::pdfmap::PdfMap>) -> Self {
+    fn new(builder: Builder, map: Option<crate::pdfmap::PdfMap>, crops: Vec<(usize, Crop)>) -> Self {
         let text = plain_of(&builder);
-        Candidate { quality: text_quality(&text), chars: text.chars().filter(|c| !c.is_whitespace()).count(), builder, map }
+        Candidate { quality: text_quality(&text), chars: text.chars().filter(|c| !c.is_whitespace()).count(), builder, map, crops }
     }
     /// Readable text wins; between similarly readable results the one that kept more text does.
     fn beats(&self, other: &Candidate) -> bool {
@@ -503,11 +513,8 @@ fn pdfkit_candidate(bytes: &[u8]) -> Option<Candidate> {
     let map = crate::pdfmap::from_pages(&extracted.pages);
     let has_words = map.pages.iter().any(|p| !p.words.is_empty());
     let plain = extracted.plain_text.clone();
-    if let Some((b, layout_map)) = std::panic::catch_unwind(move || assemble_from_pages(extracted.pages))
-        .ok()
-        .flatten()
-    {
-        return Some(Candidate::new(b, Some(layout_map)));
+    if let Some(r) = std::panic::catch_unwind(move || assemble_from_pages(extracted.pages, &[])).ok().flatten() {
+        return Some(Candidate::new(r.builder, Some(r.map), r.crops));
     }
     if plain.trim().is_empty() {
         return None;
@@ -517,23 +524,7 @@ fn pdfkit_candidate(bytes: &[u8]) -> Option<Candidate> {
         if b.translatable_count() > 0 { b } else { structure_lenient(&plain) }
     })
     .ok()?;
-    (b.translatable_count() > 0).then(|| Candidate::new(b, has_words.then_some(map)))
-}
-
-fn pdf_extract_candidate(bytes: &[u8]) -> Result<Candidate, String> {
-    let owned = bytes.to_vec();
-    let text = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem(&owned))
-        .map_err(|_| "Can't read this PDF".to_string())?
-        .map_err(|_| "Can't read this PDF (it may be encrypted or damaged)".to_string())?;
-    let b = std::panic::catch_unwind(|| {
-        let b = structure(&text);
-        if b.translatable_count() > 0 { b } else { structure_lenient(&text) }
-    })
-    .map_err(|_| "Can't read this PDF".to_string())?;
-    if b.translatable_count() == 0 {
-        return Err("No text found in the PDF (it may be a scan)".into());
-    }
-    Ok(Candidate::new(b, None))
+    (b.translatable_count() > 0).then(|| Candidate::new(b, has_words.then_some(map), Vec::new()))
 }
 
 fn looks_encrypted(bytes: &[u8]) -> bool {
@@ -545,45 +536,33 @@ fn looks_encrypted(bytes: &[u8]) -> bool {
 /// Parses a PDF into OpenPaper blocks and also returns its PDF word coordinate map (when layout
 /// extraction succeeded) for Zotero annotation positioning.
 ///
-/// Three extractors are tried: our glyph-layout reader, Apple's PDFKit (handles malformed content
-/// streams, unusual CMaps and Type3 fonts) and `pdf-extract`. The first readable result is used;
-/// when it looks damaged (broken font maps, lost spacing, or far less text than the pages hold)
-/// the next one is tried and the most readable wins.
+/// The reader in [`crate::pdfread`] knows the page best. When what it finds looks damaged (fonts
+/// without a character map, or far less text than the pages hold) Apple's PDFKit, which guesses
+/// characters from the fonts themselves, is tried too and the more readable result wins.
 pub fn parse_with_map(bytes: &[u8]) -> Result<(Builder, Option<crate::pdfmap::PdfMap>), String> {
     if bytes.len() < 5 || !bytes[..bytes.len().min(1024)].windows(5).any(|w| w == b"%PDF-") {
         return Err("This file isn't a PDF".into());
     }
-    let mut best: Option<Candidate> = from_layout_with_map(bytes).map(|(b, m)| Candidate::new(b, Some(m)));
-    let pages = best.as_ref().and_then(|c| c.map.as_ref()).map(|m| m.pages.len()).unwrap_or(0);
-    let good_enough = |c: &Candidate| c.quality >= 0.9 && (pages == 0 || c.chars >= pages * 300 || c.chars >= 20_000);
-    if best.as_ref().is_some_and(good_enough) {
-        let c = best.unwrap();
-        return Ok((c.builder, c.map));
-    }
-    if let Some(k) = pdfkit_candidate(bytes) {
-        if best.as_ref().is_none_or(|b| k.beats(b)) {
-            best = Some(k);
-        }
-    }
-    if best.as_ref().is_some_and(|c| c.quality >= 0.75) {
-        let c = best.unwrap();
-        return Ok((c.builder, c.map));
-    }
-    match pdf_extract_candidate(bytes) {
-        Ok(e) => {
-            if best.as_ref().is_none_or(|b| e.beats(b)) {
-                best = Some(e);
+    let mut best = from_layout(bytes);
+    let pages = best.as_ref().and_then(|c| c.map.as_ref()).map_or(0, |m| m.pages.len());
+    let good = best.as_ref().is_some_and(|c| c.quality >= 0.9 && (c.chars >= pages * 300 || c.chars >= 20_000));
+    if !good {
+        if let Some(k) = pdfkit_candidate(bytes) {
+            if best.as_ref().is_none_or(|b| k.beats(b)) {
+                best = Some(k);
             }
         }
-        Err(err) if best.is_none() => {
-            if looks_encrypted(bytes) {
-                return Err("This PDF is password-protected or encrypted. Open it in Preview, export an unlocked copy, and try again".into());
-            }
-            return Err(err);
-        }
-        Err(_) => {}
     }
-    let c = best.ok_or_else(|| "No text found in the PDF (it may be a scan)".to_string())?;
+    let Some(mut c) = best else {
+        return Err(if looks_encrypted(bytes) {
+            "This PDF is password-protected or encrypted. Open it in Preview, export an unlocked copy, and try again"
+        } else {
+            "No text found in the PDF (it may be a scan)"
+        }
+        .into());
+    };
+    draw(bytes, &mut c.builder, &c.crops);
+    c.builder.reader = READER;
     Ok((c.builder, c.map))
 }
 

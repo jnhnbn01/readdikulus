@@ -8,18 +8,30 @@ import { Fragment, type ReactNode, useSyncExternalStore } from 'react'
  */
 type Dict = Record<string, string>
 
-const files = import.meta.glob<Dict>('./locales/*.json', { eager: true, import: 'default' })
-const DICTS: Record<string, Dict> = Object.fromEntries(
-  Object.entries(files).map(([path, dict]) => [/([\w-]+)\.json$/.exec(path)![1]!, dict])
+// Only the language in use is loaded: together they are most of the app's own code.
+const files = import.meta.glob<Dict>('./locales/*.json', { import: 'default' })
+const loaders: Record<string, () => Promise<Dict>> = Object.fromEntries(
+  Object.entries(files).map(([path, load]) => [/([\w-]+)\.json$/.exec(path)![1]!, load])
 )
+const DICTS: Record<string, Dict> = {}
 
 let current = 'en'
+let wanted = 'en'
 const listeners = new Set<() => void>()
 
 /** Switches the interface language; unknown codes show English. */
-export function setUiLang(code: string) {
-  const next = DICTS[code] ? code : 'en'
-  if (next === current) return
+export async function setUiLang(code: string): Promise<void> {
+  const next = loaders[code] ? code : 'en'
+  wanted = next
+  if (next !== 'en' && !DICTS[next]) {
+    try {
+      DICTS[next] = await loaders[next]!()
+    } catch {
+      return
+    }
+  }
+  // Another language was picked while this one loaded.
+  if (wanted !== next || next === current) return
   current = next
   document.documentElement.lang = next
   listeners.forEach(f => f())

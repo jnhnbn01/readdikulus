@@ -31,7 +31,6 @@ const KO_SUMMARY_MD: &str = include_str!("../prompts/ko/summary.md");
 const KO_COMPARE_MD: &str = include_str!("../prompts/ko/compare.md");
 const KO_MATRIX_EXTRACT_MD: &str = include_str!("../prompts/ko/matrix_extract.md");
 const KO_SYNTHESIS_MD: &str = include_str!("../prompts/ko/synthesis.md");
-const KO_ARTIFACT_MD: &str = include_str!("../prompts/ko/artifact.md");
 const KO_EXPERIMENT_PLAN_MD: &str = include_str!("../prompts/ko/experiment_plan.md");
 
 const TPL_TRANSLATION_MD: &str = include_str!("../prompts/template/translation.md");
@@ -45,7 +44,6 @@ const TPL_GLOSS_MD: &str = include_str!("../prompts/template/gloss.md");
 const TPL_COMPARE_MD: &str = include_str!("../prompts/template/compare.md");
 const TPL_MATRIX_EXTRACT_MD: &str = include_str!("../prompts/template/matrix_extract.md");
 const TPL_SYNTHESIS_MD: &str = include_str!("../prompts/template/synthesis.md");
-const TPL_ARTIFACT_MD: &str = include_str!("../prompts/template/artifact.md");
 const TPL_EXPERIMENT_PLAN_MD: &str = include_str!("../prompts/template/experiment_plan.md");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,12 +60,11 @@ pub enum PromptId {
     Compare,
     MatrixExtract,
     Synthesis,
-    Artifact,
     ExperimentPlan,
 }
 
 impl PromptId {
-    pub const ALL: [PromptId; 13] = [
+    pub const ALL: [PromptId; 12] = [
         PromptId::Translation,
         PromptId::TranslationEasy,
         PromptId::Roadmap,
@@ -79,7 +76,6 @@ impl PromptId {
         PromptId::Compare,
         PromptId::MatrixExtract,
         PromptId::Synthesis,
-        PromptId::Artifact,
         PromptId::ExperimentPlan,
     ];
 
@@ -96,7 +92,6 @@ impl PromptId {
             PromptId::Compare => "compare.md",
             PromptId::MatrixExtract => "matrix_extract.md",
             PromptId::Synthesis => "synthesis.md",
-            PromptId::Artifact => "artifact.md",
             PromptId::ExperimentPlan => "experiment_plan.md",
         }
     }
@@ -113,7 +108,6 @@ impl PromptId {
             (Lang::Ko, PromptId::Compare) => KO_COMPARE_MD.to_string(),
             (Lang::Ko, PromptId::MatrixExtract) => KO_MATRIX_EXTRACT_MD.to_string(),
             (Lang::Ko, PromptId::Synthesis) => KO_SYNTHESIS_MD.to_string(),
-            (Lang::Ko, PromptId::Artifact) => KO_ARTIFACT_MD.to_string(),
             (Lang::Ko, PromptId::ExperimentPlan) => KO_EXPERIMENT_PLAN_MD.to_string(),
             (_, PromptId::Translation) => translate::fill(TPL_TRANSLATION_MD, lang),
             (_, PromptId::TranslationEasy) => translate::fill(TPL_TRANSLATION_EASY_MD, lang),
@@ -133,7 +127,6 @@ impl PromptId {
             (_, PromptId::Compare) => translate::fill(TPL_COMPARE_MD, lang),
             (_, PromptId::MatrixExtract) => translate::fill(TPL_MATRIX_EXTRACT_MD, lang),
             (_, PromptId::Synthesis) => translate::fill(TPL_SYNTHESIS_MD, lang),
-            (_, PromptId::Artifact) => translate::fill(TPL_ARTIFACT_MD, lang),
             (_, PromptId::ExperimentPlan) => translate::fill(TPL_EXPERIMENT_PLAN_MD, lang),
         };
         normalize_md(&raw)
@@ -213,13 +206,11 @@ impl PromptStore {
                 let norm = normalize_md(&s);
                 let disk_fp = fingerprint(&norm);
                 // Auto-upgrade unmodified built-in prompts when the app ships an improved harness.
-                // Also auto-upgrade legacy pre-hash `artifact.md` / `experiment_plan.md` files that
+                // Also auto-upgrade legacy pre-hash `experiment_plan.md` files that
                 // still carry the initial built-in headers without user edits.
                 let is_legacy_unmodified = last_builtin_fp.is_none()
-                    && matches!(id, PromptId::Artifact | PromptId::ExperimentPlan)
-                    && (norm.contains("You are an AI research visualization designer embedded inside Readdikulus")
-                        || norm.contains("You are an expert interactive technical essay designer")
-                        || norm.contains("Beginner-Friendly 0 → 1 Reproduction Playbook")
+                    && matches!(id, PromptId::ExperimentPlan)
+                    && (norm.contains("Beginner-Friendly 0 → 1 Reproduction Playbook")
                         || norm.contains("초보자용 0 → 1 단계별 재현 플랜"));
                 if disk_fp != def_fp && (last_builtin_fp.as_deref() == Some(disk_fp.as_str()) || is_legacy_unmodified) {
                     let _ = write_atomic(&path, def.as_bytes());

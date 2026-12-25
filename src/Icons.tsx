@@ -225,3 +225,57 @@ export function NewChatIcon({ size = 14, className }: { size?: number; className
     </svg>
   )
 }
+
+export function CheckIcon({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M3.5 8.5l3 3 6-7" />
+    </svg>
+  )
+}
+
+export function ExternalIcon({ size = 12, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M5.5 4.5h6v6M11.5 4.5l-7 7" />
+    </svg>
+  )
+}
+
+export function MoreIcon({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" className={className} aria-hidden="true">
+      <circle cx="3.5" cy="8" r="1.2" />
+      <circle cx="8" cy="8" r="1.2" />
+      <circle cx="12.5" cy="8" r="1.2" />
+    </svg>
+  )
+}
+
+export function LibraryIcon({ size = 14, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M3 3v10M6.2 3v10M9.2 3.4l3.4 9.4" />
+    </svg>
+  )
+}
+
+/** Translation: a Han character beside a Latin letter. */
+export function TranslateIcon({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M3 5.5h11M8.5 3v2.5M5 9.5c1.2 2.6 3.6 4.7 6.5 5.8M12 5.5c-.9 4.4-3.9 7.9-8.5 9.8" />
+      <path d="m12.5 21 4.25-10L21 21M14 17.6h5.5" />
+    </svg>
+  )
+}
+
+/** Comparing two papers: a pair of scales. */
+export function CompareIcon({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 4v16M8 20h8M5 7h14" />
+      <path d="M5 7 2.5 13.5a2.6 2.6 0 0 0 5 0zM19 7l-2.5 6.5a2.6 2.6 0 0 0 5 0z" />
+    </svg>
+  )
+}

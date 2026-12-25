@@ -297,7 +297,7 @@ pub fn matrix_digest(doc: &Doc) -> String {
                     }
                 }
             }
-            Block::Equation { tex } => {
+            Block::Equation { tex, .. } => {
                 let eq = format!("$$ {} $$\n", tex.join(" "));
                 if in_high_value_tail {
                     tables_and_tail.push_str(&eq);

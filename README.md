@@ -14,12 +14,16 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
 - **Bidirectional Zotero Annotations**
   - 5-color highlights, 5-color underlines, and margin notes mapped to PDF page coordinates (`PdfMap`) and synced bidirectionally with Zotero.
   - Dedicated top-right Notes drawer toggle (never auto-opens on paper load).
-- **Side-by-Side Translation, Roadmap & Native PDF Viewer**
-  - Floating macOS Liquid Glass bottom dock with a compact icon switcher (Body, Roadmap, Artifact, PDF), `EN | <target language> | ⇆` columns plus a one-click **Easy** toggle (also per side in split view), one-click model retranslation (`↻`), paper summary, and an AI Q&A bar the dock morphs into.
-  - Robust imports: arXiv LaTeXML HTML with retries and PDF fallback, and three PDF extractors (glyph layout, PDFKit, pdf-extract) picked by text quality.
-  - Native macOS `PDFKit` + `CoreGraphics` original PDF viewer with zoom and Preview.app handoff.
+- **Side-by-Side Translation, Roadmap & PDF Viewer**
+  - Floating macOS Liquid Glass bottom dock with a compact icon switcher (PDF, Body, Roadmap), `EN | <target language> | ⇆` columns plus a one-click **Easy** toggle (also per side in split view), one-click model retranslation (`↻`), paper summary, and an AI Q&A bar the dock morphs into.
+  - Robust imports: arXiv LaTeXML HTML with retries and PDF fallback, and a PDF reader that rebuilds columns, headings, figures, tables and equations from character positions, with PDFKit as fallback.
+  - The original PDF as the main view (pdf.js), linked sentence by sentence to the translation in the right sidebar, with highlights, right-click sticky notes, link previews, two PDFs side by side, figure/table/equation copying and Preview.app handoff.
   - Numbered clickable citations (`[1]`, `[12, 15]`, normalizing raw BibTeX citekeys) that jump smoothly to the bottom References section with a 1-second accent highlight.
   - KaTeX math rendering with automatic sanitization of LaTeXML / `xcolor` / `pgfsys` color macros.
+- **Paper and Code, Reading Guide, Reference Cards**
+  - Links each equation and step of the method to the lines of the paper's GitHub repository that carry it out, shows what the code calls each symbol, compares the reported settings with the ones in the code, and points out where the two differ. The whole repository can be browsed and searched in the app, and any sentence or equation can be looked up in it. The repository is downloaded and read, never run.
+  - Marks the key sentences by role in the PDF and the text, with the table or figure behind each, and explains the paper's symbols and abbreviations.
+  - Hovering a citation shows the cited paper's title, venue, citations and abstract. The text of that bibliography entry is looked up in OpenAlex.
 - **Citation Graph**
   - Library-wide citation graph built from local bibliographies (downloaded papers and Zotero's local PDFs) and OpenAlex `referenced_works`, with preprint/published editions merged, manual edges, and an optional OpenAlex API key.
   - AI-subfield clustering (title, tags, OpenAlex topics, abstract; neighbours for unclear papers), AI-discovered or custom domains, timeline layout, and dashed similar-topic links for papers without citations.

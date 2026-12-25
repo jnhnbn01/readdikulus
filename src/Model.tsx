@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, slotOf, type LlmBackup, type LlmConfig, type LlmSettings, type LlmStatus, type ModelOption, type Preset, type Provider } from './api'
 import { Logo, type LogoId } from './logos'
@@ -91,6 +92,7 @@ function defaultEffortsFor(provider: Provider, modelId: string): EffortLevel[] {
     return []
   }
   if (provider === 'anthropic') {
+    if (/(sonnet|opus|haiku)-[5-9]/.test(lower)) return ['low', 'medium', 'high', 'xhigh', 'max']
     if (lower.includes('sonnet') || lower.includes('opus')) return ['none', 'low', 'medium', 'high', 'max']
     return []
   }
@@ -161,8 +163,8 @@ function slotKey(provider: Provider, preset: string): string {
 const KNOWN: Record<string, ModelOption[]> = {
   // Claude CLI's aliases follow its newest model of each family; names show the current one.
   'claude-code': [
-    { id: 'sonnet', name: 'Claude Sonnet 5.5', note: 'Balanced. Good for most papers' },
-    { id: 'opus', name: 'Claude Opus 5.5', note: 'Most capable. Slower and uses more of your plan' },
+    { id: 'sonnet', name: 'Claude Sonnet 5.6', note: 'Balanced. Good for most papers' },
+    { id: 'opus', name: 'Claude Opus 5.6', note: 'Most capable. Slower and uses more of your plan' },
     { id: 'haiku', name: 'Claude Haiku 5.5', note: 'Fastest and lightest on your plan' },
   ],
   codex: [
@@ -182,8 +184,8 @@ const KNOWN: Record<string, ModelOption[]> = {
     { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Claude Opus via Antigravity CLI' },
   ],
   anthropic: [
-    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', note: 'Balanced. Good for most papers' },
-    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Most capable. Costs more per paper' },
+    { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'Balanced. Good for most papers' },
+    { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', note: 'Most capable. Costs more per paper' },
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Fastest and cheapest' },
   ],
   gemini: [
@@ -933,7 +935,7 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
                 {hint ? (
                   <div className="key-saved">
                     <span>{tx('Saved key ending in {hint}', { hint: <code>{hint}</code> })}</span>
-                    <button className="link" onClick={() => saveKey('')}>{t('Remove')}</button>
+                    <button className="link ico" onClick={() => saveKey('')} title={t('Remove')} aria-label={t('Remove')}><Glyph name="trash" /></button>
                   </div>
                 ) : (
                   <form
@@ -944,7 +946,7 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
                     }}
                   >
                     <input id="llm-key" type="password" value={key} placeholder={t('Paste your API key')} autoComplete="off" spellCheck={false} onChange={e => setKey(e.target.value)} />
-                    <button type="submit" disabled={!key.trim()}>{t('Save')}</button>
+                    <button type="submit" disabled={!key.trim()} className="ico" title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
                   </form>
                 )}
               </div>
@@ -1187,7 +1189,7 @@ function ModelPicker({
       <div className="field">
         <div className="field-head">
           <span className="field-label" id="llm-model">{t('Model')}</span>
-          {listing ? <span className="field-aside">{t('Loading models…')}</span> : onReload ? <button className="link" onClick={onReload}>{t('Refresh list')}</button> : null}
+          {listing ? <span className="field-aside">{t('Loading models…')}</span> : onReload ? <button className="link ico" onClick={onReload} title={t('Refresh list')} aria-label={t('Refresh list')}><Glyph name="refresh" /></button> : null}
         </div>
         {options.length > FILTER_FROM && (
           <input className="model-filter" value={filter} placeholder={t('Filter {n} models', { n: options.length })} spellCheck={false} onChange={e => setFilter(e.target.value)} aria-label={t('Filter models')} />

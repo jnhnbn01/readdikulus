@@ -1,14 +1,17 @@
-import type { Meta, ZoteroItem, ZoteroUpdateItemInput } from './api'
+import { arxivIdOf, type Meta, type ZoteroItem, type ZoteroUpdateItemInput } from './api'
 
 export const ZOTERO_TRASH_COL = '__trash__'
 export const ZOTERO_UNFILED_COL = '__unfiled__'
 export const ZOTERO_DUPLICATES_COL = '__duplicates__'
+/** Papers opened to read (fetched and translated here) that were never saved to Zotero. */
+export const ZOTERO_LOCAL_COL = '__local__'
 export const ZOTERO_SAVED_PREFIX = '__saved__:'
 
 export function isSmartView(col: string | null): boolean {
   return (
     col === ZOTERO_UNFILED_COL ||
     col === ZOTERO_DUPLICATES_COL ||
+    col === ZOTERO_LOCAL_COL ||
     (!!col && col.startsWith(ZOTERO_SAVED_PREFIX))
   )
 }
@@ -298,4 +301,20 @@ export function buildMergedPatch(primary: ZoteroItem, others: ZoteroItem[]): Zot
     tags,
     collections: [...cols],
   }
+}
+
+/**
+ * Papers in the local library that are not in Zotero: not imported from it (`zotero-<key>`) and
+ * not an arXiv paper whose ID any Zotero item carries. Newest first.
+ */
+export function localOnlyPapers(papers: Meta[], allItems: ZoteroItem[]): Meta[] {
+  const bare = (id: string) => id.toLowerCase().replace(/v\d+$/, '')
+  const inZotero = new Set(allItems.filter(it => it.arxivId).map(it => bare(it.arxivId!)))
+  return papers
+    .filter(p => !p.id.startsWith('zotero-'))
+    .filter(p => {
+      const ax = arxivIdOf(p.id)
+      return !ax || !inZotero.has(bare(ax))
+    })
+    .sort((a, b) => b.addedAt - a.addedAt)
 }

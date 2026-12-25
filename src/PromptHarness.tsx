@@ -1,6 +1,8 @@
+import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type Lang, type PromptDoc, type PromptId } from './api'
 import { ENABLE_RESEARCH_WORKSPACES } from './features'
+import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 
 const DISABLED_PROMPT_IDS: ReadonlySet<PromptId> = ENABLE_RESEARCH_WORKSPACES
@@ -20,7 +22,6 @@ const ALL_PROMPT_IDS: PromptId[] = (
     'compare',
     'matrix_extract',
     'synthesis',
-    'artifact',
     'experiment_plan',
   ] as PromptId[]
 ).filter(id => !DISABLED_PROMPT_IDS.has(id))
@@ -102,8 +103,6 @@ export function promptLabel(id: PromptId): string {
       return t('Matrix extract')
     case 'synthesis':
       return t('Synthesis note')
-    case 'artifact':
-      return t('Visual artifact')
     case 'experiment_plan':
       return t('Experiment plan')
   }
@@ -281,11 +280,7 @@ export function PromptHarnessPane({
           <button
             type="button"
             disabled={busy || !anyCustom}
-            onClick={() => void handleResetAll()}
-          >
-            <ResetIcon size={12} />
-            <span>{t('Reset all')}</span>
-          </button>
+            onClick={() => void handleResetAll()} className="ico" title={t('Reset all')} aria-label={t('Reset all')}><Glyph name="undo" /></button>
         </div>
       </div>
 
@@ -437,17 +432,13 @@ export function PromptFeedbackButton({
     <div className="prompt-fb-wrap" ref={wrapRef}>
       <button
         type="button"
-        className={`prompt-fb-trigger${open ? ' active' : ''}${compact ? ' in-dock' : ''}`}
+        className={`prompt-fb-trigger${open ? ' active' : ''}${compact ? ' in-dock' : ''} ico`}
         onClick={() => {
           setOpen(o => !o)
           setErr(null)
         }}
         title={t('Prompt feedback')}
-        aria-label={t('Prompt feedback')}
-      >
-        <FeedbackIcon size={14} />
-        {!compact && <span>{t('Prompt')}</span>}
-      </button>
+        aria-label={t('Prompt feedback')}><FeedbackIcon size={14} /></button>
       {open && (
         <div className={`prompt-fb-pop${placement === 'up' ? ' up' : ''}`} role="dialog" aria-label={t('Prompt feedback')}>
           <header className="asst-head prompt-fb-head">
@@ -467,7 +458,7 @@ export function PromptFeedbackButton({
                 <OpenSettingsIcon size={12} />
               </button>
             )}
-            <button type="button" className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}>×</button>
+            <button type="button" className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}><CloseIcon size={12} /></button>
           </header>
           {options && (
             <div className="prompt-fb-seg-wrap">
@@ -592,7 +583,7 @@ export function PromptFeedbackModal({
           >
             <OpenSettingsIcon size={12} />
           </button>
-          <button type="button" className="asst-close" onClick={onClose} disabled={busy} aria-label={t('Close')}>×</button>
+          <button type="button" className="asst-close" onClick={onClose} disabled={busy} aria-label={t('Close')}><CloseIcon size={12} /></button>
         </header>
         <div className="prompt-fb-seg-wrap">
           <div className="seg-control" role="tablist">

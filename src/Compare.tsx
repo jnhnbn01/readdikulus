@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Glyph } from './Glyph'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, type CompareRequestPaper, type Lang } from './api'
+import { newRequest, StopIcon } from './Assistant'
 import { copyToClipboard } from './citations'
 import { t, useT } from './i18n'
 import { SendIcon } from './PromptHarness'
@@ -23,6 +25,16 @@ export function CompareDialog({
   const [streaming, setStreaming] = useState(false)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  /** The question being answered, so it can be stopped; null once it was. */
+  const request = useRef<string | null>(null)
+  const stop = useCallback(() => {
+    if (request.current) void api.askStop(request.current).catch(() => {})
+    request.current = null
+    setStreaming(false)
+    // Nothing was written yet: no empty answer stays behind.
+    setMessages(prev => (prev.at(-1)?.role === 'assistant' && !prev.at(-1)!.text ? prev.slice(0, -1) : prev))
+  }, [])
+  useEffect(() => () => void (request.current && api.askStop(request.current).catch(() => {})), [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -49,8 +61,11 @@ export function CompareDialog({
     setMessages(prev => [...prev, { role: 'user', text: clean }, { role: 'assistant', text: '' }])
     setInput('')
     setStreaming(true)
+    const req = newRequest()
+    request.current = req
     try {
       const res = await api.comparePapers(papers, clean, history, lang, delta => {
+        if (request.current !== req) return
         setMessages(prev => {
           const next = [...prev]
           const last = next[next.length - 1]
@@ -59,7 +74,8 @@ export function CompareDialog({
           }
           return next
         })
-      })
+      }, req)
+      if (request.current !== req) return
       setMessages(prev => {
         const next = [...prev]
         const last = next[next.length - 1]
@@ -69,12 +85,16 @@ export function CompareDialog({
         return next
       })
     } catch (e) {
+      if (request.current !== req) return
       setMessages(prev => {
         const next = prev.filter((_, i) => i !== prev.length - 1 || prev[i]!.text.length > 0)
         return [...next, { role: 'error', text: errorText(e) }]
       })
     } finally {
-      setStreaming(false)
+      if (request.current === req) {
+        request.current = null
+        setStreaming(false)
+      }
     }
   }
 
@@ -104,9 +124,7 @@ export function CompareDialog({
           <h2 id="compare-title">{t('Compare {n} papers with AI', { n: papers.length })}</h2>
           <div className="compare-head-tools">
             {messages.some(m => m.role === 'assistant' && m.text) && (
-              <button type="button" className="link" onClick={() => void exportAllMarkdown()}>
-                {t('Save .md')}
-              </button>
+              <button type="button" className="link ico" onClick={() => void exportAllMarkdown()} title={t('Save .md')} aria-label={t('Save .md')}><Glyph name="download" /></button>
             )}
             <button className="modal-close" onClick={onClose} aria-label={t('Close')}>
               <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
@@ -148,15 +166,12 @@ export function CompareDialog({
                 {m.role === 'assistant' && m.text && !streaming && (
                   <button
                     type="button"
-                    className="link compare-copy"
+                    className="link compare-copy ico"
                     onClick={() => {
                       void copyToClipboard(m.text)
                       setCopiedIdx(i)
                       window.setTimeout(() => setCopiedIdx(c => (c === i ? null : c)), 1200)
-                    }}
-                  >
-                    {copiedIdx === i ? t('Copied') : t('Copy')}
-                  </button>
+                    }} title={copiedIdx === i ? t('Copied') : t('Copy')} aria-label={copiedIdx === i ? t('Copied') : t('Copy')}><Glyph name={copiedIdx === i ? 'check' : 'copy'} /></button>
                 )}
               </div>
             ))
@@ -183,9 +198,15 @@ export function CompareDialog({
             placeholder={t('Ask a comparison question across these papers…')}
             disabled={streaming}
           />
-          <button type="submit" disabled={!input.trim() || streaming} aria-label={t('Send')} title={t('Send')}>
-            {streaming ? <span className="prompt-spin-dot" aria-hidden="true" /> : <SendIcon />}
-          </button>
+          {streaming ? (
+            <button key="stop" type="button" onClick={stop} aria-label={t('Stop')} title={t('Stop')}>
+              <StopIcon />
+            </button>
+          ) : (
+            <button key="send" type="submit" disabled={!input.trim()} aria-label={t('Send')} title={t('Send')}>
+              <SendIcon />
+            </button>
+          )}
         </form>
       </div>
     </div>

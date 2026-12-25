@@ -1,7 +1,17 @@
 import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'katex/dist/katex.min.css'
+import './styles/tokens.css'
 import './style.css'
+import './styles/controls.css'
+import './styles/shell.css'
+import './styles/library.css'
+import './styles/feeds.css'
+import './styles/reader.css'
+import './styles/dock.css'
+import './styles/pdf.css'
+import './styles/aids.css'
+import './styles/icons.css'
 import { App } from './App'
 import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from './theme'
 import { isMac } from './platform'
@@ -39,8 +49,8 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, { error: stri
                 padding: '7px 14px',
                 borderRadius: 8,
                 border: '1px solid var(--line)',
-                background: 'var(--accent)',
-                color: '#fff',
+                background: 'var(--ink)',
+                color: 'var(--on-ink)',
                 cursor: 'pointer',
               }}
             >
@@ -56,15 +66,15 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, { error: stri
 // Before the first paint, so a dark-mode reader never sees a white flash.
 applyTheme(initialTheme())
 applyReaderLight(initialReaderLight())
-// macOS draws the window buttons over the app; style.css leaves room for them only there.
+// macOS draws the window buttons over the app; styles/shell.css leaves room for them only there.
 document.documentElement.classList.toggle('mac', isMac)
 // The interface follows the translation language picked in the sidebar (Korean by default).
-setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko')
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
-  </StrictMode>
+void setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko').then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <RootErrorBoundary>
+        <App />
+      </RootErrorBoundary>
+    </StrictMode>
+  )
 )

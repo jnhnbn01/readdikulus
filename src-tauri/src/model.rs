@@ -32,6 +32,12 @@ pub enum Block {
     /// One TeX row per line; equation numbers are kept as `\tag{..}`.
     Equation {
         tex: Vec<String>,
+        /// The equation as it looks in the PDF, when only its picture is reliable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        image: Option<String>,
+        /// `tex` was read from the picture by the AI, so it can be copied.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        read: bool,
     },
     Table {
         caption: Option<Unit>,
@@ -51,6 +57,14 @@ pub struct Doc {
     /// Optional HTML element `id` -> `blocks` index map for direct internal cross-reference links.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub anchors: HashMap<String, usize>,
+    /// The version of the PDF reader that made this paper (see [`crate::pdf::READER`]); 0 when it
+    /// came from a web page or an older version of the app.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reader: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Doc {
@@ -163,6 +177,7 @@ pub struct Builder {
     pub blocks: Vec<Block>,
     pub math: Vec<String>,
     pub anchors: HashMap<String, usize>,
+    pub reader: u32,
     /// List marker waiting to be attached to the next paragraph.
     pub prefix: Option<String>,
     next: u32,
@@ -234,6 +249,7 @@ impl Builder {
             blocks: self.blocks,
             math: self.math,
             anchors: self.anchors,
+            reader: self.reader,
         }
     }
 }

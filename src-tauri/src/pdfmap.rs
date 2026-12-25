@@ -29,8 +29,15 @@ pub struct PageMap {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PdfMap {
+    /// Which reader made it; maps saved by an older one are made again (see [`VERSION`]).
+    #[serde(default)]
+    pub version: u32,
     pub pages: Vec<PageMap>,
 }
+
+/// Raise when words or their boxes come out differently.
+/// 1: PDFKit put the boxes of words after a ligature in the wrong place.
+pub const VERSION: u32 = 2;
 
 /// Zotero-compatible `annotationPosition` payload.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -86,14 +93,14 @@ pub fn from_pages(pages: &[layout::Page]) -> PdfMap {
             words,
         });
     }
-    PdfMap { pages: out }
+    PdfMap { version: VERSION, pages: out }
 }
 
 /// Extracts a [`PdfMap`] directly from PDF bytes. Returns `None` if glyphs cannot be read.
 pub fn from_pdf_bytes(bytes: &[u8]) -> Option<PdfMap> {
     let owned = bytes.to_vec();
-    if let Ok(Ok(pages)) = std::panic::catch_unwind(move || layout::glyphs(&owned)) {
-        let map = from_pages(&pages);
+    if let Ok(Ok(text)) = std::panic::catch_unwind(move || crate::pdfread::read(&owned)) {
+        let map = from_pages(&text.pages);
         if map.pages.iter().any(|p| !p.words.is_empty()) {
             return Some(map);
         }
@@ -283,7 +290,7 @@ fn flatten_page_tokens(page: &PageMap) -> Vec<FlatToken> {
 }
 
 /// Merges word boxes on the same horizontal line into clean Zotero-style line rectangles.
-fn merge_line_rects(rects: &[[f64; 4]]) -> Vec<[f64; 4]> {
+pub(crate) fn merge_line_rects(rects: &[[f64; 4]]) -> Vec<[f64; 4]> {
     let mut merged: Vec<[f64; 4]> = Vec::new();
     for &r in rects {
         if let Some(last) = merged.last_mut() {
@@ -347,6 +354,12 @@ pub fn find_text_position(
     // page numbers, running headers), and keep the two parts as one highlight with `nextPageRects`
     // instead of stretching the first page's part over that material.
     if let Some(loc) = find_across_page_break(map, &query, &order) {
+        return Some(loc);
+    }
+
+    // Pass 1c: letter by letter, for PDFs whose words came out broken apart or glued together, and
+    // for quotes with inline math.
+    if let Some(loc) = find_by_characters(map, query_text, page_hint) {
         return Some(loc);
     }
 
@@ -419,6 +432,68 @@ pub fn find_text_position(
     }
 
     None
+}
+
+fn find_by_characters(map: &PdfMap, query_text: &str, page_hint: Option<usize>) -> Option<LocatedPosition> {
+    let text = crate::pdfalign::PdfText::new(map);
+    let expect = page_hint.and_then(|p| text.page_offset(p));
+    let found = text
+        .find(&crate::pdfalign::squash(query_text), expect)
+        .filter(|f| f.coverage >= 0.8)?;
+    let mut spans = text.rects(&found).into_iter();
+    let first = spans.next()?;
+    let next = spans.next().filter(|n| n.page_index == first.page_index + 1);
+    let page = map.pages.iter().find(|p| p.page_index == first.page_index)?;
+    Some(LocatedPosition {
+        sort_index: sort_index(page, text.char_offset(&found), &first.rects),
+        page_label: (first.page_index + 1).to_string(),
+        position: AnnotationPosition {
+            page_index: first.page_index,
+            rects: Some(first.rects),
+            paths: None,
+            width: None,
+            next_page_rects: next.map(|n| n.rects),
+        },
+    })
+}
+
+/// Zotero sort key `page|character offset|distance from the page top`, the order of its sidebar.
+fn sort_index(page: &PageMap, char_offset: usize, rects: &[[f64; 4]]) -> String {
+    let top = rects.first().map_or(0.0, |r| (page.height - r[3]).max(0.0));
+    format!(
+        "{:05}|{:06}|{:05}",
+        page.page_index,
+        char_offset.min(999_999),
+        safe_clamp(top.floor(), 0.0, 99_999.0) as u32
+    )
+}
+
+/// Sort key for a position the user marked in the PDF itself.
+pub fn sort_index_at(map: Option<&PdfMap>, pos: &AnnotationPosition) -> String {
+    let rects = pos.rects.as_deref().unwrap_or_default();
+    let page = map.and_then(|m| m.pages.iter().find(|p| p.page_index == pos.page_index));
+    let (Some(page), Some(first)) = (page, rects.first()) else {
+        return format!("{:05}|000000|00000", pos.page_index);
+    };
+    let (x, y) = (first[0] + 1.0, 0.5 * (first[1] + first[3]));
+    let mut offset = 0usize;
+    let mut best = (f64::INFINITY, 0usize);
+    for w in &page.words {
+        let d = dist_sq_to_box(x, y, w.r);
+        if d < best.0 {
+            best = (d, offset);
+        }
+        offset += w.t.len() + 1;
+    }
+    sort_index(page, best.1, rects)
+}
+
+/// Whether this is the made-up spot (top left of the first page) that marks were given when their
+/// text wasn't found, before such marks were held back.
+pub fn is_placeholder(pos: &AnnotationPosition) -> bool {
+    pos.page_index == 0
+        && pos.next_page_rects.is_none()
+        && matches!(pos.rects.as_deref(), Some([r]) if r[0] == 72.0 && r[1] == 700.0 && matches!(r[2], 88.0 | 200.0))
 }
 
 /// Most tokens allowed between the end of a quote's head on one page and the end of that page's
@@ -512,15 +587,7 @@ fn matched_rects(page: &PageMap, matched: &[FlatToken]) -> Vec<[f64; 4]> {
 fn build_location(page: &PageMap, matched: &[FlatToken]) -> LocatedPosition {
     let rects = matched_rects(page, matched);
     let char_offset = matched.first().map_or(0, |t| t.char_offset);
-    let y_top = rects
-        .first()
-        .map_or(0.0, |r| (page.height - r[3]).max(0.0));
-    let sort_index = format!(
-        "{:05}|{:06}|{:05}",
-        page.page_index,
-        char_offset.min(999_999),
-        safe_clamp((y_top * 10.0).round(), 0.0, 99_999.0) as u32
-    );
+    let sort_index = sort_index(page, char_offset, &rects);
     LocatedPosition {
         position: AnnotationPosition {
             page_index: page.page_index,
@@ -663,6 +730,7 @@ mod tests {
 
     fn sample_map() -> PdfMap {
         PdfMap {
+            version: VERSION,
             pages: vec![PageMap {
                 page_index: 0,
                 width: 612.0,
@@ -735,6 +803,8 @@ mod tests {
                     accent: None,
                     seq: 0,
                     space_after: true,
+                    style: 0,
+                    form: 0,
                 },
                 layout::Glyph {
                     x: -10.0,
@@ -745,6 +815,8 @@ mod tests {
                     accent: None,
                     seq: 1,
                     space_after: true,
+                    style: 0,
+                    form: 0,
                 },
                 layout::Glyph {
                     x: f64::NAN,
@@ -755,8 +827,11 @@ mod tests {
                     accent: None,
                     seq: 2,
                     space_after: false,
+                    style: 0,
+                    form: 0,
                 },
             ],
+            graphics: Vec::new(),
         };
         let map = from_pages(&[page]);
         assert_eq!(map.pages.len(), 1);
@@ -787,6 +862,7 @@ mod tests {
     /// a running header, then the rest of the sentence.
     fn two_page_map(tail_word: &str, head_word: &str) -> PdfMap {
         PdfMap {
+            version: VERSION,
             pages: vec![
                 page(0, vec![
                     line(&["Earlier", "methods", "need", "many", "views."], 72.0, 120.0),

@@ -6,6 +6,18 @@ export const BAR_H = 48
 
 type Pos = { s: string; dy: number }
 
+/**
+ * Set to the paper's id when switching between its text and its PDF: the view that opens then goes to
+ * where the other one was, not to the latest bookmark as when a paper is opened.
+ */
+export const handoff: { docId: string | null } = { docId: null }
+export function takeHandoff(docId: string): boolean {
+  const mine = handoff.docId === docId
+  // Read twice when React mounts a view twice in development, so it is cleared a moment later.
+  if (mine) window.setTimeout(() => (handoff.docId = null), 400)
+  return mine
+}
+
 export const posKey = (id: string) => `openpaper.pos.${id}`
 
 /**

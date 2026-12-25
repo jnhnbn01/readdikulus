@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, type PaperStorage, type StorageClearTarget, type StorageSummary } from './api'
 import { t, useT } from './i18n'
@@ -198,10 +199,7 @@ export function StorageDialog({
                 <button
                   type="button"
                   disabled={!!busy || summary.imagesBytes === 0}
-                  onClick={() => void runClear('images')}
-                >
-                  {busy === 'images' ? t('Clearing…') : t('Clear')}
-                </button>
+                  onClick={() => void runClear('images')} className="ico" title={busy === 'images' ? t('Clearing…') : t('Clear')} aria-label={busy === 'images' ? t('Clearing…') : t('Clear')}><Glyph name="trash" busy={busy === 'images'} /></button>
               </div>
 
               <div className="storage-action-row">
@@ -212,10 +210,7 @@ export function StorageDialog({
                 <button
                   type="button"
                   disabled={!!busy}
-                  onClick={() => void runClear('memory')}
-                >
-                  {busy === 'memory' ? t('Clearing…') : t('Refresh')}
-                </button>
+                  onClick={() => void runClear('memory')} className="ico" title={busy === 'memory' ? t('Clearing…') : t('Refresh')} aria-label={busy === 'memory' ? t('Clearing…') : t('Refresh')}><Glyph name="refresh" busy={busy === 'memory'} /></button>
               </div>
 
               <div className="storage-action-row">
@@ -226,10 +221,7 @@ export function StorageDialog({
                 <button
                   type="button"
                   disabled={!!busy || summary.aiCacheBytes === 0}
-                  onClick={() => void runClear('ai')}
-                >
-                  {busy === 'ai' ? t('Clearing…') : t('Clear')}
-                </button>
+                  onClick={() => void runClear('ai')} className="ico" title={busy === 'ai' ? t('Clearing…') : t('Clear')} aria-label={busy === 'ai' ? t('Clearing…') : t('Clear')}><Glyph name="trash" busy={busy === 'ai'} /></button>
               </div>
 
               <div className="storage-action-row">
@@ -248,10 +240,7 @@ export function StorageDialog({
                   <button
                     type="button"
                     disabled={!!busy || summary.translationsBytes === 0}
-                    onClick={() => setConfirming('translations')}
-                  >
-                    {busy === 'translations' ? t('Clearing…') : t('Clear')}
-                  </button>
+                    onClick={() => setConfirming('translations')} className="ico" title={busy === 'translations' ? t('Clearing…') : t('Clear')} aria-label={busy === 'translations' ? t('Clearing…') : t('Clear')}><Glyph name="trash" busy={busy === 'translations'} /></button>
                 )}
               </div>
 
@@ -270,12 +259,9 @@ export function StorageDialog({
                 ) : (
                   <button
                     type="button"
-                    className="danger-outline"
+                    className="danger-outline ico"
                     disabled={!!busy || summary.papers.length === 0}
-                    onClick={() => setConfirming('all-papers')}
-                  >
-                    {busy === 'all-papers' ? t('Clearing…') : t('Clear all')}
-                  </button>
+                    onClick={() => setConfirming('all-papers')} title={busy === 'all-papers' ? t('Clearing…') : t('Clear all')} aria-label={busy === 'all-papers' ? t('Clearing…') : t('Clear all')}><Glyph name="trash" busy={busy === 'all-papers'} /></button>
                 )}
               </div>
             </div>
@@ -318,32 +304,33 @@ export function StorageDialog({
                       {p.imagesBytes > 0 && (
                         <button
                           type="button"
+                          className="ico"
+                          aria-label={t('Clear figure images for this paper')}
                           disabled={!!busy}
                           onClick={() => void runClear('images', p.id)}
                           title={t('Clear figure images for this paper')}
                         >
-                          {t('Clear fig.')}
+                          <Glyph name="imageOff" />
                         </button>
                       )}
                       {p.translationsBytes > 0 && (
                         <button
                           type="button"
+                          className="ico"
+                          aria-label={t('Clear translations for this paper')}
                           disabled={!!busy}
                           onClick={() => void runClear('translations', p.id)}
                           title={t('Clear translations for this paper')}
                         >
-                          {t('Clear tr.')}
+                          <Glyph name="translateOff" />
                         </button>
                       )}
                       <button
                         type="button"
-                        className="danger-outline"
+                        className="danger-outline ico"
                         disabled={!!busy}
                         onClick={() => void removePaper(p)}
-                        title={t('Remove local cache for this paper')}
-                      >
-                        {t('Remove')}
-                      </button>
+                        title={t('Remove local cache for this paper')} aria-label={t('Remove')}><Glyph name="trash" /></button>
                     </div>
                   </div>
                 ))
@@ -352,7 +339,7 @@ export function StorageDialog({
 
             <div className="storage-foot">
               <code className="storage-path" title={summary.dataDir}>{summary.dataDir}</code>
-              <button type="button" className="link" onClick={openFolder}>{t('Open folder')}</button>
+              <button type="button" className="link ico" onClick={openFolder} title={t('Open folder')} aria-label={t('Open folder')}><Glyph name="folder" /></button>
             </div>
           </>
         ) : null}

@@ -1,10 +1,13 @@
+import { Glyph } from './Glyph'
+import { defaultView, setDefaultView } from './defaultView'
+import { keepsAnswers, setKeepsAnswers } from './keepAnswers'
 import { useEffect, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
 import { api, errorText, type KeychainStatus, type Lang, type Language, type PromptId } from './api'
 import { copyToClipboard } from './citations'
 import { t, useT } from './i18n'
 import { CloseIcon } from './Icons'
-import { BrandMark } from './logos/BrandMark'
+import { BrandMark, BrandWord } from './logos/BrandMark'
 import { ModelDialog } from './Model'
 import { shortcut } from './platform'
 import { PromptHarnessPane, PromptNavIcon } from './PromptHarness'
@@ -164,6 +167,8 @@ function GeneralSettingsPane({
   useT()
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [readerLight, setReaderLight] = useState<boolean>(initialReaderLight)
+  const [openAs, setOpenAs] = useState(defaultView)
+  const [keepAnswers, setKeepAnswers] = useState(keepsAnswers)
   const [kc, setKc] = useState<KeychainStatus | null>(null)
   const [kcImporting, setKcImporting] = useState(false)
   const [backupMsg, setBackupMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -302,6 +307,50 @@ function GeneralSettingsPane({
 
         <div className="settings-row">
           <div className="settings-row-info">
+            <b>{t('Open papers as')}</b>
+            <span>{t('The PDF with its translation beside it, or the text and its translation in two columns.')}</span>
+          </div>
+          <div className="seg-control" role="radiogroup" aria-label={t('Open papers as')}>
+            {(['pdf', 'reader'] as const).map(v => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={openAs === v}
+                className={openAs === v ? 'on' : ''}
+                onClick={() => {
+                  setDefaultView(v)
+                  setOpenAs(v)
+                }}
+              >
+                {v === 'pdf' ? 'PDF' : t('Body')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row-info">
+            <b>{t('Keep answers about a passage as notes')}</b>
+            <span>{t('When you ask AI about selected text, its answer is boiled down to a note on that passage by itself.')}</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={keepAnswers}
+            className={`ui-switch${keepAnswers ? ' on' : ''}`}
+            onClick={() => {
+              setKeepsAnswers(!keepAnswers)
+              setKeepAnswers(!keepAnswers)
+            }}
+            aria-label={t('Keep answers about a passage as notes')}
+          >
+            <span className="ui-switch-thumb" />
+          </button>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row-info">
             <b>{t('Translation & app language')}</b>
           </div>
           <select
@@ -428,19 +477,13 @@ function GeneralSettingsPane({
                     setDiagCopied(true)
                     window.setTimeout(() => setDiagCopied(false), 1800)
                   })
-                }}
-              >
-                {diagCopied ? t('Copied') : t('Copy report')}
-              </button>
+                }} className="ico" title={diagCopied ? t('Copied') : t('Copy report')} aria-label={diagCopied ? t('Copied') : t('Copy report')}><Glyph name={diagCopied ? 'check' : 'copy'} /></button>
               <button
                 type="button"
                 onClick={() => {
                   const date = new Date().toISOString().slice(0, 10)
                   void api.saveTextFile(`readdikulus-diagnostics-${date}.md`, diagText, 'md').catch(() => {})
-                }}
-              >
-                {t('Save .md')}
-              </button>
+                }} className="ico" title={t('Save .md')} aria-label={t('Save .md')}><Glyph name="download" /></button>
             </div>
           </div>
         )}
@@ -531,15 +574,12 @@ function AboutSettingsPane() {
 
       <div className="about-hero">
         <div className="about-hero-mark" aria-hidden="true">
-          <BrandMark size={34} />
+          <BrandMark size={44} />
         </div>
         <div className="about-hero-body">
           <div className="about-hero-title">
-            <span className="brand-word">
-              <span className="brand-read">Read</span>
-              <span className="brand-rest">dikulus</span>
-            </span>
-            <span className="about-ver-pill">{appVersion ? `v${appVersion}` : 'v1.2.5'}</span>
+            <BrandWord />
+            <span className="about-ver-pill">{appVersion ? `v${appVersion}` : 'v1.3.5'}</span>
           </div>
           <p className="about-hero-sub">{t('AI-native research paper reader & knowledge IDE for macOS')}</p>
         </div>
@@ -559,7 +599,7 @@ function AboutSettingsPane() {
                     ? updateState.text
                     : appVersion
                       ? t('Current version: v{version}', { version: appVersion })
-                      : 'v1.2.5'}
+                      : 'v1.3.5'}
             </span>
           </div>
           <div className="settings-row-actions">
@@ -610,16 +650,13 @@ function AboutSettingsPane() {
             </button>
             <button
               type="button"
-              className="ui-btn about-copy-btn"
+              className="ui-btn about-copy-btn ico"
               onClick={() => {
                 void copyToClipboard('jnhnbn01@gmail.com').then(() => {
                   setEmailCopied(true)
                   window.setTimeout(() => setEmailCopied(false), 1600)
                 })
-              }}
-            >
-              {emailCopied ? t('Copied') : t('Copy')}
-            </button>
+              }} title={emailCopied ? t('Copied') : t('Copy')} aria-label={emailCopied ? t('Copied') : t('Copy')}><Glyph name={emailCopied ? 'check' : 'copy'} /></button>
           </div>
         </div>
         <div className="settings-row">

@@ -1,6 +1,8 @@
+import { Glyph } from './Glyph'
 import { useEffect, useMemo, useState } from 'react'
 import { api, type ActiveTranslation, type UsageSummary, type UsageTotals } from './api'
 import { clearAiLog, useAiActivity, type AiKind, type AiLogEntry } from './activity'
+import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { formatTokens } from './StatusBar'
 
@@ -20,12 +22,15 @@ const KIND_LABEL: Record<string, string> = {
   summary: 'Summary',
   gloss: 'Explain selection',
   compare: 'Compare papers',
-  artifact: 'Artifact',
   glossary: 'Glossary',
   translate: 'Translation',
   roadmap: 'Roadmap',
   search: 'AI search',
   library: 'Library Q&A',
+  equation: 'Equation',
+  guide: 'Reading guide',
+  note: 'Answer to note',
+  code: 'Paper and code',
   other: 'Other',
 }
 const kindLabel = (k: AiKind | string) => t(KIND_LABEL[k] ?? 'Other')
@@ -186,18 +191,15 @@ export function BottomPanel({
               </div>
               <button
                 type="button"
-                className="bp-link"
+                className="bp-link ico"
                 onClick={() => {
                   clearAiLog()
                   void api.usageClear().then(() => setUsage(null)).catch(() => {})
-                }}
-              >
-                {t('Clear history')}
-              </button>
+                }} title={t('Clear history')} aria-label={t('Clear history')}><Glyph name="trash" /></button>
             </>
           )}
           <button type="button" className="bp-close" onClick={onClose} aria-label={t('Close panel')} title={t('Close panel')}>
-            ×
+            <CloseIcon size={12} />
           </button>
         </div>
       </header>
@@ -242,9 +244,7 @@ export function BottomPanel({
                   <span className="bp-usage-num">
                     {a.done}/{a.total}
                   </span>
-                  <button type="button" className="bp-action" onClick={() => void api.cancel(a.id, a.mode, a.lang).catch(() => {})}>
-                    {t('Stop')}
-                  </button>
+                  <button type="button" className="bp-action ico" onClick={() => void api.cancel(a.id, a.mode, a.lang).catch(() => {})} title={t('Stop')} aria-label={t('Stop')}><Glyph name="stop" /></button>
                 </li>
               ))}
               {pending.map(p => (
@@ -264,9 +264,7 @@ export function BottomPanel({
                     {!offline.online && ` · ${t('Offline')}`}
                     {offline.syncError && ` · ${offline.syncError}`}
                   </span>
-                  <button type="button" className="bp-action" disabled={offline.syncing || !offline.online} onClick={offline.syncNow}>
-                    {t('Sync now')}
-                  </button>
+                  <button type="button" className="bp-action ico" disabled={offline.syncing || !offline.online} onClick={offline.syncNow} title={t('Sync now')} aria-label={t('Sync now')}><Glyph name="refresh" /></button>
                 </li>
               )}
             </ul>
@@ -325,9 +323,7 @@ export function BottomPanel({
                         <div className="bp-log-body">
                           {e.answer ? <pre>{e.answer}</pre> : <span className="bp-detail">{t('No text was saved for this call.')}</span>}
                           {e.doc && e.doc !== docId && (
-                            <button type="button" className="bp-action" onClick={() => onOpenDoc(e.doc!)}>
-                              {t('Open paper')}
-                            </button>
+                            <button type="button" className="bp-action ico" onClick={() => onOpenDoc(e.doc!)} title={t('Open paper')} aria-label={t('Open paper')}><Glyph name="open" /></button>
                           )}
                         </div>
                       )}

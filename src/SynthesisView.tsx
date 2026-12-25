@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   api,
@@ -12,7 +13,7 @@ import {
   type ZoteroItem,
 } from './api'
 import { copyToClipboard } from './citations'
-import { ChevronDownIcon, PlusIcon } from './Icons'
+import { ChevronDownIcon, CloseIcon, ExternalIcon, PlusIcon, LibraryIcon } from './Icons'
 import { t, useT } from './i18n'
 import { modKey } from './platform'
 import { PromptFeedbackButton } from './PromptHarness'
@@ -434,13 +435,9 @@ export function SynthesisView({
             <div className="syn-pop-wrap">
               <button
                 type="button"
-                className="ui-btn primary syn-new-btn"
-                onClick={() => setOpenMenu(m => (m === 'new' ? null : 'new'))}
-              >
-                <PlusIcon size={13} />
-                <span>{t('New')}</span>
-                <ChevronDownIcon size={12} />
-              </button>
+                className="ui-btn primary syn-new-btn ico-menu"
+                onClick={() => setOpenMenu(m => (m === 'new' ? null : 'new'))} title={t('New')} aria-label={t('New')}><Glyph name="plus" />
+<ChevronDownIcon size={11} /></button>
               {openMenu === 'new' && (
                 <div className="matrix-pop syn-pop-left" role="menu">
                   <div className="matrix-pop-title">{t('Note templates')}</div>
@@ -510,7 +507,7 @@ export function SynthesisView({
                   title={t('Delete')}
                   aria-label={t('Delete')}
                 >
-                  ×
+                  <CloseIcon size={12} />
                 </button>
               </li>
             ))}
@@ -572,23 +569,17 @@ export function SynthesisView({
 
             <button
               type="button"
-              className={`ui-btn${dirty ? ' primary' : ''}`}
+              className={`ui-btn${dirty ? ' primary' : ''} ico`}
               disabled={!!busy}
               onClick={() => void saveCurrent()}
-              title="⌘S"
-            >
-              {busy === 'save' ? t('Saving…') : dirty ? `${t('Save')} •` : t('Save')}
-            </button>
+              title="⌘S" aria-label={busy === 'save' ? t('Saving…') : t('Save')}><Glyph name="save" busy={busy === 'save'} /></button>
 
             <div className="syn-pop-wrap">
               <button
                 type="button"
-                className={`ui-btn${openMenu === 'export' ? ' on' : ''}`}
-                onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))}
-              >
-                <span>{t('Export')}</span>
-                <ChevronDownIcon size={12} />
-              </button>
+                className={`ui-btn${openMenu === 'export' ? ' on' : ''} ico-menu`}
+                onClick={() => setOpenMenu(m => (m === 'export' ? null : 'export'))} title={t('Export')} aria-label={t('Export')}><Glyph name="download" />
+<ChevronDownIcon size={11} /></button>
               {openMenu === 'export' && (
                 <div className="matrix-pop" role="menu">
                   <button
@@ -621,10 +612,12 @@ export function SynthesisView({
 
             <button
               type="button"
-              className={`ui-btn${drawerOpen ? ' on' : ''}`}
+              className={`ui-btn${drawerOpen ? ' on' : ''} ico-menu`}
+              title={t('Sources')}
+              aria-label={t('Sources')}
               onClick={() => setDrawerOpen(v => !v)}
             >
-              {t('Sources')} ({paperIds.length})
+              <LibraryIcon size={14} /> <span>{paperIds.length}</span>
             </button>
           </div>
         </header>
@@ -949,7 +942,7 @@ export function SynthesisView({
                         title={t('Open paper')}
                         aria-label={t('Open paper')}
                       >
-                        ↗
+                        <ExternalIcon />
                       </button>
                     </div>
                   )
@@ -977,15 +970,12 @@ export function SynthesisView({
                           <span className="matrix-short-pill">{labelMap.get(paperId) ?? paperId}</span>
                           <button
                             type="button"
-                            className="syn-hl-insert"
+                            className="syn-hl-insert ico"
                             onClick={() => {
                               const quoteLine = ann.text.trim() ? `> ${ann.text.trim()}\n` : ''
                               const noteLine = ann.comment.trim() ? `${ann.comment.trim()} ` : ''
                               insertAtCursor(`\n${quoteLine}${noteLine}[[${paperId}|${anchor}]]\n`)
-                            }}
-                          >
-                            + {t('Insert')}
-                          </button>
+                            }} title={t('Insert')} aria-label={t('Insert')}><Glyph name="plus" /></button>
                         </div>
                         {ann.text && <blockquote className="syn-hl-quote">{ann.text}</blockquote>}
                         {ann.comment && <p className="syn-hl-comment">{ann.comment}</p>}

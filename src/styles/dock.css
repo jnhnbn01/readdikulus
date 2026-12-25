@@ -1,0 +1,200 @@
+/*
+ * The dock: one floating pill of flat controls. Nothing inside it has its own frame — a control
+ * shows it is on with a quiet fill, and groups are told apart by space.
+ */
+.reader-dock-wrap, .ws-dock-wrap {
+  position: absolute; bottom: 16px; transform: translateX(-50%); z-index: 15;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; overflow: visible; pointer-events: none;
+}
+.reader-dock-wrap {
+  left: calc((100% - var(--right-panels-w, 0px)) / 2);
+  bottom: calc(16px + var(--bottom-h, 0px));
+  max-width: calc(100% - var(--right-panels-w, 0px) - 20px);
+  transition: left .16s ease, max-width .16s ease;
+}
+.ws-dock-wrap { left: 50%; z-index: 16; max-width: calc(100% - 24px); }
+.reader-dock-wrap > *, .ws-dock-wrap > * { pointer-events: auto; }
+
+.reader-dock {
+  position: relative; display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 5px;
+  border-radius: 999px; background: var(--paper); box-shadow: var(--shadow);
+  transition: width .28s cubic-bezier(.22, 1, .36, 1), padding .24s ease, border-radius .24s ease;
+  animation: dock-in .18s ease-out;
+}
+.reader-dock.is-ask { padding: 5px 6px 5px 14px; min-height: 42px; }
+.dock-tools { display: flex; align-items: center; gap: 4px; min-width: 0; animation: dock-tools-restore .3s cubic-bezier(.22, 1, .36, 1); }
+.reader-dock-scroll { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.reader-dock-scroll::-webkit-scrollbar { display: none; }
+.reader-dock-scroll > * { flex: none; }
+.reader-dock-scroll.fade-left { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px); mask-image: linear-gradient(to right, transparent 0, #000 22px); }
+.reader-dock-scroll.fade-right { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 22px); mask-image: linear-gradient(to left, transparent 0, #000 22px); }
+.reader-dock-scroll.fade-left.fade-right { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); }
+.dock-sep { flex: none; width: 1px; height: 16px; margin: 0 4px; background: var(--line-2); }
+.dock-progress { gap: 2px; }
+
+/* Segments and buttons share one shape. */
+.reader-dock .view-switch, .reader-dock .cols-switch, .reader-dock .mode-switch {
+  display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: none;
+  transition: opacity .16s ease;
+}
+.reader-dock .view-switch button, .reader-dock .cols-switch button, .reader-dock .mode-switch button,
+.reader-dock .progress > button, .reader-dock .progress > .start > button, .reader-dock .dock-btn,
+.reader-dock .dock-easy-toggle, .dock-ai-trigger, .prompt-fb-trigger.in-dock {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 0; height: 32px; padding: 0 11px; border: 0; border-radius: 999px; background: none;
+  font-size: var(--fs-2); font-weight: 500; color: var(--text-2); white-space: nowrap;
+  transition: background .14s ease, color .14s ease, opacity .14s ease;
+}
+.reader-dock .view-switch button:hover:not(.on):not(:disabled), .reader-dock .cols-switch button:hover:not(.on):not(:disabled),
+.reader-dock .mode-switch button:hover:not(.on):not(:disabled), .reader-dock .progress > button:hover:not(:disabled):not(.primary),
+.reader-dock .progress > .start > button:hover:not(:disabled):not(.primary), .reader-dock .dock-btn:hover:not(:disabled):not(.on),
+.reader-dock .dock-easy-toggle:hover:not(:disabled):not(.on),
+.dock-ai-trigger:hover, .prompt-fb-trigger.in-dock:hover { background: var(--hover); color: var(--text); }
+.reader-dock .view-switch button.on, .reader-dock .cols-switch button.on, .reader-dock .mode-switch button.on,
+.reader-dock .dock-btn.active, .prompt-fb-trigger.in-dock.active { background: var(--press); color: var(--text); }
+.reader-dock .dock-split-btn.on, .reader-dock .dock-easy-toggle.on { background: var(--accent-soft); color: var(--accent); }
+.reader-dock .progress > button.primary, .reader-dock .progress > .start > button.primary { background: var(--ink); color: var(--on-ink); }
+.reader-dock .progress > button:disabled, .reader-dock .dock-btn:disabled, .reader-dock .dock-easy-toggle:disabled,
+.dock-ai-trigger:disabled, .reader-dock .mode-switch.disabled { opacity: .32; cursor: default; pointer-events: none; }
+.reader-dock .view-switch-icons button.icon, .reader-dock .cols-switch button.icon, .dock-icon-seg button.icon,
+.reader-dock .dock-icon-btn, .dock-ai-trigger, .prompt-fb-trigger.in-dock { width: 32px; padding: 0; }
+.reader-dock .dock-btn.dock-icon-btn { padding: 0; }
+.reader-dock .dock-icon-btn svg { flex: none; }
+.reader-dock .view-switch-icons button.icon svg { display: block; }
+.reader-dock .cols-switch button.icon svg { width: 16px; height: 13px; }
+.dock-refresh-btn.spinning svg { animation: spin .9s linear infinite; }
+.reader-dock .dock-cite-btn.copied { color: var(--ok); }
+.dock-ai-trigger { position: relative; }
+.dock-ai-trigger.has-chat { color: var(--accent); }
+.dock-ai-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--paper); animation: shimmer 1.2s ease-in-out infinite; }
+.dock-zoom-group button { min-width: 28px; padding: 0 6px !important; }
+.dock-zoom-group button.zoom-pct { min-width: 46px; font-variant-numeric: tabular-nums; }
+.dock-badge-count { font-size: var(--fs-1); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* How the paper is shown: a tray whose plate slides to the chosen view, --i of three. */
+.reader-dock .dock-seg { position: relative; gap: 0; padding: 3px; background: var(--hover); }
+.dock-seg::before {
+  content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 999px;
+  background: var(--paper); box-shadow: var(--shadow-1); transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .26s var(--ease-out);
+}
+.reader-dock .dock-seg button.icon { position: relative; width: 36px; height: 26px; color: var(--text-3); }
+.reader-dock .dock-seg button.icon:hover:not(.on):not(:disabled), .reader-dock .dock-seg button.icon.on { background: none; color: var(--text); }
+
+/* Text fields inside a dock */
+.dock-search-box {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; width: 150px; height: 32px; padding: 0 10px;
+  border-radius: 999px; background: var(--hover); color: var(--muted); transition: width .16s ease;
+}
+.dock-search-box:focus-within { width: 196px; color: var(--text); }
+.dock-search-box input, .dock-ask-bar input, .ai-dock-composer textarea {
+  flex: 1 1 auto; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-3); outline: none;
+}
+.dock-search-box input { font-size: var(--fs-2); }
+.dock-search-box input::placeholder, .dock-ask-bar input::placeholder, .ai-dock-composer textarea::placeholder { color: var(--placeholder); }
+.dock-search-clear, .dock-ask-close { flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.dock-ask-close { width: 28px; height: 28px; }
+.dock-search-clear:hover, .dock-ask-close:hover { background: var(--press); color: var(--text); }
+
+/* The dock turned into a question box, and the thread above it */
+.dock-ask-bar { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; min-width: 0; animation: dock-morph-expand .32s cubic-bezier(.22, 1, .36, 1); will-change: clip-path, transform, opacity; }
+.dock-ask-logo { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.dock-ask-bar input { height: 28px; padding: 0 2px; }
+.dock-ask-send { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); transition: opacity .12s ease; }
+.dock-ask-send:disabled { opacity: .25; }
+.dock-ask-chip { flex: none; height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text-2); font-size: var(--fs-2); font-weight: 500; white-space: nowrap; }
+.dock-ask-chip:hover:not(:disabled) { background: var(--press); color: var(--text); }
+.dock-chat {
+  width: min(560px, calc(100vw - 80px)); max-height: min(520px, calc(100vh - 150px)); display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); animation: dock-chat-in .22s cubic-bezier(.22, 1, .36, 1);
+}
+.dock-chat.wide { width: min(640px, calc(100vw - 80px)); max-height: min(620px, calc(100vh - 150px)); }
+.ai-dock-wrap { width: min(760px, calc(100% - 28px)); }
+.reader-dock.ai-dock { width: 100%; gap: 8px; padding: 6px; border-radius: 22px; overflow: visible !important; }
+.ai-dock-modes { flex: none; }
+.ai-dock-composer { flex: 1 1 auto; min-width: 150px; display: flex; align-items: center; gap: 6px; }
+.ai-dock-composer textarea { resize: none; line-height: 1.45; padding: 4px 6px; max-height: 84px; field-sizing: content; }
+
+/* Ghost of the outgoing face while the dock changes shape */
+.dock-ghost { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: inherit; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.dock-ghost.to-ask { animation: dock-ghost-to-ask .26s cubic-bezier(.4, 0, .2, 1) forwards; }
+.dock-ghost.to-tools { animation: dock-ghost-to-tools .22s cubic-bezier(.4, 0, .2, 1) forwards; }
+
+/* Menus above the dock */
+.dock-pop-anchor { position: absolute; bottom: calc(100% + 10px); transform: translateX(-50%); z-index: 32; }
+.dock-refresh-pop {
+  position: absolute; bottom: calc(100% + 10px); right: 0; z-index: 30; width: 272px; padding: 6px; display: flex; flex-direction: column; gap: 1px;
+  border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); animation: pop-in .12s var(--ease-out);
+}
+.dock-refresh-pop.dock-floating-pop { position: static; }
+.dock-refresh-pop button { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-1); background: none; text-align: left; color: var(--text); }
+.dock-refresh-pop button:hover:not(:disabled) { background: var(--hover); }
+.dock-refresh-pop button b { font-size: var(--fs-3); font-weight: 500; }
+.dock-refresh-pop button span { font-size: var(--fs-1); line-height: 1.4; color: var(--muted); }
+.dock-refresh-sep { height: 1px; margin: 5px 8px; background: var(--line); }
+.dock-refresh-pop button.dock-refresh-link { flex-direction: row; align-items: center; justify-content: space-between; min-height: 32px; }
+.dock-refresh-link-left { display: inline-flex; align-items: center; gap: 9px; }
+.dock-refresh-pop button.dock-refresh-link span { font-size: var(--fs-3); color: var(--text); }
+.dock-refresh-pop button.dock-refresh-link svg { color: var(--muted); }
+.dock-refresh-pop button.dock-refresh-link.copied span { color: var(--ok); }
+.dock-cite-pop { min-width: 228px; }
+.dock-cite-styles { display: flex; gap: 2px; margin: 4px 2px 2px; padding: 3px; border-radius: var(--r-2); background: var(--hover); }
+.dock-cite-styles button { flex: 1; align-items: center; padding: 5px 6px; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.dock-cite-styles button:hover:not(:disabled) { background: var(--paper); color: var(--text); }
+.dock-cite-styles button.copied { background: var(--ink); color: var(--on-ink); }
+
+/* ---- Section marks on the right edge ---- */
+.edge-toc { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); z-index: 31; display: flex; align-items: center; padding: 10px 2px; }
+.edge-toc-rail { display: flex; flex-direction: column; align-items: flex-end; padding: 8px 4px; min-width: 38px; max-height: min(56vh, calc(100vh - 250px)); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.edge-toc-rail::-webkit-scrollbar { display: none; }
+.edge-toc-rail.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px); mask-image: linear-gradient(to bottom, transparent 0, #000 24px); }
+.edge-toc-rail.fade-bottom { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 24px); mask-image: linear-gradient(to top, transparent 0, #000 24px); }
+.edge-toc-rail.fade-top.fade-bottom { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); }
+.edge-toc-bm-dot { flex-shrink: 0; display: grid; place-items: center; padding: 3px 2px 5px; border: 0; background: none; color: var(--accent); }
+.edge-toc-bar-btn { flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; width: 38px; height: 9px; padding: 0; border: 0; background: none; }
+.edge-toc-bar { display: block; border-radius: 999px; background: var(--placeholder); transform-origin: right center; transition: width .12s cubic-bezier(.22, 1, .36, 1), height .12s ease, background .12s ease, opacity .12s ease; }
+.edge-toc-bar-btn.active .edge-toc-bar, .edge-toc-bar-btn.crest .edge-toc-bar { background: var(--accent); }
+.edge-toc-pop {
+  position: absolute; right: calc(100% + 4px); top: 50%; transform: translateY(-50%) translateX(6px); width: 256px; max-height: min(68vh, 520px); overflow-y: auto;
+  padding: 8px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease;
+}
+.edge-toc:hover .edge-toc-pop, .edge-toc:focus-within .edge-toc-pop { opacity: 1; pointer-events: auto; transform: translateY(-50%); }
+.edge-toc-section + .edge-toc-section { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.edge-toc-title { display: flex; align-items: center; gap: 5px; padding: 2px 8px 5px; font-size: var(--fs-1); font-weight: 500; color: var(--muted); }
+.edge-toc-title span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.edge-toc-list { display: flex; flex-direction: column; gap: 1px; }
+.edge-toc-item { width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-1); background: none; text-align: left; font-size: var(--fs-2); line-height: 1.35; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.edge-toc-item.lv-3 { padding-left: 20px; }
+.edge-toc-item.lv-4 { padding-left: 32px; color: var(--muted); }
+.edge-toc-item:hover, .edge-toc-item.hovered { background: var(--hover); color: var(--text); }
+.edge-toc-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.edge-toc-bm-row { display: flex; align-items: center; gap: 2px; }
+.edge-toc-item.bm { flex: 1; min-width: 0; color: var(--text); }
+.edge-toc-bm-x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); font-size: var(--fs-3); opacity: 0; }
+.edge-toc-bm-row:hover .edge-toc-bm-x, .edge-toc-bm-x:focus-visible { opacity: 1; }
+.edge-toc-bm-x:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+
+/* ---- Translation progress, top right ---- */
+.tr-dock { position: fixed; right: 24px; top: 62px; z-index: 25; width: 304px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); transition: right .18s ease; }
+.tr-dock.shifted { right: calc(var(--right-panels-w) + 24px); }
+.tr-dock-pill { width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 999px; font-size: var(--fs-2); font-weight: 500; color: var(--text); }
+.tr-dock-pill-text { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-dock-head, .tr-dock-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tr-dock-title { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.tr-dock-count, .tr-dock-sub { font-size: var(--fs-1); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tr-dock-min { display: grid; place-items: center; width: 22px; height: 22px; margin-right: -5px; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); }
+.tr-dock-min:hover { background: var(--hover); color: var(--text); }
+.tr-dock-list { display: flex; flex-direction: column; gap: 14px; max-height: 240px; overflow-y: auto; }
+.tr-dock-item { display: flex; flex-direction: column; gap: 6px; }
+.tr-dock-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tr-dock-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: var(--fs-3); font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-dock-name:hover:not(:disabled) { color: var(--accent); }
+.tr-dock-pct { font-size: var(--fs-2); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tr-dock-bar { height: 3px; border-radius: 999px; background: var(--press); overflow: hidden; }
+.tr-dock-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .25s ease; }
+
+.working-spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--accent) 22%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-ghost { display: none; }
+  .reader-dock, .dock-tools, .dock-ask-bar, .dock-chat { animation: none; transition: none; }
+}

@@ -1,10 +1,10 @@
 // AI work started from this window: what is running now, and a log of finished questions,
-// summaries, explanations and artifacts with their answers, so earlier answers can be reopened.
+// summaries and explanations with their answers, so earlier answers can be reopened.
 // Token estimates come from the backend's usage ledger (`api.usageSummary`); this log keeps the text.
 
 import { useSyncExternalStore } from 'react'
 
-export type AiKind = 'ask' | 'summary' | 'gloss' | 'compare' | 'artifact' | 'glossary' | 'translate' | 'roadmap' | 'search' | 'library' | 'other'
+export type AiKind = 'ask' | 'summary' | 'gloss' | 'compare' | 'glossary' | 'translate' | 'roadmap' | 'search' | 'library' | 'guide' | 'code' | 'note' | 'other'
 
 export type AiTask = { id: number; kind: AiKind; doc: string | null; title: string; startedAt: number }
 

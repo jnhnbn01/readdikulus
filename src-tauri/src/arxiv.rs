@@ -33,6 +33,23 @@ pub fn find_id_in_text(text: &str) -> Option<String> {
         .map(|m| m.as_str().to_string())
 }
 
+/// The arXiv version of the PDF whose first page has this text. A page can also mention some other
+/// paper's id, so the title has to be on it.
+pub fn fetch_for_first_page(page: &str) -> Option<Doc> {
+    fetch_html_only(&find_id_in_text(page)?).filter(|d| title_is_on_page(&d.title, page))
+}
+
+/// Whether the words of a title are on a page, however the page breaks or spaces them.
+pub fn title_is_on_page(title: &str, page: &str) -> bool {
+    let squash = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let page = squash(&crate::model::normalize(page));
+    // Math in a title is only a `⟦M0⟧` mark here.
+    let title: String = title.split('⟦').enumerate().map(|(i, s)| if i == 0 { s } else { s.split_once('⟧').map_or(s, |p| p.1) }).collect();
+    let words: Vec<String> = title.split(|c: char| !c.is_alphanumeric()).map(squash).filter(|w| w.chars().count() >= 3).collect();
+    let found = words.iter().filter(|w| page.contains(w.as_str())).count();
+    words.is_empty() || found * 5 >= words.len() * 4
+}
+
 /// Fetches the official BibTeX entry for an arXiv paper from `https://arxiv.org/bibtex/<id>`.
 pub fn fetch_bibtex(id: &str) -> Option<String> {
     let bare = id.trim().trim_end_matches(|c: char| c.is_whitespace());
@@ -623,6 +640,8 @@ fn block(b: &mut Builder, e: ElementRef, base: &Url, links: &HtmlLinks) {
     if name == "math" && e.value().attr("display") == Some("block") {
         b.blocks.push(Block::Equation {
             tex: vec![normalize(&math_tex(&e))],
+            image: None,
+            read: false,
         });
         register_elem_anchors(b, e, start_idx, false);
         return;
@@ -698,10 +717,23 @@ fn block(b: &mut Builder, e: ElementRef, base: &Url, links: &HtmlLinks) {
 fn equation(b: &mut Builder, e: ElementRef) {
     let row_sel = Selector::parse("tr.ltx_eqn_row").unwrap();
     let math_sel = Selector::parse("math").unwrap();
+    // A side of the equation that is only a word (`\textrm{Read}`) comes as plain text, not as math.
+    let part_sel = Selector::parse("math, .ltx_markedasmath").unwrap();
     let tag_sel = Selector::parse(".ltx_tag_equation").unwrap();
     let mut tex = Vec::new();
     for row in e.select(&row_sel) {
-        let parts: Vec<String> = row.select(&math_sel).map(|m| math_tex(&m)).collect();
+        let parts: Vec<String> = row
+            .select(&part_sel)
+            .filter_map(|m| {
+                if m.value().name() == "math" {
+                    return Some(math_tex(&m));
+                }
+                let words = m.text().collect::<String>();
+                let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+                let plain = !words.is_empty() && !words.contains(['\\', '{', '}', '$', '%', '#', '&', '_', '^', '~']);
+                (plain && m.select(&math_sel).next().is_none()).then(|| format!("\\text{{{words}}}"))
+            })
+            .collect();
         if parts.is_empty() {
             continue;
         }
@@ -726,7 +758,7 @@ fn equation(b: &mut Builder, e: ElementRef) {
             .collect();
     }
     if !tex.is_empty() {
-        b.blocks.push(Block::Equation { tex });
+        b.blocks.push(Block::Equation { tex, image: None, read: false });
     }
 }
 
@@ -1450,6 +1482,25 @@ mod tests {
     use crate::model::Block;
 
     #[test]
+    fn words_beside_an_equation_are_kept() {
+        let html = r#"<article class="ltx_document"><h1 class="ltx_title ltx_title_document">T</h1><section class="ltx_section"><h2 class="ltx_title ltx_title_section">1 A</h2>
+<div class="ltx_para"><p class="ltx_p">Some text that comes before the equation.</p><table class="ltx_equationgroup"><tbody><tr class="ltx_equation ltx_eqn_row">
+<td class="ltx_eqn_cell"><span class="ltx_text ltx_markedasmath">Read</span></td><td class="ltx_eqn_cell"><math alttext="\displaystyle:a\rightarrow b."></math></td>
+<td><span class="ltx_tag ltx_tag_equation">(1)</span></td></tr></tbody></table></div></section></article>"#;
+        let doc = parse_html(html, &Url::parse("https://arxiv.org/html/2101.00001").unwrap()).unwrap().finish("arxiv-2101.00001".into(), "arXiv:2101.00001");
+        let tex = doc.blocks.iter().find_map(|b| if let Block::Equation { tex, .. } = b { Some(tex.clone()) } else { None }).unwrap();
+        assert_eq!(tex, [r"\text{Read} \displaystyle:a\rightarrow b. \tag{1}"]);
+    }
+
+    #[test]
+    fn an_id_on_the_first_page_counts_only_with_its_title() {
+        let page = "GR00T 2: Scaling Robot Foun-\ndation Models for Dexterity\nWe follow π0 (arXiv:2410.24164).";
+        assert!(title_is_on_page("GR00T 2: Scaling Robot Foundation Models for Dexterity", page));
+        assert!(title_is_on_page("Scaling Robot Foundation Models ⟦M0⟧", page));
+        assert!(!title_is_on_page("A Vision-Language-Action Flow Model for General Robot Control", page));
+    }
+
+    #[test]
     fn parses_ids_and_urls() {
         for (input, want) in [
             ("1706.03762", Some("1706.03762")),
@@ -1514,7 +1565,7 @@ mod tests {
             panic!()
         };
         assert_eq!(unit.sentences, vec!["See Fig. 1 for details."]);
-        let Block::Equation { tex } = &b.blocks[5] else {
+        let Block::Equation { tex, .. } = &b.blocks[5] else {
             panic!()
         };
         assert_eq!(tex, &vec!["a=b \\tag{1}".to_string()]);

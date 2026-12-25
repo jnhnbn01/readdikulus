@@ -38,6 +38,28 @@ static double font_size_at(
     return *cachedSize;
 }
 
+/// Where the character(s) at `seq` are drawn. `characterBoundsAtIndex:` counts characters differently
+/// from `string` (about one more a line), so its boxes belong to other characters; a selection uses
+/// the indexes of `string`.
+static CGRect bounds_of_sequence(PDFPage *page, NSRange seq) {
+    PDFSelection *sel = [page selectionForRange:seq];
+    if (sel == nil) {
+        return CGRectZero;
+    }
+    CGRect box = [sel boundsForPage:page];
+    // One letter of a ligature selects all of it: give each letter its share of the width.
+    if ([sel numberOfTextRangesOnPage:page] == 1) {
+        NSRange got = [sel rangeAtIndex:0 onPage:page];
+        if (got.length > seq.length && got.length <= 4 && got.location <= seq.location
+            && NSMaxRange(seq) <= NSMaxRange(got)) {
+            double part = box.size.width / (double)got.length;
+            box.origin.x += part * (double)(seq.location - got.location);
+            box.size.width = part * (double)seq.length;
+        }
+    }
+    return box;
+}
+
 static void emit_range_glyphs(
     PDFPage *page,
     NSString *str,
@@ -88,7 +110,7 @@ static void emit_range_glyphs(
             continue;
         }
 
-        CGRect bounds = [page characterBoundsAtIndex:seq.location];
+        CGRect bounds = bounds_of_sequence(page, seq);
         if (!(bounds.size.width > 0.0 || bounds.size.height > 0.0)) {
             i = NSMaxRange(seq);
             continue;
@@ -334,321 +356,33 @@ int openpaper_pdfkit_extract(
     }
 }
 
-// ---- Embedded native macOS PDFView (Apple PDFKit / Preview.app engine) ----------------------
-
-static NSString *const kReaddikulusPdfViewId = @"ReaddikulusNativePdfView";
-
-static PDFView *find_embedded_pdfview(NSView *content) {
-    if (!content) return nil;
-    for (NSView *sub in content.subviews) {
-        if ([sub.identifier isEqualToString:kReaddikulusPdfViewId] && [sub isKindOfClass:[PDFView class]]) {
-            return (PDFView *)sub;
-        }
+/// Opens a PDF for [`openpaper_pdfkit_render_crop`]. `pdf_bytes` must outlive the document, which
+/// `openpaper_pdfkit_close` frees.
+void *openpaper_pdfkit_open(const uint8_t *pdf_bytes, size_t pdf_len) {
+    if (pdf_bytes == NULL || pdf_len == 0) {
+        return NULL;
     }
-    return nil;
-}
-
-static NSRect dom_rect_to_nsrect(NSView *content, double x, double y, double w, double h) {
-    CGFloat cw = fmax(0.0, (CGFloat)w);
-    CGFloat ch = fmax(0.0, (CGFloat)h);
-    CGFloat cx = (CGFloat)x;
-    CGFloat winH = content.bounds.size.height;
-    CGFloat cy = content.isFlipped ? (CGFloat)y : (winH - (CGFloat)y - ch);
-    return NSMakeRect(cx, cy, cw, ch);
-}
-
-static NSColor *pdfview_bg_color(int dark) {
-    if (dark) {
-        return [NSColor colorWithSRGBRed:0.11 green:0.115 blue:0.125 alpha:1.0];
-    }
-    return [NSColor colorWithSRGBRed:0.935 green:0.94 blue:0.95 alpha:1.0];
-}
-
-/// Embeds or updates an Apple PDFKit PDFView directly inside the Tauri NSWindow.
-/// Must be called on the macOS main thread. Returns the document page count, or 0 on error.
-int openpaper_pdfview_open(
-    void *ns_window_ptr,
-    const char *path_utf8,
-    double x,
-    double y,
-    double w,
-    double h,
-    int dark
-) {
-    if (!ns_window_ptr || !path_utf8) return 0;
     @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        NSView *content = win.contentView;
-        if (!content) return 0;
-
-        NSString *path = [NSString stringWithUTF8String:path_utf8];
-        if (!path || path.length == 0) return 0;
-        NSURL *url = [NSURL fileURLWithPath:path];
-        PDFDocument *doc = [[PDFDocument alloc] initWithURL:url];
-        if (!doc) return 0;
-        if (doc.isLocked && ![doc unlockWithPassword:@""]) return 0;
-        NSUInteger count = doc.pageCount;
-        if (count == 0) return 0;
-
-        PDFView *pdfView = find_embedded_pdfview(content);
-        if (!pdfView) {
-            pdfView = [[PDFView alloc] initWithFrame:dom_rect_to_nsrect(content, x, y, w, h)];
-            pdfView.identifier = kReaddikulusPdfViewId;
-            pdfView.displayMode = kPDFDisplaySinglePageContinuous;
-            pdfView.displaysPageBreaks = YES;
-            pdfView.pageBreakMargins = NSEdgeInsetsMake(10.0, 14.0, 10.0, 14.0);
-            pdfView.displayBox = kPDFDisplayBoxCropBox;
-            pdfView.interpolationQuality = kPDFInterpolationQualityHigh;
-            pdfView.wantsLayer = YES;
-            if (pdfView.layer) {
-                pdfView.layer.cornerRadius = 10.0;
-                pdfView.layer.masksToBounds = YES;
-            }
-            [content addSubview:pdfView positioned:NSWindowAbove relativeTo:nil];
-        }
-
-        pdfView.backgroundColor = pdfview_bg_color(dark);
-        pdfView.frame = dom_rect_to_nsrect(content, x, y, w, h);
-        pdfView.document = doc;
-        pdfView.autoScales = YES;
-        pdfView.hidden = (w < 20.0 || h < 20.0);
-        return (int)count;
+        NSData *data = [NSData dataWithBytesNoCopy:(void *)pdf_bytes length:pdf_len freeWhenDone:NO];
+        PDFDocument *doc = data ? [[PDFDocument alloc] initWithData:data] : nil;
+        if (!doc || (doc.isLocked && ![doc unlockWithPassword:@""])) return NULL;
+        return (void *)CFBridgingRetain(doc);
     }
 }
 
-/// Repositions, hides/shows, and re-themes the embedded native PDFView. Must run on main thread.
-void openpaper_pdfview_set_frame(
-    void *ns_window_ptr,
-    double x,
-    double y,
-    double w,
-    double h,
-    int hidden,
-    int dark
-) {
-    if (!ns_window_ptr) return;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView) return;
-        pdfView.backgroundColor = pdfview_bg_color(dark);
-        if (hidden || w < 20.0 || h < 20.0) {
-            pdfView.hidden = YES;
-            return;
-        }
-        pdfView.frame = dom_rect_to_nsrect(win.contentView, x, y, w, h);
-        pdfView.hidden = NO;
-    }
-}
-
-/// Adjusts zoom on the embedded native PDFView: +1 zoom in, -1 zoom out, 0 fit-to-width.
-void openpaper_pdfview_zoom(void *ns_window_ptr, int action) {
-    if (!ns_window_ptr) return;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView) return;
-        if (action == 0) {
-            pdfView.autoScales = YES;
-        } else if (action > 0) {
-            pdfView.autoScales = NO;
-            [pdfView zoomIn:nil];
-        } else {
-            pdfView.autoScales = NO;
-            [pdfView zoomOut:nil];
-        }
-    }
-}
-
-/// Closes and removes the embedded native PDFView from the window. Must run on main thread.
-void openpaper_pdfview_close(void *ns_window_ptr) {
-    if (!ns_window_ptr) return;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView) return;
-        pdfView.document = nil;
-        [pdfView removeFromSuperview];
-    }
-}
-
-static NSColor *color_from_hex(NSString *hex, CGFloat alpha) {
-    unsigned int rgb = 0xffd400;
-    if (hex && hex.length == 7 && [hex hasPrefix:@"#"]) {
-        NSScanner *sc = [NSScanner scannerWithString:[hex substringFromIndex:1]];
-        [sc scanHexInt:&rgb];
-    }
-    CGFloat r = ((rgb >> 16) & 0xff) / 255.0;
-    CGFloat g = ((rgb >> 8) & 0xff) / 255.0;
-    CGFloat b = (rgb & 0xff) / 255.0;
-    return [NSColor colorWithSRGBRed:r green:g blue:b alpha:alpha];
-}
-
-/// Reads the active text selection from the embedded native PDFView as JSON:
-/// `{"text":"...","pageIndex":0,"pageLabel":"1","rects":[[x0,y0,x1,y1],...]}`.
-/// Must run on the macOS main thread.
-int openpaper_pdfview_get_selection(
-    void *ns_window_ptr,
-    int clear_after,
-    void *ctx,
-    OpenPaperTextCb text_cb
-) {
-    if (!ns_window_ptr || !text_cb) return 0;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView || !pdfView.document) return 0;
-        PDFSelection *sel = pdfView.currentSelection;
-        if (!sel) return 0;
-        NSString *text = [[sel string] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (!text || text.length == 0) return 0;
-        NSArray<PDFPage *> *pages = sel.pages;
-        if (!pages || pages.count == 0) return 0;
-        PDFPage *firstPage = pages[0];
-        NSUInteger pageIdx = [pdfView.document indexForPage:firstPage];
-        if (pageIdx == NSNotFound) return 0;
-        NSString *pageLabel = firstPage.label ?: [NSString stringWithFormat:@"%lu", (unsigned long)(pageIdx + 1)];
-
-        NSMutableArray *rects = [NSMutableArray array];
-        NSArray<PDFSelection *> *lines = [sel selectionsByLine];
-        if (lines && lines.count > 0) {
-            for (PDFSelection *line in lines) {
-                if (![line.pages containsObject:firstPage]) continue;
-                CGRect b = [line boundsForPage:firstPage];
-                if (b.size.width > 0.5 && b.size.height > 0.5) {
-                    [rects addObject:@[
-                        @(b.origin.x),
-                        @(b.origin.y),
-                        @(b.origin.x + b.size.width),
-                        @(b.origin.y + b.size.height)
-                    ]];
-                }
-            }
-        }
-        if (rects.count == 0) {
-            CGRect b = [sel boundsForPage:firstPage];
-            if (b.size.width > 0.5 && b.size.height > 0.5) {
-                [rects addObject:@[
-                    @(b.origin.x),
-                    @(b.origin.y),
-                    @(b.origin.x + b.size.width),
-                    @(b.origin.y + b.size.height)
-                ]];
-            }
-        }
-
-        // A selection that runs onto the next page: keep that page's lines too, so the highlight
-        // covers only the selected text there instead of being cut off at the page break.
-        NSMutableArray *nextRects = [NSMutableArray array];
-        if (pages.count >= 2 && lines) {
-            PDFPage *nextPage = pages[1];
-            if ([pdfView.document indexForPage:nextPage] == pageIdx + 1) {
-                for (PDFSelection *line in lines) {
-                    if (![line.pages containsObject:nextPage] || [line.pages containsObject:firstPage]) continue;
-                    CGRect b = [line boundsForPage:nextPage];
-                    if (b.size.width > 0.5 && b.size.height > 0.5) {
-                        [nextRects addObject:@[
-                            @(b.origin.x),
-                            @(b.origin.y),
-                            @(b.origin.x + b.size.width),
-                            @(b.origin.y + b.size.height)
-                        ]];
-                    }
-                }
-            }
-        }
-
-        NSMutableDictionary *payload = [@{
-            @"text": text,
-            @"pageIndex": @(pageIdx),
-            @"pageLabel": pageLabel,
-            @"rects": rects,
-        } mutableCopy];
-        if (nextRects.count > 0) payload[@"nextPageRects"] = nextRects;
-        NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
-        if (!json || json.length == 0) return 0;
-        text_cb(ctx, (const char *)json.bytes, (size_t)json.length);
-        if (clear_after) {
-            [pdfView clearSelection];
-        }
-        return 1;
-    }
-}
-
-/// Overlays synced highlight/underline annotations onto the embedded native PDFView pages.
-/// Must run on the macOS main thread.
-void openpaper_pdfview_set_annotations(void *ns_window_ptr, const char *json_utf8) {
-    if (!ns_window_ptr || !json_utf8) return;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView || !pdfView.document) return;
-        PDFDocument *doc = pdfView.document;
-
-        // Remove previous Readdikulus overlay annotations.
-        NSUInteger pageCount = doc.pageCount;
-        for (NSUInteger i = 0; i < pageCount; i++) {
-            PDFPage *page = [doc pageAtIndex:i];
-            if (!page) continue;
-            NSArray<PDFAnnotation *> *existing = [page.annotations copy];
-            for (PDFAnnotation *a in existing) {
-                if ([a.userName isEqualToString:@"readdikulus"]) {
-                    [page removeAnnotation:a];
-                }
-            }
-        }
-
-        NSData *data = [NSData dataWithBytes:json_utf8 length:strlen(json_utf8)];
-        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![parsed isKindOfClass:[NSArray class]]) return;
-
-        for (id entry in (NSArray *)parsed) {
-            if (![entry isKindOfClass:[NSDictionary class]]) continue;
-            NSDictionary *d = (NSDictionary *)entry;
-            NSNumber *pIdxNum = d[@"pageIndex"];
-            NSArray *rects = d[@"rects"];
-            if (![pIdxNum isKindOfClass:[NSNumber class]] || ![rects isKindOfClass:[NSArray class]]) continue;
-            NSUInteger pIdx = pIdxNum.unsignedIntegerValue;
-            if (pIdx >= pageCount) continue;
-            PDFPage *page = [doc pageAtIndex:pIdx];
-            if (!page) continue;
-
-            NSString *kind = [d[@"type"] isKindOfClass:[NSString class]] ? d[@"type"] : @"highlight";
-            NSString *hex = [d[@"color"] isKindOfClass:[NSString class]] ? d[@"color"] : @"#ffd400";
-            NSString *subtype = [kind isEqualToString:@"underline"]
-                ? PDFAnnotationSubtypeUnderline
-                : PDFAnnotationSubtypeHighlight;
-            NSColor *col = color_from_hex(hex, [kind isEqualToString:@"underline"] ? 0.92 : 0.42);
-
-            for (id rObj in rects) {
-                if (![rObj isKindOfClass:[NSArray class]]) continue;
-                NSArray *r = (NSArray *)rObj;
-                if (r.count < 4) continue;
-                double x0 = [r[0] doubleValue];
-                double y0 = [r[1] doubleValue];
-                double x1 = [r[2] doubleValue];
-                double y1 = [r[3] doubleValue];
-                if (!(x1 > x0 && y1 > y0)) continue;
-                CGRect bounds = CGRectMake(x0, y0, x1 - x0, y1 - y0);
-                PDFAnnotation *ann = [[PDFAnnotation alloc] initWithBounds:bounds
-                                                                   forType:subtype
-                                                            withProperties:nil];
-                ann.color = col;
-                ann.userName = @"readdikulus";
-                [page addAnnotation:ann];
-            }
-        }
-        [pdfView setNeedsDisplay:YES];
+void openpaper_pdfkit_close(void *doc) {
+    if (doc != NULL) {
+        CFRelease(doc);
     }
 }
 
 /// Renders a top-down crop rectangle `(crop_x, crop_y, crop_w, crop_h)` in PDF points from
-/// `page_index` of `pdf_bytes` at `scale` DPI factor, trims excess pure-white outer margins,
-/// encodes to JPEG, and delivers the bytes to `bytes_cb`. Returns 1 on success, 0 on failure
-/// or if the cropped region is blank.
+/// `page_index` of an opened PDF at `scale` DPI factor, trims excess pure-white outer margins,
+/// encodes it (PNG when `png` is set, else JPEG), and delivers the bytes to `bytes_cb`. Returns 1
+/// on success, 0 on failure or if the cropped region is blank.
 int openpaper_pdfkit_render_crop(
-    const uint8_t *pdf_bytes,
-    size_t pdf_len,
+    void *document,
+    int png,
     size_t page_index,
     double crop_x,
     double crop_y,
@@ -658,18 +392,14 @@ int openpaper_pdfkit_render_crop(
     void *ctx,
     OpenPaperBytesCb bytes_cb
 ) {
-    if (pdf_bytes == NULL || pdf_len == 0 || bytes_cb == NULL) {
+    if (document == NULL || bytes_cb == NULL) {
         return 0;
     }
-    if (!(crop_w >= 20.0 && crop_h >= 20.0 && scale > 0.2)) {
+    if (!(crop_w >= 8.0 && crop_h >= 8.0 && scale > 0.2)) {
         return 0;
     }
     @autoreleasepool {
-        NSData *data = [NSData dataWithBytesNoCopy:(void *)pdf_bytes length:pdf_len freeWhenDone:NO];
-        if (!data) return 0;
-        PDFDocument *doc = [[PDFDocument alloc] initWithData:data];
-        if (!doc) return 0;
-        if (doc.isLocked && ![doc unlockWithPassword:@""]) return 0;
+        PDFDocument *doc = (__bridge PDFDocument *)document;
         if (page_index >= doc.pageCount) return 0;
         PDFPage *page = [doc pageAtIndex:page_index];
         if (!page) return 0;
@@ -679,11 +409,11 @@ int openpaper_pdfkit_render_crop(
         double ph = media.size.height;
         if (!(pw > 20.0 && ph > 20.0)) return 0;
 
-        double x0 = fmax(0.0, fmin(crop_x, pw - 20.0));
-        double y0 = fmax(0.0, fmin(crop_y, ph - 20.0));
+        double x0 = fmax(0.0, fmin(crop_x, pw - 8.0));
+        double y0 = fmax(0.0, fmin(crop_y, ph - 8.0));
         double cw = fmin(crop_w, pw - x0);
         double ch = fmin(crop_h, ph - y0);
-        if (!(cw >= 20.0 && ch >= 20.0)) return 0;
+        if (!(cw >= 8.0 && ch >= 8.0)) return 0;
 
         double maxDim = fmax(cw, ch);
         double effScale = scale;
@@ -744,7 +474,7 @@ int openpaper_pdfkit_render_crop(
                 }
             }
         }
-        if (nonWhite < 160 || maxX <= minX || maxY <= minY) {
+        if (nonWhite < 60 || maxX <= minX || maxY <= minY) {
             return 0;
         }
 
@@ -779,69 +509,12 @@ int openpaper_pdfkit_render_crop(
             }
         }
 
-        NSData *jpeg = [outRep representationUsingType:NSBitmapImageFileTypeJPEG
-                                            properties:@{ NSImageCompressionFactor: @(0.90) }];
+        NSData *jpeg = png
+            ? [outRep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+            : [outRep representationUsingType:NSBitmapImageFileTypeJPEG
+                                   properties:@{ NSImageCompressionFactor: @(0.90) }];
         if (!jpeg || jpeg.length == 0) return 0;
         bytes_cb(ctx, (const uint8_t *)jpeg.bytes, (size_t)jpeg.length);
-        return 1;
-    }
-}
-
-// ---- Reader <-> PDF position sync ----------------------------------------------------------
-
-/// Scrolls the embedded PDFView to the first of `needles_json` (a JSON array of short phrases,
-/// best first) found in the document, and briefly selects it. Returns the 1-based page number,
-/// or 0 when none is found. Must run on the macOS main thread.
-int openpaper_pdfview_find(void *ns_window_ptr, const char *needles_json) {
-    if (!ns_window_ptr || !needles_json) return 0;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView || !pdfView.document) return 0;
-        NSData *data = [NSData dataWithBytes:needles_json length:strlen(needles_json)];
-        NSArray *needles = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![needles isKindOfClass:[NSArray class]]) return 0;
-        NSStringCompareOptions opts = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
-        for (id item in needles) {
-            if (![item isKindOfClass:[NSString class]] || [(NSString *)item length] < 6) continue;
-            PDFSelection *hit = [pdfView.document findString:(NSString *)item fromSelection:nil withOptions:opts];
-            if (!hit || hit.pages.count == 0) continue;
-            PDFPage *page = hit.pages[0];
-            [pdfView setCurrentSelection:hit animate:YES];
-            [pdfView goToSelection:hit];
-            NSUInteger idx = [pdfView.document indexForPage:page];
-            return idx == NSNotFound ? 1 : (int)idx + 1;
-        }
-        return 0;
-    }
-}
-
-/// Text from the top of the visible area of the embedded PDFView down to the end of that page,
-/// as JSON `{"pageIndex":n,"text":"..."}` (text capped at 2000 characters). Must run on main thread.
-int openpaper_pdfview_visible_text(void *ns_window_ptr, void *ctx, OpenPaperTextCb text_cb) {
-    if (!ns_window_ptr || !text_cb) return 0;
-    @autoreleasepool {
-        NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
-        PDFView *pdfView = find_embedded_pdfview(win.contentView);
-        if (!pdfView || !pdfView.document) return 0;
-        NSRect b = pdfView.bounds;
-        NSPoint top = NSMakePoint(NSMidX(b), pdfView.isFlipped ? NSMinY(b) + 24 : NSMaxY(b) - 24);
-        PDFPage *page = [pdfView pageForPoint:top nearest:YES];
-        if (!page) page = pdfView.currentPage;
-        if (!page) return 0;
-        NSRect box = [page boundsForBox:kPDFDisplayBoxCropBox];
-        NSPoint pp = [pdfView convertPoint:top toPage:page];
-        CGFloat y = fmin(NSMaxY(box), fmax(NSMinY(box), pp.y));
-        PDFSelection *sel = [page selectionForRect:NSMakeRect(NSMinX(box), NSMinY(box), box.size.width, y - NSMinY(box))];
-        NSString *text = sel.string;
-        if (!text || text.length < 40) text = page.string;
-        if (!text) return 0;
-        if (text.length > 2000) text = [text substringToIndex:2000];
-        NSUInteger idx = [pdfView.document indexForPage:page];
-        NSDictionary *payload = @{ @"pageIndex": @(idx == NSNotFound ? 0 : idx), @"text": text };
-        NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
-        if (!json || json.length == 0) return 0;
-        text_cb(ctx, (const char *)json.bytes, (size_t)json.length);
         return 1;
     }
 }

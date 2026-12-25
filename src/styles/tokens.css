@@ -1,0 +1,130 @@
+/*
+ * Design tokens — the only place colours, type sizes, radii and shadows are defined.
+ *
+ * The idea: a quiet reading room. All chrome (top bar, rail, sidebar, status bar) shares one ground;
+ * the work sits on it as a single sheet of paper. Ink is for actions, cobalt only for selection and
+ * links, and the serif only for the paper's own words — its titles and original text.
+ */
+:root {
+  /* Type: six sizes, three weights (400 / 500 / 600). */
+  --fs-1: 11px;
+  --fs-2: 12px;
+  --fs-3: 13px;
+  --fs-4: 15px;
+  --fs-5: 18px;
+  --fs-6: 22px;
+  --sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Segoe UI', 'Malgun Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI', sans-serif;
+  --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --en-size: 15.5px;
+  --tr-size: 15px;
+
+  /* Shape: controls, cards, floating surfaces. Anything rounder is a full pill. */
+  --r-1: 6px;
+  --r-2: 8px;
+  --r-3: 12px;
+
+  --ease-out: cubic-bezier(.22, .8, .24, 1);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+
+  /* Derived, so they follow whichever palette is active. */
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --hover: color-mix(in srgb, var(--text) 5.5%, transparent);
+  --press: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+/* Light. Also applied to the paper itself when it is kept light inside a dark app. */
+:root,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .reader,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .roadmap,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-stage,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .edge-toc {
+  --ground: #e9ebef;
+  --bg: #ffffff;
+  --paper: #ffffff;
+  --side: #f5f6f8;
+  --text: #15171c;
+  --text-2: #434852;
+  --text-3: #5d636f;
+  --muted: #6b717d;
+  --placeholder: #9096a1;
+  --en: #23262d;
+  --tr: #2b2f37;
+  --ink: #15171c;
+  --on-ink: #ffffff;
+  --accent: #1d4fd7;
+  --brand: #1d4fd7;
+  --ok: #1a7f52;
+  --warn: #9a5b00;
+  --danger: #c2362b;
+  --update: var(--accent);
+  --og: #0a74d6;
+  --og-card: #0a66c2;
+  --line: rgba(21, 28, 45, .085);
+  --line-2: rgba(21, 28, 45, .15);
+  --rule: rgba(21, 28, 45, .24);
+  --thumb: rgba(21, 28, 45, .18);
+  --hl: #fff0a8;
+  --pending: #eff1f4;
+  --figure-bg: transparent;
+  /* Light falls from above: a hairline, a contact shadow, and a wide soft one for what floats. */
+  --shadow-1: 0 0 0 .5px rgba(21, 28, 45, .08), 0 1px 1px rgba(21, 28, 45, .04), 0 1px 3px rgba(21, 28, 45, .07);
+  --shadow: 0 0 0 .5px rgba(21, 28, 45, .08), 0 1px 2px rgba(21, 28, 45, .05), 0 6px 14px -4px rgba(21, 28, 45, .08), 0 18px 40px -12px rgba(21, 28, 45, .2);
+  --shadow-modal: 0 0 0 .5px rgba(21, 28, 45, .08), 0 8px 24px -8px rgba(21, 28, 45, .12), 0 40px 96px -24px rgba(21, 28, 45, .4);
+  --scrim: rgba(32, 37, 50, .28);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --ground: #0e0f12;
+  --bg: #17181c;
+  --paper: #202227;
+  --side: #1b1d21;
+  --text: #eceef2;
+  --text-2: #bcc1ca;
+  --text-3: #a0a6b1;
+  --muted: #9097a3;
+  --placeholder: #747b87;
+  --en: #dcdfe5;
+  --tr: #dfe2e8;
+  --ink: #eceef2;
+  --on-ink: #15171c;
+  --accent: #86a8ff;
+  --brand: #86a8ff;
+  --ok: #63c796;
+  --warn: #e3b15c;
+  --danger: #f0897d;
+  --og: #5aaeff;
+  --og-card: #0a66c2;
+  --line: rgba(226, 233, 250, .085);
+  --line-2: rgba(226, 233, 250, .15);
+  --rule: rgba(226, 233, 250, .24);
+  --thumb: rgba(226, 233, 250, .2);
+  --hl: #4b4018;
+  --pending: rgba(226, 233, 250, .07);
+  /* Paper figures are drawn for white pages; give them one so dark lines stay visible. */
+  --figure-bg: #eceef1;
+  --shadow-1: 0 0 0 .5px rgba(226, 233, 250, .12), 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow: 0 0 0 .5px rgba(226, 233, 250, .13), inset 0 .5px 0 rgba(226, 233, 250, .07), 0 4px 12px -2px rgba(0, 0, 0, .4), 0 20px 44px -10px rgba(0, 0, 0, .65);
+  --shadow-modal: 0 0 0 .5px rgba(226, 233, 250, .14), 0 32px 80px -16px rgba(0, 0, 0, .8);
+  --scrim: rgba(0, 0, 0, .55);
+  color-scheme: dark;
+}
+:root.theme-switching *, :root.theme-switching *::before, :root.theme-switching *::after { transition: none !important; }
+
+/* Paper kept light inside a dark app. */
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell { background: #fff; min-height: 100%; }
+/* The scrollbar gutter belongs to the page, not to the dark app around it. */
+:root[data-theme='dark'][data-reader-light='1'] .main:has(> .reader-shell, > * > .reader-shell) { background: #fff; scrollbar-color: rgba(0, 0, 0, .22) transparent; }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .reader,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .roadmap,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-stage,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane { background: var(--bg); color: var(--text); }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .figure-thumb { padding: 0; }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .ann-mark.ann-highlight {
+  background: color-mix(in srgb, var(--ann-color, #ffd400) 42%, transparent);
+}
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell { background: var(--bg); color: var(--text); }

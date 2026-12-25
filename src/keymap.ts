@@ -21,6 +21,8 @@ export type CommandId =
   | 'readingBoard'
   | 'togglePinTab'
   | 'detachTab'
+  | 'nextKeySentence'
+  | 'prevKeySentence'
 
 /** Label keys go through `t()` where they are shown. */
 export const COMMANDS: { id: CommandId; label: string; combo: string }[] = [
@@ -30,7 +32,7 @@ export const COMMANDS: { id: CommandId; label: string; combo: string }[] = [
   { id: 'findInPaper', label: 'Find in current paper', combo: 'Mod+F' },
   { id: 'toggleZen', label: 'Toggle focus mode', combo: 'Mod+Shift+Enter' },
   { id: 'toggleBottomPanel', label: 'Toggle bottom panel (problems, tasks, activity)', combo: 'Mod+J' },
-  { id: 'toggleInspector', label: 'Toggle right inspector panel', combo: 'Mod+.' },
+  { id: 'toggleInspector', label: 'Show or hide notes and paper info', combo: 'Mod+.' },
   { id: 'toggleSidebar', label: 'Show or hide sidebar', combo: 'Mod+B' },
   { id: 'toggleSplit', label: 'Toggle split view', combo: 'Mod+\\' },
   { id: 'focusAi', label: 'Focus floating AI chat dock', combo: 'Mod+L' },
@@ -38,6 +40,8 @@ export const COMMANDS: { id: CommandId; label: string; combo: string }[] = [
   { id: 'togglePinTab', label: 'Pin or unpin the current tab', combo: 'Mod+Shift+P' },
   { id: 'detachTab', label: 'Move the current tab to a new window', combo: 'Mod+Shift+N' },
   { id: 'readingBoard', label: 'Open the reading board', combo: 'Mod+Shift+R' },
+  { id: 'nextKeySentence', label: 'Next key sentence', combo: 'Mod+Alt+Down' },
+  { id: 'prevKeySentence', label: 'Previous key sentence', combo: 'Mod+Alt+Up' },
   { id: 'toggleTheme', label: 'Toggle Light / Dark theme', combo: 'Mod+Shift+L' },
 ]
 

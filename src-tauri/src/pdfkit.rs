@@ -38,48 +38,11 @@ mod imp {
             ctx: *mut c_void,
             text_cb: TextCb,
         ) -> i32;
-        fn openpaper_pdfview_open(
-            ns_window: *mut c_void,
-            path_utf8: *const std::ffi::c_char,
-            x: f64,
-            y: f64,
-            w: f64,
-            h: f64,
-            dark: i32,
-        ) -> i32;
-        fn openpaper_pdfview_set_frame(
-            ns_window: *mut c_void,
-            x: f64,
-            y: f64,
-            w: f64,
-            h: f64,
-            hidden: i32,
-            dark: i32,
-        );
-        fn openpaper_pdfview_zoom(ns_window: *mut c_void, action: i32);
-        fn openpaper_pdfview_close(ns_window: *mut c_void);
-        fn openpaper_pdfview_get_selection(
-            ns_window: *mut c_void,
-            clear_after: i32,
-            ctx: *mut c_void,
-            text_cb: TextCb,
-        ) -> i32;
-        fn openpaper_pdfview_set_annotations(
-            ns_window: *mut c_void,
-            json_utf8: *const std::ffi::c_char,
-        );
-        fn openpaper_pdfview_find(
-            ns_window: *mut c_void,
-            needles_json: *const std::ffi::c_char,
-        ) -> i32;
-        fn openpaper_pdfview_visible_text(
-            ns_window: *mut c_void,
-            ctx: *mut c_void,
-            text_cb: TextCb,
-        ) -> i32;
+        fn openpaper_pdfkit_open(pdf_bytes: *const u8, pdf_len: usize) -> *mut c_void;
+        fn openpaper_pdfkit_close(doc: *mut c_void);
         fn openpaper_pdfkit_render_crop(
-            pdf_bytes: *const u8,
-            pdf_len: usize,
+            document: *mut c_void,
+            png: i32,
             page_index: usize,
             crop_x: f64,
             crop_y: f64,
@@ -96,7 +59,7 @@ mod imp {
         out.pages.push(Page {
             width,
             height,
-            glyphs: Vec::new(),
+            ..Default::default()
         });
     }
 
@@ -133,6 +96,8 @@ mod imp {
             accent: None,
             seq,
             space_after: false,
+            style: 0,
+            form: 0,
         });
     }
 
@@ -206,190 +171,6 @@ mod imp {
         (ok != 0).then_some(out)
     }
 
-    pub fn pdfview_open(
-        window: &tauri::WebviewWindow,
-        path: &std::path::Path,
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-        dark: bool,
-    ) -> Result<usize, String> {
-        let c_path = std::ffi::CString::new(path.to_string_lossy().as_bytes())
-            .map_err(|_| "Invalid PDF path".to_string())?;
-        let win = window.clone();
-        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<usize, String>>(1);
-        window
-            .run_on_main_thread(move || {
-                let res = match win.ns_window() {
-                    Ok(ns_win) => {
-                        let count = unsafe {
-                            openpaper_pdfview_open(
-                                ns_win,
-                                c_path.as_ptr(),
-                                x,
-                                y,
-                                w,
-                                h,
-                                i32::from(dark),
-                            )
-                        };
-                        if count > 0 {
-                            Ok(count as usize)
-                        } else {
-                            Err("Couldn't open PDF in native viewer".into())
-                        }
-                    }
-                    Err(_) => Err("Window unavailable".into()),
-                };
-                let _ = tx.send(res);
-            })
-            .map_err(|_| "Couldn't schedule native PDF viewer".to_string())?;
-        rx.recv()
-            .map_err(|_| "Native PDF viewer did not respond".to_string())?
-    }
-
-    pub fn pdfview_set_frame(
-        window: &tauri::WebviewWindow,
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-        hidden: bool,
-        dark: bool,
-    ) {
-        let win = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(ns_win) = win.ns_window() {
-                unsafe {
-                    openpaper_pdfview_set_frame(
-                        ns_win,
-                        x,
-                        y,
-                        w,
-                        h,
-                        i32::from(hidden),
-                        i32::from(dark),
-                    );
-                }
-            }
-        });
-    }
-
-    pub fn pdfview_zoom(window: &tauri::WebviewWindow, action: i32) {
-        let win = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(ns_win) = win.ns_window() {
-                unsafe {
-                    openpaper_pdfview_zoom(ns_win, action);
-                }
-            }
-        });
-    }
-
-    pub fn pdfview_close(window: &tauri::WebviewWindow) {
-        let win = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(ns_win) = win.ns_window() {
-                unsafe {
-                    openpaper_pdfview_close(ns_win);
-                }
-            }
-        });
-    }
-
-    pub fn pdfview_get_selection(
-        window: &tauri::WebviewWindow,
-        clear_after: bool,
-    ) -> Result<Option<String>, String> {
-        let win = window.clone();
-        let (tx, rx) = std::sync::mpsc::sync_channel::<Option<String>>(1);
-        window
-            .run_on_main_thread(move || {
-                let mut out = String::new();
-                let res = match win.ns_window() {
-                    Ok(ns_win) => {
-                        let ok = unsafe {
-                            openpaper_pdfview_get_selection(
-                                ns_win,
-                                i32::from(clear_after),
-                                (&mut out as *mut String).cast::<c_void>(),
-                                on_first_page_text,
-                            )
-                        };
-                        (ok != 0 && !out.is_empty()).then_some(out)
-                    }
-                    Err(_) => None,
-                };
-                let _ = tx.send(res);
-            })
-            .map_err(|_| "Couldn't read native PDF selection".to_string())?;
-        rx.recv()
-            .map_err(|_| "Native PDF viewer did not respond".to_string())
-    }
-
-    /// Runs `f` with the window's NSWindow on the main thread and waits for its answer.
-    fn on_main<T: Send + 'static>(
-        window: &tauri::WebviewWindow,
-        f: impl FnOnce(*mut c_void) -> T + Send + 'static,
-        fallback: T,
-    ) -> Result<T, String> {
-        let win = window.clone();
-        let (tx, rx) = std::sync::mpsc::sync_channel::<T>(1);
-        window
-            .run_on_main_thread(move || {
-                let res = match win.ns_window() {
-                    Ok(ns_win) => f(ns_win),
-                    Err(_) => fallback,
-                };
-                let _ = tx.send(res);
-            })
-            .map_err(|_| "Native PDF viewer did not respond".to_string())?;
-        rx.recv_timeout(std::time::Duration::from_secs(8))
-            .map_err(|_| "Native PDF viewer did not respond".to_string())
-    }
-
-    pub fn pdfview_find(window: &tauri::WebviewWindow, needles_json: String) -> Result<u32, String> {
-        let c_json = std::ffi::CString::new(needles_json).map_err(|_| "Bad search text".to_string())?;
-        on_main(
-            window,
-            move |ns_win| unsafe { openpaper_pdfview_find(ns_win, c_json.as_ptr()).max(0) as u32 },
-            0,
-        )
-    }
-
-    pub fn pdfview_visible_text(window: &tauri::WebviewWindow) -> Result<Option<String>, String> {
-        on_main(
-            window,
-            |ns_win| {
-                let mut out = String::new();
-                let ok = unsafe {
-                    openpaper_pdfview_visible_text(
-                        ns_win,
-                        (&mut out as *mut String).cast::<c_void>(),
-                        on_first_page_text,
-                    )
-                };
-                (ok != 0 && !out.is_empty()).then_some(out)
-            },
-            None,
-        )
-    }
-
-    pub fn pdfview_set_annotations(window: &tauri::WebviewWindow, json: String) {
-        let Ok(c_json) = std::ffi::CString::new(json) else {
-            return;
-        };
-        let win = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(ns_win) = win.ns_window() {
-                unsafe {
-                    openpaper_pdfview_set_annotations(ns_win, c_json.as_ptr());
-                }
-            }
-        });
-    }
-
     extern "C" fn on_bytes(ctx: *mut c_void, ptr: *const u8, len: usize) {
         if ptr.is_null() || len == 0 {
             return;
@@ -399,36 +180,48 @@ mod imp {
         out.extend_from_slice(slice);
     }
 
-    pub fn render_crop_jpeg(
-        pdf_bytes: &[u8],
-        page_index: usize,
-        crop_x: f64,
-        crop_y: f64,
-        crop_w: f64,
-        crop_h: f64,
-        scale: f64,
-    ) -> Option<Vec<u8>> {
-        if pdf_bytes.is_empty() {
-            return None;
+    /// A PDF opened for rendering.
+    pub struct Renderer<'a> {
+        doc: *mut c_void,
+        _bytes: std::marker::PhantomData<&'a [u8]>,
+    }
+
+    impl<'a> Renderer<'a> {
+        pub fn new(bytes: &'a [u8]) -> Option<Self> {
+            let doc = unsafe { openpaper_pdfkit_open(bytes.as_ptr(), bytes.len()) };
+            (!doc.is_null()).then_some(Renderer { doc, _bytes: std::marker::PhantomData })
         }
-        let mut out = Vec::new();
-        let ok = unsafe {
-            openpaper_pdfkit_render_crop(
-                pdf_bytes.as_ptr(),
-                pdf_bytes.len(),
-                page_index,
-                crop_x,
-                crop_y,
-                crop_w,
-                crop_h,
-                scale,
-                (&mut out as *mut Vec<u8>).cast::<c_void>(),
-                on_bytes,
-            )
-        };
-        (ok != 0 && !out.is_empty()).then_some(out)
+
+        /// Draws the rectangle `[x0, y0, x1, y1]` (points, down from the page's top) of a page as
+        /// a trimmed PNG or JPEG.
+        pub fn crop(&self, page: usize, [x0, y0, x1, y1]: [f64; 4], scale: f64, png: bool) -> Option<Vec<u8>> {
+            let mut out = Vec::new();
+            let ok = unsafe {
+                openpaper_pdfkit_render_crop(
+                    self.doc,
+                    i32::from(png),
+                    page,
+                    x0,
+                    y0,
+                    x1 - x0,
+                    y1 - y0,
+                    scale,
+                    (&mut out as *mut Vec<u8>).cast::<c_void>(),
+                    on_bytes,
+                )
+            };
+            (ok != 0 && !out.is_empty()).then_some(out)
+        }
+    }
+
+    impl Drop for Renderer<'_> {
+        fn drop(&mut self) {
+            unsafe { openpaper_pdfkit_close(self.doc) }
+        }
     }
 }
+
+pub use imp::Renderer;
 
 /// Fast plain-text read of page 1 only (used to detect an embedded `arXiv:` ID without parsing
 /// every page's glyphs).
@@ -440,142 +233,6 @@ pub fn first_page_text(bytes: &[u8]) -> Option<String> {
 /// Returns `None` on non-macOS platforms or when the PDF cannot be opened.
 pub fn extract(bytes: &[u8]) -> Option<ExtractedPdf> {
     imp::extract(bytes)
-}
-
-/// Opens a PDF file inside an embedded native macOS `PDFView` positioned at `(x, y, w, h)` in window points.
-pub fn pdfview_open(
-    window: &tauri::WebviewWindow,
-    path: &std::path::Path,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    dark: bool,
-) -> Result<usize, String> {
-    imp::pdfview_open(window, path, x, y, w, h, dark)
-}
-
-/// Updates the embedded native `PDFView` frame, visibility, and background theme.
-pub fn pdfview_set_frame(
-    window: &tauri::WebviewWindow,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    hidden: bool,
-    dark: bool,
-) {
-    imp::pdfview_set_frame(window, x, y, w, h, hidden, dark)
-}
-
-/// Adjusts zoom on the embedded native `PDFView` (`1` = zoom in, `-1` = zoom out, `0` = fit width).
-pub fn pdfview_zoom(window: &tauri::WebviewWindow, action: i32) {
-    imp::pdfview_zoom(window, action)
-}
-
-/// Closes and removes the embedded native `PDFView` from the window.
-pub fn pdfview_close(window: &tauri::WebviewWindow) {
-    imp::pdfview_close(window)
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct PdfSelection {
-    pub text: String,
-    pub page_index: usize,
-    pub page_label: String,
-    pub rects: Vec<[f64; 4]>,
-    /// Line rectangles on the following page when the selection runs over a page break.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub next_page_rects: Vec<[f64; 4]>,
-}
-
-/// Reads the user's current text selection from the embedded native `PDFView`.
-pub fn pdfview_get_selection(
-    window: &tauri::WebviewWindow,
-    clear_after: bool,
-) -> Result<Option<PdfSelection>, String> {
-    let Some(json) = imp::pdfview_get_selection(window, clear_after)? else {
-        return Ok(None);
-    };
-    serde_json::from_str(&json)
-        .map(Some)
-        .map_err(|_| "Couldn't parse PDF selection".to_string())
-}
-
-/// Scrolls the embedded `PDFView` to the first phrase of `needles` found in the PDF; returns its
-/// 1-based page, or 0 when none matched.
-pub fn pdfview_find(window: &tauri::WebviewWindow, needles: &[String]) -> Result<u32, String> {
-    let json = serde_json::to_string(needles).map_err(|_| "Bad search text".to_string())?;
-    imp::pdfview_find(window, json)
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct PdfVisibleText {
-    pub page_index: usize,
-    pub text: String,
-}
-
-/// Text from the top of the visible part of the embedded `PDFView`, for syncing the reader to it.
-pub fn pdfview_visible_text(window: &tauri::WebviewWindow) -> Result<Option<PdfVisibleText>, String> {
-    let Some(json) = imp::pdfview_visible_text(window)? else {
-        return Ok(None);
-    };
-    serde_json::from_str(&json)
-        .map(Some)
-        .map_err(|_| "Couldn't read the PDF page".to_string())
-}
-
-/// Syncs highlight/underline overlay annotations onto the embedded native `PDFView`.
-pub fn pdfview_set_annotations(
-    window: &tauri::WebviewWindow,
-    anns: &[crate::annotations::Annotation],
-) {
-    let items: Vec<serde_json::Value> = anns
-        .iter()
-        .filter(|a| {
-            matches!(
-                a.annotation_type,
-                crate::annotations::AnnotationType::Highlight
-                    | crate::annotations::AnnotationType::Underline
-            )
-        })
-        .flat_map(|a| {
-            let mut out = Vec::new();
-            let Some(pos) = a.position.as_ref() else { return out };
-            let mut push = |page: usize, rects: Option<&Vec<[f64; 4]>>| {
-                if let Some(rects) = rects.filter(|r| !r.is_empty()) {
-                    out.push(serde_json::json!({
-                        "type": a.annotation_type.as_str(),
-                        "color": a.color,
-                        "pageIndex": page,
-                        "rects": rects,
-                    }));
-                }
-            };
-            push(pos.page_index, pos.rects.as_ref());
-            // The part of a highlight that runs onto the next page.
-            push(pos.page_index + 1, pos.next_page_rects.as_ref());
-            out
-        })
-        .collect();
-    if let Ok(json) = serde_json::to_string(&items) {
-        imp::pdfview_set_annotations(window, json);
-    }
-}
-
-/// Renders a top-down crop rectangle `(x, y, w, h)` in PDF points from `page_index` to a trimmed JPEG.
-pub fn render_crop_jpeg(
-    pdf_bytes: &[u8],
-    page_index: usize,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    scale: f64,
-) -> Option<Vec<u8>> {
-    imp::render_crop_jpeg(pdf_bytes, page_index, x, y, w, h, scale)
 }
 
 #[derive(Clone, Debug)]
@@ -763,7 +420,7 @@ pub fn extract_figure_images_by_captions(
     if targets.is_empty() || pdf_bytes.is_empty() {
         return out;
     }
-    let Some(extracted) = extract(pdf_bytes) else {
+    let (Some(extracted), Some(renderer)) = (extract(pdf_bytes), Renderer::new(pdf_bytes)) else {
         return out;
     };
     let page_lines: Vec<Vec<VisualLine>> = extracted
@@ -910,15 +567,7 @@ pub fn extract_figure_images_by_captions(
         if fig_y1 - fig_y0 < 40.0 {
             continue;
         }
-        if let Some(jpeg) = render_crop_jpeg(
-            pdf_bytes,
-            p_idx,
-            crop_x0,
-            fig_y0,
-            crop_x1 - crop_x0,
-            fig_y1 - fig_y0,
-            2.2,
-        ) {
+        if let Some(jpeg) = renderer.crop(p_idx, [crop_x0, fig_y0, crop_x1, fig_y1], 2.2, false) {
             let b64 = base64::engine::general_purpose::STANDARD.encode(jpeg);
             out.insert(*block_idx, format!("data:image/jpeg;base64,{b64}"));
         }

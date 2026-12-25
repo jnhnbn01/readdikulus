@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import changelog from '../CHANGELOG.md?raw'
 import { t, useT } from './i18n'
+import { inline } from './render'
 
 const SEEN_KEY = 'openpaper.seenVersion'
 const SHOW_FOR = 9000
+const NO_MATH: string[] = []
 
 export type Notes = { version: string; items: string[] }
 
@@ -115,7 +117,7 @@ export function PatchNotes() {
       </div>
       <ul>
         {notes.items.map((item, i) => (
-          <li key={i}>{t(item)}</li>
+          <li key={i} dangerouslySetInnerHTML={{ __html: inline(t(item), NO_MATH) }} />
         ))}
       </ul>
       {/* Restarts with each pause, so the bar always shows a full countdown. */}

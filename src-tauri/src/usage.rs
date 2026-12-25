@@ -21,7 +21,7 @@ pub struct Entry {
     /// Milliseconds since the Unix epoch, when the call finished.
     pub at: u64,
     pub doc: Option<String>,
-    /// The feature: `translate`, `ask`, `summary`, `gloss`, `artifact`, `roadmap`, `compare`, …
+    /// The feature: `translate`, `ask`, `summary`, `gloss`, `roadmap`, `compare`, …
     pub kind: String,
     pub model: String,
     pub tokens_in: u64,

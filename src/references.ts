@@ -187,7 +187,18 @@ function splitMergedRefs(text: string): string[] {
  * keys) and cross-references (`Fig. 2`, `Table 1`, `Sec. 3.1`, `Eq. (1)`) render as clickable links
  * that jump smoothly to the exact target.
  */
+const indexes = new WeakMap<Doc, ReferenceIndex>()
+
+/** The paper's references and numbered parts. Worked out once per paper; several views ask for it. */
 export function buildReferenceIndex(doc: Doc): ReferenceIndex {
+  const known = indexes.get(doc)
+  if (known) return known
+  const made = indexReferences(doc)
+  indexes.set(doc, made)
+  return made
+}
+
+function indexReferences(doc: Doc): ReferenceIndex {
   const byNum = new Map<number, RefEntry>()
   const byBlockIndex = new Map<number, RefBlockDisplay>()
   const exactTagMap = new Map<string, number>()

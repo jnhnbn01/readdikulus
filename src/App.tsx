@@ -1,20 +1,29 @@
+import { Glyph } from './Glyph'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api, arxivDocId, arxivIdOf, errorText, looksLikeArxivId, looksLikePaperLink, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Meta, type Mode, type PaperNote, type PaperResource, type PromptId, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
+import { api, arxivDocId, arxivIdOf, errorText, isOldPdfReading, looksLikeArxivId, looksLikePaperLink, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Meta, type Mode, type PaperNote, type PaperResource, type PromptId, type RefCard, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
+import { createPortal } from 'react-dom'
 import { Reader, type Cols } from './Reader'
 import { SearchResults, type SearchState } from './Search'
 import type { ChatState } from './Ai'
 import type { RoadmapState } from './Roadmap'
-import { DockAssistantBar, DockAssistantChat, DockedAssistantPane, FloatingAssistant, SelectionAsk, useAsk, useMorphDockWidth } from './Assistant'
+import { DockAssistantBar, DockAssistantChat, DockedAssistantPane, FloatingAssistant, SelectionAsk, useAsk, useMorphDockWidth, type Keeper, type Kept } from './Assistant'
+import { keepsAnswers } from './keepAnswers'
 import { ProblemNotice, QuickModelMenu, modelLogo } from './Model'
 import { Logo } from './logos'
-import { BrandMark } from './logos/BrandMark'
-import { AddToZoteroDialog, clearZoteroClientCache, ZOTERO_DUPLICATES_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL, ZoteroCollectionsNav, ZoteroIcon, ZoteroLibrary } from './Zotero'
+import { BrandMark, BrandWord } from './logos/BrandMark'
+import { AddToZoteroDialog, clearZoteroClientCache, ZOTERO_DUPLICATES_COL, ZOTERO_LOCAL_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL, ZoteroCollectionsNav, ZoteroIcon, ZoteroLibrary } from './Zotero'
 import { copyToClipboard, formatCitation, zoteroToCitation, type CiteStyle } from './citations'
 import { enqueueOfflineOp, isNetworkError, useOfflineQueue } from './offlineQueue'
-import { isSpecialView, loadSavedSearches, loadTagColors, saveSavedSearches, saveTagColors, type SavedSearch } from './zoteroSmart'
+import { ASK_BLOCK_EVENT, prepareImages, setAskLogo, type AskBlockDetail } from './BlockCopy'
+import { LocalPapers } from './LocalPapers'
+import { isSpecialView, localOnlyPapers, loadSavedSearches, loadTagColors, saveSavedSearches, saveTagColors, type SavedSearch } from './zoteroSmart'
 import type { SettingsTab } from './Settings'
 import { ENABLE_RESEARCH_WORKSPACES } from './features'
-import { ChevronDownIcon, CloseIcon, GearIcon, PlusIcon, ThemeToggleSunIcon } from './Icons'
+import { codeMaps, FIND_CODE_EVENT, findCode, OPEN_CODE_EVENT, stepGuide } from './aids'
+import { CodePanel } from './CodePanel'
+import { GuidePanel } from './GuidePanel'
+import { OPEN_REF_EVENT, setSavedIds } from './refCards'
+import { CheckIcon, ChevronDownIcon, CloseIcon, CompareIcon, ExternalIcon, TranslateIcon, GearIcon, PlusIcon, ThemeToggleSunIcon } from './Icons'
 import { applyReaderLight, applyTheme, initialReaderLight, initialTheme, subscribeTheme, type Theme } from './theme'
 import { AnnotationsPanel } from './Annotations'
 import type { PaletteAction } from './CommandPalette'
@@ -27,13 +36,18 @@ import { isLetter, isMac, modKey, shortcut } from './platform'
 import { dragSplit, stored } from './resize'
 import { listen } from '@tauri-apps/api/event'
 import { matches, shortcutFor } from './keymap'
+import { ViewBoundary } from './ViewBoundary'
 import { StatusBar } from './StatusBar'
 import { OutlinePanel } from './Outline'
 import { BottomPanel, type BottomTab, type Problem } from './BottomPanel'
 import { ContinueReading, ReadingBoard, STATUS_LABEL } from './ReadingBoard'
 import { BUILTIN_LAYOUTS, loadCustomLayouts, saveCustomLayouts, type LayoutPreset } from './layouts'
 import { buildOutline, sectionPath } from './paperIndex'
-import { blockForPdfText, firstVisibleBlock, needlesForBlock } from './pdfSync'
+import { defaultView, pdfDefaultIsNew } from './defaultView'
+import { PDF_ZOOM_EVENT } from './pdfLink'
+import { handoff } from './position'
+import { rankTags, setKnownTags, withTags } from './TagInput'
+import { TranslationPanel } from './TranslationPanel'
 import { toggleGlossaryTerms } from './GlossaryTerms'
 import { OPEN_SOURCE_EVENT, setLibraryMode, useLibraryMode } from './libraryMode'
 import type { LibrarySource } from './api'
@@ -42,7 +56,12 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 
 const AiChat = lazy(() => import('./Ai').then(m => ({ default: m.AiChat })))
 const RoadmapView = lazy(() => import('./Roadmap').then(m => ({ default: m.RoadmapView })))
-const PdfViewer = lazy(() => import('./PdfViewer').then(m => ({ default: m.PdfViewer })))
+const loadPdfViewer = () => import('./PdfViewer')
+const PdfViewer = lazy(() => loadPdfViewer().then(m => ({ default: m.PdfViewer })))
+const warmPaperPdf = (docId: string) =>
+  Promise.all([import('./pdfOpen'), loadPdfViewer()])
+    .then(([m]) => m.warmPdf(docId))
+    .catch(() => {})
 const SettingsDialog = lazy(() => import('./Settings').then(m => ({ default: m.SettingsDialog })))
 const OnboardingDialog = lazy(() => import('./Onboarding').then(m => ({ default: m.OnboardingDialog })))
 const ShortcutsDialog = lazy(() => import('./Shortcuts').then(m => ({ default: m.ShortcutsDialog })))
@@ -55,7 +74,6 @@ const SynthesisView = lazy(() => import('./SynthesisView').then(m => ({ default:
 const ExperimentView = lazy(() => import('./ExperimentView').then(m => ({ default: m.ExperimentView })))
 const CitationGraphView = lazy(() => import('./CitationGraph').then(m => ({ default: m.CitationGraphView })))
 const HotPapersView = lazy(() => import('./HotPapersView').then(m => ({ default: m.HotPapersView })))
-const ArtifactView = lazy(() => import('./ArtifactView').then(m => ({ default: m.ArtifactView })))
 const QuickOpen = lazy(() => import('./QuickOpen').then(m => ({ default: m.QuickOpen })))
 
 /** Set by the backend in a window torn off from a tab: that window shows just this paper. */
@@ -64,13 +82,12 @@ const PREVIEW_TABS_KEY = 'readdikulus.previewTabs'
 const BOTTOM_H_KEY = 'readdikulus.bottomH'
 
 const ONBOARDED_KEY = 'readdikulus.onboarded.v1'
-/** Right inspector width bounds; the paper keeps at least `READER_MIN_W` beside it. */
-const ANN_W_MIN = 280
-const ANN_W_MAX = 560
-const ANN_W_DEFAULT = 340
+/** Width bounds of the sidebar, the same for all its tabs; the paper keeps at least `READER_MIN_W` beside it. */
+const SIDE_W = 300
+const SIDE_MIN = 240
+const SIDE_MAX = 560
 const READER_MIN_W = 380
-const annMaxFor = (winW: number, sideW: number) =>
-  Math.max(ANN_W_MIN, Math.min(ANN_W_MAX, winW - 44 - sideW - READER_MIN_W))
+const sideMaxFor = (winW: number, rightW: number) => Math.max(SIDE_MIN, Math.min(SIDE_MAX, winW - 44 - rightW - READER_MIN_W))
 const LANG_KEY = 'openpaper.lang'
 const RAIL_ORDER_KEY = 'readdikulus.railOrder.v1'
 
@@ -126,9 +143,15 @@ function SearchIcon() {
   )
 }
 
-const SIDE_W = 260
-const SIDE_MIN = 200
-const SIDE_MAX = 440
+/** The ways to show a paper, as the dock lists them. */
+const DOCK_VIEWS = ['pdf', 'reader', 'roadmap'] as const
+/** Notes made from AI answers are purple, apart from the reader's own marks. */
+const KEPT_COLOR = '#a28ae5'
+const TR_SIDE_KEY = 'readdikulus.trSideWidth'
+const nothing = () => {}
+const TR_SIDE_W = 400
+const TR_SIDE_MIN = 260
+const TR_SIDE_MAX = 760
 
 /** The paper's text size (⌘+ / ⌘−), as a factor of the default, stored per app. */
 const ZOOM_KEY = 'openpaper.textSize'
@@ -188,7 +211,7 @@ function ArxivIcon({ size = 14 }: { size?: number }) {
 
 function BibtexIcon({ size = 14 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="1.5 1.5 13 13" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M5.2 3.2c-1.2 0-1.7.65-1.7 1.7v1.8c0 .7-.45 1.3-1.2 1.3.75 0 1.2.6 1.2 1.3v1.8c0 1.05.5 1.7 1.7 1.7" />
       <path d="M10.8 3.2c1.2 0 1.7.65 1.7 1.7v1.8c0 .7.45 1.3 1.2 1.3-.75 0-1.2.6-1.2 1.3v1.8c0 1.05-.5 1.7-1.7 1.7" />
       <path d="M6.4 6.7h3.2M6.4 9.5h2.4" />
@@ -280,9 +303,7 @@ function TranslationProgressPopup({
               </div>
               <div className="tr-dock-foot">
                 <span className="tr-dock-sub">{stageText}</span>
-                <button type="button" className="tr-dock-stop" onClick={() => onCancel(job)}>
-                  {t('Stop')}
-                </button>
+                <button type="button" className="tr-dock-stop ico" onClick={() => onCancel(job)} title={t('Stop')} aria-label={t('Stop')}><Glyph name="stop" /></button>
               </div>
             </div>
           )
@@ -323,7 +344,10 @@ function onlyHeadingsMissing(doc: Doc, tr: Tr): boolean {
 const modeKey = (id: string) => `openpaper.mode.${id}`
 
 type View = 'doc' | 'search' | 'ai' | 'hot' | 'roadmap' | 'zotero' | 'matrix' | 'synthesis' | 'experiment' | 'graph'
-type PaperView = 'reader' | 'roadmap' | 'artifact' | 'pdf'
+type PaperView = 'reader' | 'roadmap' | 'pdf'
+type RightTab = 'translation' | 'ai' | 'guide' | 'code'
+const SIDE_TABS = ['library', 'outline', 'notes'] as const
+const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Guide', code: 'Code' }
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 const AI_CHAT_KEY = 'readdikulus.aiChat.v1'
 
@@ -355,7 +379,7 @@ const ARXIV_GAP = 1100
 const blankTab = (docId: string | null = null, title = ''): Tab => ({
   id: ++tabSeq,
   view: docId ? 'doc' : 'zotero',
-  paperView: 'reader',
+  paperView: defaultView(),
   docId,
   title,
   splitOpen: false,
@@ -426,6 +450,16 @@ function TabStrip({
       window.removeEventListener('blur', close)
     }
   }, [menu])
+  // With more tabs than fit, the strip scrolls: the one being read stays in sight.
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+    const show = () => strip.querySelector(`[data-tab-id="${active}"]`)?.parentElement?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    show()
+    const watch = new ResizeObserver(show)
+    watch.observe(strip)
+    return () => watch.disconnect()
+  }, [active, tabs.length])
   const [draggingId, setDraggingId] = useState<number | null>(null)
   const [dropIdx, setDropIdx] = useState<number | null>(null)
   const didDragRef = useRef(false)
@@ -511,6 +545,10 @@ function TabStrip({
       data-tauri-drag-region
       onDoubleClick={e => {
         if (e.target === e.currentTarget) onNew()
+      }}
+      onWheel={e => {
+        // A mouse wheel only turns one way.
+        if (!e.deltaX && e.deltaY) e.currentTarget.scrollLeft += e.deltaY
       }}
     >
       {tabs.map((tab, idx) => {
@@ -707,7 +745,8 @@ export function App() {
           view?: View
           docId?: string | null
           title?: string
-          paperView?: PaperView
+          /** An earlier version also had `artifact`. */
+          paperView?: PaperView | 'artifact'
           splitOpen?: boolean
           splitDocId?: string | null
           roadmapSeed?: { docId: string; seedTitle: string } | null
@@ -716,6 +755,7 @@ export function App() {
         activeIndex?: number
       } | null
       if (raw?.tabs && Array.isArray(raw.tabs) && raw.tabs.length > 0) {
+        const pdfIsNew = pdfDefaultIsNew()
         const restored = raw.tabs.slice(0, 12).map(t => ({
           ...blankTab(t.docId ?? null, t.title ?? ''),
           view:
@@ -732,7 +772,7 @@ export function App() {
                   : t.docId
                     ? 'doc'
                     : 'zotero',
-          paperView: t.paperView ?? 'reader',
+          paperView: !t.paperView || t.paperView === 'artifact' || (pdfIsNew && t.paperView === 'reader' && !t.splitOpen) ? defaultView() : t.paperView,
           splitOpen: !!t.splitOpen,
           splitDocId: t.splitDocId ?? null,
           roadmapSeed: t.roadmapSeed ?? null,
@@ -750,7 +790,6 @@ export function App() {
   const [splitPct, setSplitPct] = useState(() => stored('readdikulus.splitPct', 50, 25, 75))
   const [splitColsL, setSplitColsL] = useState<SplitCol>('en')
   const splitStageRef = useRef<HTMLDivElement>(null)
-  const [annW, setAnnW] = useState(() => stored('readdikulus.annW', ANN_W_DEFAULT, ANN_W_MIN, ANN_W_MAX))
   // The window width, so the inspector never squeezes the paper below a readable width.
   const [winW, setWinW] = useState(() => window.innerWidth)
   useEffect(() => {
@@ -759,7 +798,6 @@ export function App() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
   const [docResources, setDocResources] = useState<PaperResource[]>([])
-  const [annTabOverride, setAnnTabOverride] = useState<'highlights' | 'notes' | 'ai' | 'info' | null>(null)
   const tab = tabState.tabs.find(x => x.id === tabState.active) ?? tabState.tabs[0]!
   const activeTab = useRef(tab.id)
   activeTab.current = tab.id
@@ -769,7 +807,11 @@ export function App() {
     (id: number, f: (tab: Tab) => Partial<Tab>) => setTabState(s => ({ ...s, tabs: s.tabs.map(x => (x.id === id ? { ...x, ...f(x) } : x)) })),
     []
   )
-  const { view, paperView, search, roadmap } = tab
+  const { view, search, roadmap } = tab
+  // Papers whose PDF can't be had: they open as text, unless the PDF is asked for again.
+  const [noPdf, setNoPdf] = useState<ReadonlySet<string>>(new Set())
+  const askedForPdf = useRef(new Set<string>())
+  const paperView: PaperView = tab.paperView === 'pdf' && !tab.splitOpen && tab.docId && noPdf.has(tab.docId) ? 'reader' : tab.paperView
   const splitOpen = !!tab.splitOpen
   const setSplitOpen = useCallback(
     (next: boolean | ((prev: boolean) => boolean)) => {
@@ -786,9 +828,37 @@ export function App() {
     },
     [patchTab]
   )
-  const setView = (v: View) => patchTab(activeTab.current, () => ({ view: v }))
+  /**
+   * Shows a workspace view (search, graph, hot papers …) in its own tab: the one already open, or a
+   * new one beside the current tab. A paper is never replaced by it. Returns the tab's id.
+   */
+  const openView = (v: Exclude<View, 'doc'>): number => {
+    const at = tabsRef.current.find(x => x.id === activeTab.current)
+    if (at?.view === v) return at.id
+    const existing = tabsRef.current.find(x => x.view === v)
+    if (existing) {
+      pickTab(existing.id)
+      return existing.id
+    }
+    const next = { ...blankTab(null, ''), view: v }
+    setTabState(s => {
+      const tabs = [...s.tabs]
+      tabs.splice(tabs.findIndex(x => x.id === s.active) + 1, 0, next)
+      return { tabs, active: next.id }
+    })
+    return next.id
+  }
+  const setView = (v: View) => (v === 'doc' ? patchTab(activeTab.current, () => ({ view: v })) : void openView(v))
   const setPaperView = useCallback((pv: PaperView) => patchTab(activeTab.current, () => ({ paperView: pv })), [patchTab])
+  /** Leaves the roadmap for the paper itself; the PDF and the text both stay as they are. */
+  const showPaper = useCallback(
+    () => patchTab(activeTab.current, x => (x.paperView === 'pdf' || x.paperView === 'reader' ? {} : { paperView: defaultView() })),
+    [patchTab]
+  )
   const [pdfReload, setPdfReload] = useState(0)
+  const [pdfReloadR, setPdfReloadR] = useState(0)
+  /** In split view: each side shows its PDF, or that paper's translation. */
+  const [splitPdf, setSplitPdf] = useState({ left: true, right: true })
   const setSearchIn = (id: number, f: (prev: SearchState | null) => SearchState | null) => patchTab(id, x => ({ search: f(x.search) }))
   const setRoadmapIn = (id: number, f: (prev: RoadmapState | null) => RoadmapState | null) => patchTab(id, x => ({ roadmap: f(x.roadmap) }))
   // The paper last loaded; it is on screen only in the tab that holds it.
@@ -806,7 +876,13 @@ export function App() {
   const [mode, setMode] = useState<Mode>('plain')
   // Whether the mode not on screen already has text or a running job, so both can be switched between.
   const [otherHas, setOtherHas] = useState(false)
-  const [input, setInput] = useState('')
+  /** The import field keeps its own text: typing in it must not redraw the whole window. */
+  const importField = useRef<HTMLInputElement>(null)
+  const importText = useRef('')
+  const clearImport = () => {
+    importText.current = ''
+    if (importField.current) importField.current.value = ''
+  }
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [chat, setChat] = useState<ChatState>(() => {
@@ -893,7 +969,7 @@ export function App() {
       .catch(() => {})
   }, [])
   // The interface follows the translation language.
-  useLayoutEffect(() => setUiLang(lang), [lang])
+  useLayoutEffect(() => void setUiLang(lang), [lang])
   // Read inside `open` after its awaits, so a paper that finishes importing opens in the language picked meanwhile.
   const langRef = useRef(lang)
   langRef.current = lang
@@ -927,6 +1003,8 @@ export function App() {
     })
   // Sidebar: drag its edge to resize, drag it narrow (or press ⌘B / Ctrl+B) to fold it away.
   const app = useRef<HTMLDivElement>(null)
+  // The translation beside the PDF is read, not glanced at: it has a width of its own.
+  const [trSideW, setTrSideW] = useState(() => stored(TR_SIDE_KEY, TR_SIDE_W, TR_SIDE_MIN, TR_SIDE_MAX))
   const [sideW, setSideW] = useState(() => stored('openpaper.sideWidth', SIDE_W, SIDE_MIN, SIDE_MAX))
   const [folded, setFolded] = useState(() => localStorage.getItem('openpaper.sideFolded') === '1')
   const fold = (f: boolean) => {
@@ -951,6 +1029,17 @@ export function App() {
   }, [])
   const zoomable = useRef(false)
   zoomable.current = view === 'doc' && !!doc
+  const pdfShown = useRef(false)
+  /** Whether a paper opened in this tab will show as its PDF. */
+  const pdfNext = useRef<(id: string) => boolean>(() => false)
+  pdfNext.current = id => (tabsRef.current.find(x => x.id === activeTab.current)?.paperView ?? defaultView()) === 'pdf' && !noPdf.has(id)
+  // The PDF engine is ready before the first paper is.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void Promise.all([loadPdfViewer(), import('./pdfjs').then(async m => m.prepareWorker((await m.loadPdfjs()).core))]).catch(() => {}), 50)
+    return () => window.clearTimeout(timer)
+  }, [])
+  /** A PDF is on screen, alone or in split view, for the zoom keys. */
+  const pdfZooms = useRef(false)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!modKey(e) || e.altKey || !zoomable.current) return
@@ -958,6 +1047,11 @@ export function App() {
       const step = e.code === 'Equal' || e.code === 'NumpadAdd' ? 0.1 : e.code === 'Minus' || e.code === 'NumpadSubtract' ? -0.1 : e.code === 'Digit0' || e.code === 'Numpad0' ? 0 : null
       if (step === null) return
       e.preventDefault()
+      // In the PDF view they zoom the pages, or the translation's text while the pointer is over it.
+      if (pdfZooms.current && !document.querySelector('.tr-panel:hover, .split-scroll-pane:not(.is-pdf):hover')) {
+        window.dispatchEvent(new CustomEvent(PDF_ZOOM_EVENT, { detail: Math.sign(step) }))
+        return
+      }
       setZoom(z => (step === 0 ? 1 : z + step))
       setZoomShown(n => n + 1)
     }
@@ -968,19 +1062,20 @@ export function App() {
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
-    let w = sideW
+    const max = sideMaxFor(window.innerWidth, rightShown ? TR_SIDE_MIN : 0)
+    let w = sideWNow
     let fold = false
     dragSplit(
       e,
       x => {
         const adj = x - RAIL_W
         fold = adj < SIDE_MIN - 60
-        w = Math.min(SIDE_MAX, Math.max(SIDE_MIN, Math.round(adj)))
+        w = Math.min(max, Math.max(SIDE_MIN, Math.round(adj)))
         el.style.setProperty('--side-w', `${fold ? 0 : w}px`)
         el.classList.toggle('folding', fold)
       },
       () => {
-        el.style.setProperty('--side-w', `${fold ? sideW : w}px`)
+        el.style.setProperty('--side-w', `${fold ? sideWNow : w}px`)
         el.classList.remove('folding')
         if (fold) {
           localStorage.setItem('openpaper.sideFolded', '1')
@@ -1010,21 +1105,19 @@ export function App() {
       }
     )
   }
-  const resizeAnnPane = (e: React.PointerEvent) => {
+  const resizeTranslation = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
-    let w = annWShown
-    const max = annMaxFor(window.innerWidth, sideHidden ? 0 : sideW)
+    let w = trWShown
     dragSplit(
       e,
       x => {
-        w = Math.min(max, Math.max(ANN_W_MIN, Math.round(window.innerWidth - x)))
-        el.style.setProperty('--ann-w', `${w}px`)
+        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(window.innerWidth - x)))
         el.style.setProperty('--right-panels-w', `${w}px`)
       },
       () => {
-        localStorage.setItem('readdikulus.annW', String(w))
-        setAnnW(w)
+        localStorage.setItem(TR_SIDE_KEY, String(w))
+        setTrSideW(w)
       }
     )
   }
@@ -1039,14 +1132,32 @@ export function App() {
   // Questions are about the paper on screen; in Split Mode with two papers, AI answers about both together.
   const shownDoc = view === 'doc' ? doc : null
   const inSplit = splitOpen && view === 'doc' && !!doc
-  const secondary = useSecondaryPaper(inSplit, doc?.id ?? null, tab.splitDocId ?? null, setSplitDocId, papers, lang)
+  /** One paper's PDF is on screen. */
+  const inPdf = view === 'doc' && !!doc && !inSplit && paperView === 'pdf'
+  pdfShown.current = inPdf
+  const scheduleSyncRef = useRef<(docId: string) => void>(() => {})
+  const onSecondaryAnnotationEdit = useCallback((id: string) => scheduleSyncRef.current(id), [])
+  const secondary = useSecondaryPaper(inSplit, doc?.id ?? null, tab.splitDocId ?? null, setSplitDocId, papers, lang, onSecondaryAnnotationEdit)
+  const secondaryCreate = useRef(secondary.createAnnotation)
+  secondaryCreate.current = secondary.createAnnotation
+  const secondaryRef = useRef(secondary)
+  secondaryRef.current = secondary
+  // In split view started from the PDF each side has its PDF, or the text when a paper has none.
+  const splitHasPdf = {
+    left: inSplit && paperView === 'pdf' && !noPdf.has(doc!.id),
+    right: inSplit && paperView === 'pdf' && !!secondary.doc && !noPdf.has(secondary.doc.id),
+  }
+  const pdfPane = { left: splitHasPdf.left && splitPdf.left, right: splitHasPdf.right && splitPdf.right }
+  pdfZooms.current = inPdf || pdfPane.left || pdfPane.right
   const toggleSplit = useCallback(() => {
-    setSplitOpen(prev => {
-      const next = !prev
-      if (next && (paperView === 'pdf' || paperView === 'artifact')) setPaperView('reader')
-      return next
-    })
-  }, [paperView, setPaperView, setSplitOpen])
+    if (paperView === 'pdf') {
+      setSplitPdf({ left: true, right: true })
+      handoff.docId = tab.docId
+    }
+    // Splitting a roadmap puts the two papers side by side; the switch in the dock shows both roadmaps.
+    if (paperView === 'roadmap' && !splitOpen) setPaperView(defaultView())
+    setSplitOpen(prev => !prev)
+  }, [paperView, splitOpen, setPaperView, setSplitOpen, tab.docId])
   useEffect(() => {
     if (inSplit && paperView === 'roadmap' && secondary.docId && secondary.roadmap?.docId !== secondary.docId) {
       void secondary.loadRoadmap(false)
@@ -1060,6 +1171,19 @@ export function App() {
     ]
   }, [inSplit, shownDoc, secondary.doc])
   const assistant = useAsk(shownDoc?.id ?? null, lang, splitCompareContext)
+  // "Ask" on a figure, table or equation in the reader: explain it in the AI chat.
+  const assistantRef = useRef(assistant)
+  assistantRef.current = assistant
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const d = (e as CustomEvent<AskBlockDetail>).detail
+      if (!d?.question) return
+      if (!d.images?.length) return assistantRef.current.send(d.question, d.quote || null)
+      void prepareImages(d.images).then(imgs => assistantRef.current.send(d.question, d.quote || null, imgs))
+    }
+    window.addEventListener(ASK_BLOCK_EVENT, onAsk)
+    return () => window.removeEventListener(ASK_BLOCK_EVENT, onAsk)
+  }, [])
 
   const refreshList = useCallback(() => api.list().then(setPapers).catch(() => {}), [])
   useEffect(() => void refreshList(), [refreshList])
@@ -1141,6 +1265,8 @@ export function App() {
   }, [syncZoteroConfig])
   useEffect(() => void syncZoteroConfig(), [syncZoteroConfig])
   const zoteroConnected = !!zoteroConfig?.keyHint && !!zoteroConfig.settings.userId
+  // Papers opened to read but never saved to Zotero ("Not in Zotero" in the library sidebar).
+  const localOnly = useMemo(() => localOnlyPapers(papers, allZoteroItems), [papers, allZoteroItems])
   const zoteroAutoSyncRef = useRef(true)
   zoteroAutoSyncRef.current = zoteroConnected && zoteroConfig.settings.autoSync
 
@@ -1323,6 +1449,15 @@ export function App() {
   const [annotations, setAnnotations] = useState<Annotation[]>([])
   const annotationsRef = useRef<Annotation[]>(annotations)
   annotationsRef.current = annotations
+  // Tags already used, in the library and on annotations, are suggested wherever one is typed.
+  const [annTags, setAnnTags] = useState<string[][]>([])
+  useEffect(() => {
+    void api.annotationTags().then(setAnnTags).catch(() => {})
+  }, [])
+  useEffect(() => {
+    // Those on annotations first: the library's are often keywords that came with the papers.
+    setKnownTags(withTags(rankTags([...annTags, ...annotations.map(a => a.tags)]), rankTags(allZoteroItems.map(it => it.tags))))
+  }, [annTags, allZoteroItems, annotations])
   const viewRef = useRef<View>(view)
   viewRef.current = view
   type AnnFingerprint = {
@@ -1342,7 +1477,8 @@ export function App() {
   const annUndoRef = useRef<AnnUndoEntry[]>([])
   const annUndoBusyRef = useRef(false)
   const lastUndoAtRef = useRef(0)
-  const syncDebounceRef = useRef<number | null>(null)
+  // One waiting upload per paper, so opening another paper never drops the last one's.
+  const syncTimersRef = useRef(new Map<string, number>())
   const [annUndoToast, setAnnUndoToast] = useState<string | null>(null)
   const annUndoTimerRef = useRef<number | null>(null)
   const flashAnnUndo = useCallback((msg: string) => {
@@ -1351,7 +1487,7 @@ export function App() {
     annUndoTimerRef.current = window.setTimeout(() => {
       setAnnUndoToast(null)
       annUndoTimerRef.current = null
-    }, 1800)
+    }, msg.length > 40 ? 4500 : 1800)
   }, [])
   const makeFp = (a: Annotation): AnnFingerprint => ({
     dateAdded: a.dateAdded,
@@ -1366,7 +1502,9 @@ export function App() {
   const matchAnnByFp = (list: Annotation[], id: string, fp: AnnFingerprint): Annotation | undefined => {
     const exact = list.find(a => a.id === id)
     if (exact) return exact
-    // Zotero sync rewrites `ann.id` from `local-...` to the Zotero item key while preserving fields.
+    // Zotero sync rewrites `ann.id` from `local-...` to the Zotero item key and keeps the old one.
+    const renamed = list.find(a => a.localId === id)
+    if (renamed) return renamed
     return (
       list.find(
         a =>
@@ -1384,7 +1522,6 @@ export function App() {
   }
   const [paperNotes, setPaperNotes] = useState<PaperNote[]>([])
   const [zoteroLink, setZoteroLink] = useState<ZoteroLink | null>(null)
-  const [annOpen, setAnnOpen] = useState(false)
   const [selectedAnnId, setSelectedAnnId] = useState<string | null>(null)
   const [jumpTo, setJumpTo] = useState<{ id: string; seq: number } | null>(null)
   const pendingJumpRef = useRef<{ docId: string; target: string } | null>(null)
@@ -1396,9 +1533,113 @@ export function App() {
   const [bottomTab, setBottomTab] = useState<BottomTab>('problems')
   const [bottomH, setBottomH] = useState(() => stored(BOTTOM_H_KEY, 240, 140, 640))
   const [boardOpen, setBoardOpen] = useState(false)
-  const [sideMode, setSideMode] = useState<'library' | 'outline'>(() => (localStorage.getItem('readdikulus.sideMode') === 'outline' ? 'outline' : 'library'))
+  // The left sidebar: the library, the paper's outline, or its annotations, notes, AI chat and details.
+  type SideTab = 'library' | 'outline' | 'notes'
+  const [sideMode, setSideMode] = useState<SideTab>(() => (localStorage.getItem('readdikulus.sideMode') === 'outline' ? 'outline' : 'library'))
+  const sideTab: SideTab = view === 'doc' && doc ? sideMode : 'library'
+  const showSidebar = view === 'zotero' || view === 'doc' || view === 'search'
+  const sideHidden = !showSidebar || folded
+  /** The annotations are on screen. */
+  const annOpen = sideTab === 'notes' && !sideHidden
+  const pickSideTab = (m: SideTab) => {
+    beforeNotes.current = null
+    setSideMode(m)
+    if (m !== 'notes') localStorage.setItem('readdikulus.sideMode', m)
+  }
+  /** What the sidebar was before the annotations were opened over it, to go back to. */
+  const beforeNotes = useRef<{ mode: SideTab; folded: boolean } | null>(null)
+  const sideNow = useRef({ sideMode, folded, annOpen })
+  sideNow.current = { sideMode, folded, annOpen }
+  const setAnnOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    const now = sideNow.current
+    const open = typeof next === 'function' ? next(now.annOpen) : next
+    if (open === now.annOpen) return
+    if (open) {
+      if (now.sideMode !== 'notes') beforeNotes.current = { mode: now.sideMode, folded: now.folded }
+      setSideMode('notes')
+      fold(false)
+    } else {
+      const was = beforeNotes.current
+      setSideMode(was?.mode ?? (localStorage.getItem('readdikulus.sideMode') === 'outline' ? 'outline' : 'library'))
+      if (was?.folded) fold(true)
+      beforeNotes.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // The right sidebar: the translation beside the PDF, the AI chat, the reading guide and the
+  // paper's code. The text view has the translation in a column of its own.
+  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('readdikulus.trPanel') !== '0')
+  const [chatOpen, setChatOpen] = useState(false)
+  /** Where the dock holds the PDF view's page and zoom controls. */
+  const [pdfControls, setPdfControls] = useState<HTMLElement | null>(null)
+  const [pdfControlsR, setPdfControlsR] = useState<HTMLElement | null>(null)
+  /** Where each paper's own tools go in split view: the header above it. */
+  const [paneTools, setPaneTools] = useState<HTMLElement | null>(null)
+  const [paneToolsR, setPaneToolsR] = useState<HTMLElement | null>(null)
+  const [rightTab, setRightTab] = useState<RightTab>('translation')
+  const rightShown = view === 'doc' && !!doc && (inPdf ? rightOpen : chatOpen)
+  const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'guide', 'code'] : inSplit ? ['ai'] : ['ai', 'guide', 'code']
+  const rightTabNow = rightTabs.includes(rightTab) ? rightTab : rightTabs[0]!
+  /** The translation is beside the PDF. */
+  const trSide = rightShown && rightTabNow === 'translation'
+  const showRight = (on: boolean, inPdfNow = pdfShown.current) => {
+    if (!inPdfNow) return setChatOpen(on)
+    localStorage.setItem('readdikulus.trPanel', on ? '1' : '0')
+    setRightOpen(on)
+  }
+  const toggleTranslationSide = () => {
+    setRightTab('translation')
+    showRight(!trSide)
+  }
+  /** The chat is in the right sidebar: opening it in the dock as well would show it twice. */
+  const aiSide = rightShown && rightTabNow === 'ai'
+  const { open: dockChat, setOpen: setDockChat } = assistant
+  useLayoutEffect(() => {
+    if (!aiSide || !dockChat) return
+    setDockChat(false)
+    document.querySelector<HTMLElement>('.tr-shell .docked-ai-input textarea')?.focus()
+  }, [aiSide, dockChat, setDockChat])
+  const openSideChat = () => {
+    assistant.setOpen(false)
+    setRightTab('ai')
+    showRight(true)
+  }
+  const openAid = (tab: 'guide' | 'code') => {
+    if (inSplit) return
+    setRightTab(tab)
+    showRight(true)
+  }
+  const codeLinked = codeMaps.use(shownDoc?.id ?? '', lang).data !== null
+  const openAidRef = useRef(openAid)
+  openAidRef.current = openAid
+  useEffect(() => {
+    const onCode = () => openAidRef.current('code')
+    const onFind = (e: Event) => {
+      const { docId, key } = (e as CustomEvent<{ docId: string; key: string }>).detail
+      findCode(docId, langRef.current, key)
+    }
+    window.addEventListener(OPEN_CODE_EVENT, onCode)
+    window.addEventListener(FIND_CODE_EVENT, onFind)
+    return () => {
+      window.removeEventListener(OPEN_CODE_EVENT, onCode)
+      window.removeEventListener(FIND_CODE_EVENT, onFind)
+    }
+  }, [])
+  const jumpInPaper = (target: string) => {
+    showPaper()
+    setJumpTo(prev => ({ id: target, seq: (prev?.seq ?? 0) + 1 }))
+  }
+  const stepKeySentence = useRef<(by: 1 | -1) => void>(() => {})
+  stepKeySentence.current = by => {
+    const to = view === 'doc' && doc && stepGuide(doc.id, lang, by)
+    if (to) jumpInPaper(to)
+  }
+  const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? TR_SIDE_MIN : 0))
+  /** Room for the PDF and the translation together. */
+  const paperW = winW - 60 - (sideHidden ? 0 : sideWNow)
+  const trMax = Math.max(TR_SIDE_MIN, Math.min(TR_SIDE_MAX, paperW - READER_MIN_W))
+  const trWShown = Math.min(trSideW, trMax)
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
-  const [pdfSyncTo, setPdfSyncTo] = useState<{ needles: string[]; seq: number } | null>(null)
   const [customLayouts, setCustomLayouts] = useState<LayoutPreset[]>(loadCustomLayouts)
   const togglePinRef = useRef<(id: number) => void>(() => {})
   const keepTabRef = useRef<(id: number) => void>(() => {})
@@ -1427,86 +1668,177 @@ export function App() {
   const annSeq = useRef(0)
   const annMutSeqRef = useRef(0)
 
-  const syncAnnotations = useCallback(async (docId: string, silent = false) => {
-    const startMut = annMutSeqRef.current
-    setAnnSyncing(true)
-    if (!silent) {
-      setAnnSyncError(null)
-      setAnnSyncNotice(null)
-    }
-    try {
-      const res = await api.annotationsSync(docId)
-      if (loadedRef.current?.id === docId && annMutSeqRef.current === startMut) {
-        setAnnotations(res.annotations)
+  const syncingCount = useRef(0)
+  const lastSyncAt = useRef(new Map<string, number>())
+  const applySecondaryAnnotations = secondary.applyAnnotations
+
+  /** Shows a list read from disk: an uploaded annotation has a new id by then, so the selection follows it. */
+  const showAnnotations = useCallback(
+    (docId: string, list: Annotation[]) => {
+      applySecondaryAnnotations(docId, list)
+      if (loadedRef.current?.id !== docId) return
+      setAnnotations(list)
+      setSelectedAnnId(cur => {
+        if (!cur || list.some(a => a.id === cur)) return cur
+        return list.find(a => a.localId === cur)?.id ?? null
+      })
+    },
+    [applySecondaryAnnotations]
+  )
+
+  const syncAnnotations = useCallback(
+    async (docId: string, silent = false): Promise<string> => {
+      syncingCount.current += 1
+      setAnnSyncing(true)
+      if (!silent) {
         setAnnSyncError(null)
+        setAnnSyncNotice(null)
+      }
+      try {
+        let mut = annMutSeqRef.current
+        const res = await api.annotationsSync(docId)
+        lastSyncAt.current.set(docId, Date.now())
+        let list = res.annotations
+        // Something was edited meanwhile: read again rather than show a list without it.
+        while (annMutSeqRef.current !== mut) {
+          mut = annMutSeqRef.current
+          list = await api.annotationsList(docId)
+        }
+        showAnnotations(docId, list)
+        // The paper's notes go along when asked for by hand; otherwise they are read as the paper opens.
+        if (!silent) {
+          const notes = await api.paperNotesList(docId).catch(() => null)
+          if (notes && loadedRef.current?.id === docId) setPaperNotes(notes)
+        }
         const parts: string[] = []
         if (res.pushed > 0) parts.push(t('pushed {n}', { n: res.pushed }))
         if (res.pulled > 0) parts.push(t('pulled {n}', { n: res.pulled }))
         if (res.deleted > 0) parts.push(t('removed {n}', { n: res.deleted }))
-        setAnnSyncNotice(parts.length ? t('Synced ({summary})', { summary: parts.join(', ') }) : t('Up to date with Zotero'))
+        if (res.unplaced > 0) parts.push(t('{n} only here: not found in the PDF', { n: res.unplaced }))
+        const notice = parts.length ? t('Synced ({summary})', { summary: parts.join(', ') }) : t('Up to date with Zotero')
+        const refused = res.failed > 0 ? t('Zotero refused {n} annotations: {reason}', { n: res.failed, reason: res.error ?? '' }) : null
+        if (loadedRef.current?.id === docId) {
+          setAnnSyncNotice(notice)
+          setAnnSyncError(refused)
+        }
+        return refused ?? notice
+      } catch (e) {
+        const text = errorText(e)
+        if (loadedRef.current?.id === docId) setAnnSyncError(text)
+        return text
+      } finally {
+        syncingCount.current -= 1
+        if (syncingCount.current === 0) setAnnSyncing(false)
       }
-    } catch (e) {
-      if (loadedRef.current?.id === docId) setAnnSyncError(errorText(e))
-    } finally {
-      setAnnSyncing(false)
-    }
-  }, [])
+    },
+    [showAnnotations]
+  )
 
+  const shownDocId = shownDoc?.id
   useEffect(() => {
-    const id = shownDoc?.id
     const seq = ++annSeq.current
     setSelectedAnnId(null)
     setAnnSyncNotice(null)
     setAnnSyncError(null)
-    if (!id) {
-      setAnnotations([])
-      setPaperNotes([])
-      setZoteroLink(null)
-      return
-    }
-    void Promise.all([api.annotationsList(id), api.paperZoteroLink(id), api.paperNotesList(id).catch(() => [] as PaperNote[])])
-      .then(([list, link, notes]) => {
-        if (seq !== annSeq.current) return
-        setAnnotations(list)
-        setZoteroLink(link)
-        setPaperNotes(notes)
-        if (link && zoteroAutoSyncRef.current) {
-          void syncAnnotations(id, true)
-        }
+    setAnnotations([])
+    setPaperNotes([])
+    setZoteroLink(null)
+    if (!shownDocId) return
+    void api
+      .annotationsList(shownDocId)
+      .then(list => {
+        if (seq === annSeq.current) setAnnotations(list)
       })
       .catch(() => {})
-  }, [shownDoc?.id, syncAnnotations])
+    void api
+      .paperNotesList(shownDocId)
+      .then(notes => {
+        if (seq === annSeq.current) setPaperNotes(notes)
+      })
+      .catch(() => {})
+  }, [shownDocId])
+
+  // The Zotero settings can arrive after the paper does, and the paper can be added to Zotero while it is
+  // open: look for its Zotero item, and sync, again on each.
+  const autoSyncOn = zoteroConnected && !!zoteroConfig?.settings.autoSync
+  useEffect(() => {
+    if (!shownDocId) return
+    let live = true
+    void api
+      .paperZoteroLink(shownDocId)
+      .then(link => {
+        if (!live) return
+        setZoteroLink(link)
+        if (link && autoSyncOn) void syncAnnotations(shownDocId, true)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [shownDocId, autoSyncOn, zoteroRefresh, syncAnnotations])
+
+  // Upload what earlier runs left waiting (the app was closed, or offline).
+  useEffect(() => {
+    if (!autoSyncOn || DETACHED) return
+    const push = () => {
+      void api
+        .annotationsSyncPending()
+        .then(async ids => {
+          const id = loadedRef.current?.id
+          if (id && ids.includes(id)) showAnnotations(id, await api.annotationsList(id))
+        })
+        .catch(() => {})
+    }
+    const timer = window.setTimeout(push, 4000)
+    window.addEventListener('online', push)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('online', push)
+    }
+  }, [autoSyncOn, showAnnotations])
+
+  // Coming back to the window, often from Zotero itself: fetch what changed there.
+  useEffect(() => {
+    if (!autoSyncOn || !shownDocId || !zoteroLink) return
+    const pull = () => {
+      if (Date.now() - (lastSyncAt.current.get(shownDocId) ?? 0) > 60_000) void syncAnnotations(shownDocId, true)
+    }
+    window.addEventListener('focus', pull)
+    return () => window.removeEventListener('focus', pull)
+  }, [autoSyncOn, shownDocId, zoteroLink, syncAnnotations])
 
   // Apply deferred jump when navigating from ⌘K full-text search into another paper.
   useEffect(() => {
     const p = pendingJumpRef.current
     if (!p || !doc || doc.id !== p.docId) return
     pendingJumpRef.current = null
-    setPaperView('reader')
+    showPaper()
     const timer = window.setTimeout(() => {
       setJumpTo(prev => ({ id: p.target, seq: (prev?.seq ?? 0) + 1 }))
     }, 120)
     return () => window.clearTimeout(timer)
   }, [doc?.id])
 
-  const savePaperNote = useCallback(async (noteId: string | null, markdown: string) => {
-    const id = loadedRef.current?.id
-    if (!id) return
+  /** Rejects when it could not be saved. `forDoc`: the paper it is for, when that may no longer be the one on screen. */
+  const savePaperNote = useCallback(async (noteId: string | null, markdown: string, forDoc?: string) => {
+    const id = forDoc ?? loadedRef.current?.id
+    if (!id) throw new Error(t('Open a paper first'))
     try {
       const saved = await api.paperNoteSave(id, noteId, markdown)
-      setPaperNotes(prev => {
-        const idx = prev.findIndex(n => n.id === saved.id)
-        if (idx >= 0) {
-          const next = [...prev]
-          next[idx] = saved
-          return next
-        }
-        return [saved, ...prev]
-      })
+      if (loadedRef.current?.id === id) {
+        setPaperNotes(prev => (prev.some(n => n.id === noteId) ? prev.map(n => (n.id === noteId ? saved : n)) : [saved, ...prev.filter(n => n.id !== saved.id)]))
+      }
+      if (saved.syncState === 'pending-create' || saved.syncState === 'pending-update') {
+        flashAnnUndo(t('Saved here. It goes to Zotero once it can be reached.'))
+      }
+      return saved
     } catch (e) {
-      setAnnSyncError(errorText(e))
+      // It may have been changed in Zotero: show it as it is there.
+      const notes = await api.paperNotesList(id).catch(() => null)
+      if (notes && loadedRef.current?.id === id) setPaperNotes(notes)
+      throw e
     }
-  }, [])
+  }, [flashAnnUndo])
 
   const deletePaperNote = useCallback(async (noteId: string) => {
     const id = loadedRef.current?.id
@@ -1561,25 +1893,38 @@ export function App() {
 
   const scheduleAutoSync = useCallback(
     (docId: string) => {
-      if (!zoteroLink || !zoteroAutoSyncRef.current) return
-      if (syncDebounceRef.current !== null) window.clearTimeout(syncDebounceRef.current)
-      syncDebounceRef.current = window.setTimeout(() => {
-        syncDebounceRef.current = null
-        void syncAnnotations(docId, true)
-      }, 600)
+      if (!zoteroAutoSyncRef.current) return
+      const timers = syncTimersRef.current
+      window.clearTimeout(timers.get(docId))
+      timers.set(
+        docId,
+        window.setTimeout(() => {
+          timers.delete(docId)
+          void api
+            .paperZoteroLink(docId)
+            .then(link => (link ? syncAnnotations(docId, true) : ''))
+            .catch(() => {})
+        }, 600)
+      )
     },
-    [zoteroLink, syncAnnotations]
+    [syncAnnotations]
   )
+  scheduleSyncRef.current = scheduleAutoSync
 
   const createAnnotation = useCallback(
-    async (input: CreateAnnotationInput, openPanel = false) => {
-      const id = loadedRef.current?.id
-      if (!id) return
+    async (input: CreateAnnotationInput, openPanel = false, right = false, forDoc?: string) => {
+      if (right) return secondaryCreate.current(input)
+      const id = forDoc ?? loadedRef.current?.id
+      if (!id) return undefined
       try {
         annMutSeqRef.current += 1
         const created = await api.annotationCreate(id, input)
+        annMutSeqRef.current += 1
         keepTabRef.current(activeTab.current)
-        setAnnotations(prev => [...prev, created])
+        // A sync that ran meanwhile may have shown it already, under its Zotero key.
+        setAnnotations(prev =>
+          loadedRef.current?.id !== id || prev.some(a => a.id === created.id || a.localId === created.id) ? prev : [...prev, created]
+        )
         setSelectedAnnId(created.id)
         annUndoRef.current = [
           ...annUndoRef.current.slice(-29),
@@ -1587,22 +1932,79 @@ export function App() {
         ]
         if (openPanel) setAnnOpen(true)
         scheduleAutoSync(id)
+        return created
       } catch (e) {
         setError(errorText(e))
+        return undefined
       }
     },
     [scheduleAutoSync]
   )
 
+  const [showNote, setShowNote] = useState<string | null>(null)
+  const noteShown = useCallback(() => setShowNote(null), [])
+  const keeper = useMemo<Keeper>(
+    () => ({
+      keep: async index => {
+        const { messages, setKept } = assistantRef.current
+        const answer = messages[index]
+        const asked = messages[index - 1]
+        const docId = asked?.role === 'user' && asked.at ? asked.at.docId : loadedRef.current?.id
+        if (answer?.role !== 'assistant' || asked?.role !== 'user' || !docId) return
+        try {
+          const before = messages.slice(Math.max(0, index - 3), index - 1).map(m => m.text).join('\n\n')
+          const { title, note } = await api.answerNote(docId, { passage: asked.quote ?? '', before, question: asked.text, answer: answer.text }, answer.lang)
+          let kept: Kept
+          if (asked.at) {
+            const { docId: _, ...passage } = asked.at
+            const right = secondaryRef.current.docId === docId && loadedRef.current?.id !== docId
+            const made = await createAnnotation({ ...passage, annotationType: 'highlight', color: KEPT_COLOR, comment: note }, false, right, docId)
+            if (!made) return
+            kept = { docId, ann: made.id }
+          } else {
+            const saved = await savePaperNote(null, `${title ? `## ${title}\n\n` : ''}${note}`, docId)
+            kept = { docId, note: saved.id }
+          }
+          // The chat may have been cleared or changed to another paper's meanwhile.
+          if (assistantRef.current.messages[index]?.text === answer.text) setKept(index, kept)
+          flashAnnUndo(kept.ann ? t('Kept as a note on the passage') : t('Kept among the notes of this paper'))
+        } catch (e) {
+          flashAnnUndo(errorText(e))
+        }
+      },
+      show: kept => {
+        // Kept on the paper at the right: it is marked there already.
+        if (loadedRef.current?.id !== kept.docId) return flashAnnUndo(t('Kept as a note on the passage'))
+        setAnnOpen(true)
+        if (kept.note) return setShowNote(kept.note)
+        // Syncing gives a new highlight its Zotero key.
+        const id = annotationsRef.current.find(a => a.id === kept.ann || a.localId === kept.ann)?.id
+        if (!id) return flashAnnUndo(t('This note was deleted'))
+        setSelectedAnnId(id)
+        setJumpTo(prev => ({ id, seq: (prev?.seq ?? 0) + 1 }))
+      },
+    }),
+    [createAnnotation, savePaperNote, flashAnnUndo, setAnnOpen]
+  )
+  // Answers about a passage are kept by themselves when that is on in Settings.
+  useEffect(() => {
+    if (!assistant.answered || !keepsAnswers()) return
+    const { messages } = assistantRef.current
+    const asked = messages[messages.length - 2]
+    if (asked?.role === 'user' && asked.at) void keeper.keep(messages.length - 1)
+  }, [assistant.answered, keeper])
+
   const updateAnnotation = useCallback(
-    async (annId: string, patch: UpdateAnnotationInput) => {
-      const id = loadedRef.current?.id
+    /** `forDoc`: the paper it is in, when that may no longer be the one on screen. */
+    async (annId: string, patch: UpdateAnnotationInput, forDoc?: string) => {
+      const id = forDoc ?? loadedRef.current?.id
       if (!id) return
       const before = annotationsRef.current.find(a => a.id === annId)
       try {
         annMutSeqRef.current += 1
         const updated = await api.annotationUpdate(id, annId, patch)
-        setAnnotations(prev => prev.map(a => (a.id === annId ? updated : a)))
+        annMutSeqRef.current += 1
+        setAnnotations(prev => prev.map(a => (a.id === annId || a.localId === annId || a.id === updated.id ? updated : a)))
         if (before) {
           annUndoRef.current = [
             ...annUndoRef.current.slice(-29),
@@ -1637,7 +2039,8 @@ export function App() {
       try {
         annMutSeqRef.current += 1
         await api.annotationDelete(id, annId)
-        setAnnotations(prev => prev.filter(a => a.id !== annId))
+        annMutSeqRef.current += 1
+        setAnnotations(prev => prev.filter(a => a.id !== annId && a.localId !== annId))
         if (selectedAnnId === annId) setSelectedAnnId(null)
         if (before) {
           annUndoRef.current = [...annUndoRef.current.slice(-29), { docId: id, op: 'delete', snapshot: before }]
@@ -1668,10 +2071,8 @@ export function App() {
     const entry = stack[idx]!
     annUndoRef.current = [...stack.slice(0, idx), ...stack.slice(idx + 1)]
     annUndoBusyRef.current = true
-    if (syncDebounceRef.current !== null) {
-      window.clearTimeout(syncDebounceRef.current)
-      syncDebounceRef.current = null
-    }
+    window.clearTimeout(syncTimersRef.current.get(id))
+    syncTimersRef.current.delete(id)
     try {
       annMutSeqRef.current += 1
       // Refresh latest IDs from backend if Zotero sync just rewrote a local ID to a Zotero key.
@@ -1828,6 +2229,9 @@ export function App() {
     [bibtexState]
   )
 
+  /** Papers made again from their PDF in this run, so a failed attempt isn't repeated on every visit. */
+  const remadeRef = useRef(new Set<string>())
+  const [keptOldReading, setKeptOldReading] = useState<Set<string>>(() => new Set())
   const reloadDocComponents = useCallback(
     async (id: string) => {
       if (reloadingDoc) return
@@ -1911,6 +2315,8 @@ export function App() {
     const seq = ++openSeq.current
     const inTab = activeTab.current
     opening.current = { id, start: startTranslation, want, stay }
+    // The PDF and what shows it load beside the paper's text, not after it.
+    if (pdfNext.current(id)) void warmPaperPdf(id)
     setError(null)
     try {
       const lang = langRef.current
@@ -1977,6 +2383,19 @@ export function App() {
           })
           .catch(() => {})
       }
+      // Read by an earlier version from its PDF: made again at once, unless translations would be lost.
+      if (isOldPdfReading(d) && !s.running && !other.running && !remadeRef.current.has(id)) {
+        remadeRef.current.add(id)
+        void api
+          .renewText(id)
+          .then(async fresh => {
+            if (!fresh || loadedRef.current?.id !== id) return
+            setDoc(fresh)
+            const list = await api.annotationsList(id)
+            if (loadedRef.current?.id === id) setAnnotations(list)
+          })
+          .catch(() => {})
+      }
       // Papers translated before headings were translated (in any style): fill in just the headings.
       if (m === 'plain' && !s.running && onlyHeadingsMissing(d, s.units)) {
         await api.translate(id, m, lang)
@@ -2019,7 +2438,7 @@ export function App() {
   useEffect(() => {
     return () => {
       if (annUndoTimerRef.current !== null) window.clearTimeout(annUndoTimerRef.current)
-      if (syncDebounceRef.current !== null) window.clearTimeout(syncDebounceRef.current)
+      for (const timer of syncTimersRef.current.values()) window.clearTimeout(timer)
       if (bibtexTimer.current !== null) window.clearTimeout(bibtexTimer.current)
     }
   }, [])
@@ -2061,11 +2480,10 @@ export function App() {
   )
 
   const runSearch = async (query: string, start: number) => {
-    const inTab = activeTab.current
+    const inTab = openView('search')
     const seq = (searchSeq.current.get(inTab) ?? 0) + 1
     searchSeq.current.set(inTab, seq)
     const current = () => searchSeq.current.get(inTab) === seq
-    setView('search')
     setSearchIn(inTab, prev =>
       start > 0 && prev ? { ...prev, loading: true, error: null } : { query, hits: [], total: 0, loading: true, error: null }
     )
@@ -2097,6 +2515,16 @@ export function App() {
     }
     return s
   }, [papers, allZoteroItems, addedZotero])
+
+  useEffect(() => setSavedIds(savedArxivIds), [savedArxivIds])
+  const openRef = useRef<(card: RefCard) => void>(() => {})
+  openRef.current = card =>
+    void openHit({ id: card.arxivId!, title: card.title, authors: card.authors, summary: card.summary, published: card.year ? String(card.year) : '', category: '' }, setError)
+  useEffect(() => {
+    const onRef = (e: Event) => openRef.current((e as CustomEvent<RefCard>).detail)
+    window.addEventListener(OPEN_REF_EVENT, onRef)
+    return () => window.removeEventListener(OPEN_REF_EVENT, onRef)
+  }, [])
 
   /**
    * A search, AI or roadmap pick. A paper in the library opens here. Otherwise it is fetched and translated
@@ -2137,7 +2565,7 @@ export function App() {
         const wait = lastArxiv.current + ARXIV_GAP - Date.now()
         if (wait > 0) await new Promise(r => setTimeout(r, wait))
         try {
-          return await api.openArxiv(hit.id, realSelectedCol)
+          return await api.openArxiv(hit.id)
         } finally {
           lastArxiv.current = Date.now()
         }
@@ -2149,7 +2577,6 @@ export function App() {
       setJobs(j => (j[hit.id] ? { ...j, [hit.id]: { ...j[hit.id]!, docId: meta.id } } : j))
       patchTab(tabId, () => ({ docId: meta.id, title: meta.title, view: 'doc' }))
       void refreshList()
-      if (zoteroConnected) setZoteroRefresh(n => n + 1)
       // Already switched to the tab while it was fetching: show the paper now.
       if (activeTab.current === tabId) void open(meta.id, false, 'plain', false)
     } catch (err) {
@@ -2299,7 +2726,7 @@ export function App() {
   const runAddHitToZotero = async (hit: Hit, collections: string[], onError: (msg: string) => void) => {
     setAddingZotero(prev => new Set(prev).add(hit.id))
     try {
-      await api.openArxiv(hit.id, null, collections)
+      await api.openArxiv(hit.id, null, collections, true)
       setAddedZotero(prev => new Set(prev).add(hit.id))
       await refreshList()
       const freshAll = await api.zoteroAllItems(true).catch(() => null)
@@ -2330,10 +2757,12 @@ export function App() {
 
   const openWeb = (id: string) => void api.openArxivPage(id).catch(err => setError(errorText(err)))
 
-  const runSubmitArxiv = async (raw: string, collections: string[]) => {
+  /** Opens a typed ID or link to read; `addToZotero` (the collection picker's Add) also saves it to Zotero. */
+  const runSubmitArxiv = async (raw: string, collections: string[], addToZotero = false) => {
     const arxiv = looksLikeArxivId(raw)
+    const adding = addToZotero && zoteroConnected
     setBusy(
-      zoteroConnected
+      adding
         ? t('Adding paper to Zotero…')
         : arxiv
           ? t('Fetching the paper from arXiv…')
@@ -2341,14 +2770,14 @@ export function App() {
     )
     setError(null)
     try {
-      const meta = await api.openArxiv(raw, null, collections)
-      if (zoteroConnected) {
+      const meta = await api.openArxiv(raw, null, collections, adding)
+      if (adding) {
         const freshAll = await api.zoteroAllItems(true).catch(() => null)
         if (freshAll) setAllZoteroItems(freshAll)
         setZoteroRefresh(n => n + 1)
       }
       await imported(meta)
-      setInput('')
+      clearImport()
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -2358,16 +2787,13 @@ export function App() {
 
   const submitArxiv = async (e: React.FormEvent) => {
     e.preventDefault()
-    const q = input.trim()
+    const q = importText.current.trim()
     if (!q || busy) return
     const arxiv = looksLikeArxivId(q)
     // Other sites' paper links and DOIs open the same way; anything else is an arXiv search.
     if (!arxiv && !looksLikePaperLink(q)) return void runSearch(q, 0)
-    if (zoteroConnected && zoteroCols.length > 0) {
-      setAddZoteroReq({ kind: 'input', raw: q })
-      return
-    }
-    await runSubmitArxiv(q, realSelectedCol ? [realSelectedCol] : [])
+    // Opening a link only reads the paper; adding it to Zotero is a separate, explicit step.
+    await runSubmitArxiv(q, [])
   }
 
   const runPickPdf = async (collections: string[]) => {
@@ -2649,6 +3075,10 @@ export function App() {
         e.preventDefault()
         return setBoardOpen(o => !o)
       }
+      if (matches(e, 'nextKeySentence') || matches(e, 'prevKeySentence')) {
+        e.preventDefault()
+        return stepKeySentence.current(matches(e, 'nextKeySentence') ? 1 : -1)
+      }
       if (matches(e, 'togglePinTab')) {
         e.preventDefault()
         return togglePinRef.current(activeTab.current)
@@ -2747,7 +3177,7 @@ export function App() {
           setBusy(zoteroConnected ? t('Adding paper to Zotero…') : t('Fetching the paper…'))
           setError(null)
           void api
-            .openArxiv(targetUrl, colParam)
+            .openArxiv(targetUrl, colParam, undefined, true)
             .then(async meta => {
               if (zoteroConnected) setZoteroRefresh(n => n + 1)
               await imported(meta)
@@ -2792,14 +3222,22 @@ export function App() {
   // ---- IDE workspace: outline, breadcrumb, reading state, layouts, problems ----
   const outline = useMemo(() => (doc ? buildOutline(doc, tr) : []), [doc, tr])
   const crumbPath = useMemo(() => (activeBlock === null ? [] : sectionPath(outline, activeBlock)), [outline, activeBlock])
-  useEffect(() => setActiveBlock(null), [doc?.id])
+  useEffect(() => {
+    setActiveBlock(null)
+    setJumpTo(null)
+  }, [doc?.id])
+  const clearJump = useCallback(() => setJumpTo(null), [])
+  const openAnnotation = useCallback((id: string) => {
+    setSelectedAnnId(id)
+    setAnnOpen(true)
+  }, [])
   const jumpToBlock = useCallback(
     (blockIndex: number) => {
       if (viewRef.current !== 'doc') return
-      setPaperView('reader')
+      showPaper()
       setJumpTo(prev => ({ id: `block:${blockIndex}`, seq: (prev?.seq ?? 0) + 1 }))
     },
-    [setPaperView]
+    [showPaper]
   )
   const reading = useReading()
   const libraryMode = useLibraryMode()
@@ -2812,7 +3250,7 @@ export function App() {
       if (!src?.docId) return
       const target = src.unitId != null ? `sentence:${src.unitId}:${src.sentenceIndex ?? 0}` : null
       if (src.docId === loadedRef.current?.id && viewRef.current === 'doc') {
-        setPaperView('reader')
+        showPaper()
         if (target) setJumpTo(prev => ({ id: target, seq: (prev?.seq ?? 0) + 1 }))
         return
       }
@@ -2821,7 +3259,7 @@ export function App() {
     }
     window.addEventListener(OPEN_SOURCE_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_SOURCE_EVENT, onOpen)
-  }, [setPaperView])
+  }, [showPaper])
   useEffect(() => {
     if (doc) noteOpened(doc.id, doc.title)
   }, [doc?.id])
@@ -2844,7 +3282,7 @@ export function App() {
     return () => main.removeEventListener('wheel', onWheel)
   }, [tab.preview, tab.id, view, keepTab])
   useEffect(() => {
-    if (tab.preview && (splitOpen || paperView !== 'reader')) keepTab(tab.id)
+    if (tab.preview && (splitOpen || (paperView !== 'reader' && paperView !== 'pdf'))) keepTab(tab.id)
   }, [tab.preview, tab.id, splitOpen, paperView, keepTab])
   useEffect(() => {
     if (!zen) return
@@ -2871,13 +3309,14 @@ export function App() {
       const preset = allLayouts.find(l => l.id === id)
       if (!preset) return
       const st = preset.state
-      fold(!st.sidebar)
+      if (viewRef.current !== 'doc' || !st.inspector) fold(!st.sidebar)
       setBottomOpen(st.bottomPanel)
       setZen(false)
       if (viewRef.current === 'doc') {
         setAnnOpen(st.inspector)
         setSplitOpen(st.split)
-        setPaperView(st.paperView)
+        // The built-in ones show the paper in the view it normally opens in.
+        setPaperView(preset.builtin && st.paperView === 'reader' ? defaultView() : st.paperView)
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3009,9 +3448,9 @@ export function App() {
         else if (action.id === 'graph') setView('graph')
         else if (action.id === 'split') toggleSplit()
         else if (action.id === 'dock-ai') {
-          setAnnOpen(true)
-          setAnnTabOverride('ai')
-          assistant.setOpen(false)
+          openSideChat()
+        } else if (action.id === 'guide' || action.id === 'code') {
+          openAid(action.id)
         } else if (action.id === 'toggle-theme') {
           applyTheme(initialTheme() === 'dark' ? 'light' : 'dark', true)
         } else if (action.id === 'toggle-reader-light') {
@@ -3152,6 +3591,8 @@ export function App() {
               ? `Zotero · ${t('Unfiled items')}`
               : selectedZoteroCol === ZOTERO_DUPLICATES_COL
                 ? `Zotero · ${t('Duplicate items')}`
+                : selectedZoteroCol === ZOTERO_LOCAL_COL
+                  ? t('Not in Zotero')
                 : selectedZoteroCol === ZOTERO_TRASH_COL
                   ? `Zotero · ${t('Trash')}`
                   : selectedZoteroCol?.startsWith(ZOTERO_SAVED_PREFIX)
@@ -3198,6 +3639,7 @@ export function App() {
   const langCode = (lang.split(/[-_]/)[0] || lang).toUpperCase()
   const remaining = total - translated
   const activeLogo = modelLogo(llm?.backup ?? llm)
+  useEffect(() => setAskLogo(activeLogo), [activeLogo])
 
   const [theme, setTheme] = useState<Theme>(initialTheme)
   useEffect(() => subscribeTheme(() => setTheme(initialTheme())), [])
@@ -3277,11 +3719,8 @@ export function App() {
     window.addEventListener('pointercancel', onUp)
   }
 
-  const showSidebar = view === 'zotero' || view === 'doc' || view === 'search'
-  const sideHidden = !showSidebar || folded
-  const annWShown = Math.min(annW, annMaxFor(winW, sideHidden ? 0 : sideW))
-  const rightPanelsW = view === 'doc' && doc && annOpen ? annWShown : 0
-  const readerDockMorph = useMorphDockWidth(view === 'doc' && !!doc && assistant.open && paperView === 'reader')
+  const rightPanelsW = rightShown ? trWShown : 0
+  const readerDockMorph = useMorphDockWidth(view === 'doc' && !!doc && assistant.open && (paperView === 'reader' || paperView === 'pdf'))
 
   const railItems: Record<
     RailItemId,
@@ -3317,10 +3756,10 @@ export function App() {
       title: t('AI Survey'),
       label: t('AI Survey'),
       onClick: () => {
-        const q = input.trim()
+        const q = importText.current.trim()
         setView('ai')
         if (q && !looksLikeArxivId(q) && !looksLikePaperLink(q)) {
-          setInput('')
+          clearImport()
           void ask(q)
         }
       },
@@ -3401,8 +3840,7 @@ export function App() {
       style={
         {
           '--bottom-h': bottomOpen && !zen ? `${bottomH}px` : '0px',
-          '--side-w': `${sideW}px`,
-          '--ann-w': `${annWShown}px`,
+          '--side-w': `${sideWNow}px`,
           '--right-panels-w': `${rightPanelsW}px`,
         } as React.CSSProperties
       }
@@ -3411,11 +3849,10 @@ export function App() {
         <div className="topbar-left" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
             <span className="brand-mark" aria-hidden="true">
-              <BrandMark size={18} />
+              <BrandMark size={20} />
             </span>
-            <span className="brand-word"><span className="brand-read">Read</span><span className="brand-rest">dikulus</span></span>
+            <BrandWord />
           </div>
-          <span className="topbar-sep" aria-hidden="true" />
         </div>
         <TabStrip
           tabs={tabState.tabs}
@@ -3457,14 +3894,13 @@ export function App() {
           {view === 'doc' && doc && (
             <button
               type="button"
-              className={`side-fold ann-bar-toggle${annOpen ? ' on' : ''}`}
-              onClick={() => setAnnOpen(o => !o)}
-              aria-pressed={annOpen}
-              title={zoteroLink ? t('Annotations (synced with Zotero)') : t('Annotations and notes')}
-              aria-label={t('Notes')}
+              className={`side-fold ann-bar-toggle${rightShown ? ' on' : ''}`}
+              onClick={() => showRight(!rightShown)}
+              aria-pressed={rightShown}
+              title={t('Right panel')}
+              aria-label={t('Right panel')}
             >
               <RightSidebarIcon />
-              {annotations.length > 0 && <span className="ann-bar-badge">{annotations.length}</span>}
             </button>
           )}
         </div>
@@ -3514,7 +3950,7 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`rail-btn${theme === 'dark' ? ' theme-dark' : ''}`}
+            className="rail-btn"
             onClick={toggleAppTheme}
             aria-pressed={theme === 'dark'}
             title={theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode')}
@@ -3535,34 +3971,114 @@ export function App() {
         </div>
       </nav>
       <aside className="side" aria-hidden={sideHidden || undefined} inert={sideHidden || undefined}>
+        <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${sideTab}`}>
         {view === 'doc' && doc && (
-          <div className="side-switch" role="tablist" aria-label={t('Sidebar')}>
-            {(['library', 'outline'] as const).map(m => (
+          <div className="side-switch" role="tablist" aria-label={t('Sidebar')} style={{ '--n': 3, '--i': SIDE_TABS.indexOf(sideTab) } as React.CSSProperties}>
+            {SIDE_TABS.map(m => (
               <button
                 key={m}
                 type="button"
                 role="tab"
-                aria-selected={sideMode === m}
-                className={sideMode === m ? 'on' : ''}
-                onClick={() => {
-                  setSideMode(m)
-                  localStorage.setItem('readdikulus.sideMode', m)
-                }}
+                aria-selected={sideTab === m}
+                className={sideTab === m ? 'on' : ''}
+                onClick={() => pickSideTab(m)}
               >
-                {m === 'library' ? t('Library') : t('Outline')}
+                {m === 'library' ? t('Library') : m === 'outline' ? t('Outline') : t('Notes')}
                 {m === 'outline' && outline.length > 0 && <span className="ol-count">{outline.length}</span>}
+                {m === 'notes' && annotations.length > 0 && <span className="ol-count">{annotations.length}</span>}
               </button>
             ))}
           </div>
         )}
-        {view === 'doc' && doc && sideMode === 'outline' ? (
+        {doc && sideTab === 'notes' ? (
+          (() => {
+              const zKey = doc.id.startsWith('zotero-') ? doc.id.slice('zotero-'.length).toUpperCase() : null
+              const curZoteroItem =
+                (zKey && allZoteroItems.find(it => it.key.toUpperCase() === zKey)) ||
+                (zoteroLink && allZoteroItems.find(it => it.key === zoteroLink.itemKey)) ||
+                null
+              return (
+              <AnnotationsPanel
+                annotations={annotations}
+                notes={paperNotes}
+                docTitle={doc.title}
+                docSource={doc.source}
+                zoteroLink={zoteroLink}
+                zoteroItem={curZoteroItem}
+                zoteroConnected={zoteroConnected}
+                collections={zoteroCols}
+                syncing={annSyncing}
+                syncNotice={annSyncNotice}
+                syncError={annSyncError}
+                selectedId={selectedAnnId}
+                onSelect={setSelectedAnnId}
+                onJump={id => {
+                  showPaper()
+                  setSelectedAnnId(id)
+                  setJumpTo(prev => ({ id, seq: (prev?.seq ?? 0) + 1 }))
+                }}
+                onAddNote={async (comment, color) => void (await createAnnotation({ annotationType: 'note', color, text: '', comment }, true))}
+                onUpdate={updateAnnotation}
+                onDelete={deleteAnnotation}
+                onSavePaperNote={savePaperNote}
+                showNote={showNote}
+                onNoteShown={noteShown}
+                onDeletePaperNote={deletePaperNote}
+                onSaveZoteroItem={updated => {
+                  const targetDocId = `zotero-${updated.key.toLowerCase()}`
+                  setAllZoteroItems(prev => prev.map(it => (it.key === updated.key ? updated : it)))
+                  setPapers(ps => ps.map(p => (p.id === targetDocId || p.id === doc.id ? { ...p, title: updated.title } : p)))
+                  if (doc.id === targetDocId || zoteroLink?.itemKey === updated.key) {
+                    setDoc(cur => (cur ? { ...cur, title: updated.title } : cur))
+                    setTabState(prev => ({
+                      ...prev,
+                      tabs: prev.tabs.map(t => (t.docId === doc.id ? { ...t, title: updated.title } : t)),
+                    }))
+                  }
+                  setZoteroRefresh(n => n + 1)
+                }}
+                onSaveDocToZotero={async cols => {
+                  const res = await api.zoteroAddExistingDoc(doc.id, cols)
+                  setAllZoteroItems(prev => {
+                    const has = prev.some(it => it.key === res.item.key)
+                    return has ? prev.map(it => (it.key === res.item.key ? res.item : it)) : [res.item, ...prev]
+                  })
+                  await refreshList()
+                  setZoteroRefresh(n => n + 1)
+                  if (res.meta.id !== doc.id) {
+                    setTabState(prev => ({
+                      ...prev,
+                      tabs: prev.tabs.map(t => (t.docId === doc.id ? { ...t, docId: res.meta.id, title: res.meta.title } : t)),
+                    }))
+                    await open(res.meta.id, false, mode, true)
+                  }
+                }}
+                onCopyMarkdown={() => exportStudyNote(doc, 'copy')}
+                onExportMarkdown={() => void exportStudyNote(doc, 'save')}
+                onSync={async () => void (await syncAnnotations(doc.id, false))}
+                onClose={() => setAnnOpen(false)}
+                onOrganizeHighlights={() => {
+                  openSideChat()
+                  assistant.send(
+                    t('Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and citation chips.'),
+                    null
+                  )
+                }}
+              />
+              )
+          })()
+        ) : view === 'doc' && doc && sideTab === 'outline' ? (
           <OutlinePanel items={outline} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpToBlock} />
         ) : (
         <>
-        <form className="import" onSubmit={submitArxiv}>
+        <form className="import" noValidate onSubmit={submitArxiv}>
           <input
-            value={input}
-            onChange={e => setInput(e.target.value)}
+            ref={importField}
+            defaultValue={importText.current}
+            required
+            onChange={e => {
+              importText.current = e.target.value
+            }}
             placeholder={t('Search arXiv · ID · URL')}
             spellCheck={false}
             disabled={!!busy}
@@ -3571,7 +4087,7 @@ export function App() {
           <button
             type="submit"
             className="import-search-btn"
-            disabled={!!busy || !input.trim()}
+            disabled={!!busy}
             title={t('Search')}
             aria-label={t('Search')}
           >
@@ -3585,6 +4101,7 @@ export function App() {
           </button>
         )}
         <ZoteroCollectionsNav
+          localOnlyCount={localOnly.length}
           config={zoteroConfig}
           collections={zoteroCols}
           allItems={allZoteroItems}
@@ -3639,6 +4156,7 @@ export function App() {
         />
         </>
         )}
+        </ViewBoundary>
       </aside>
       {!sideHidden && (
         <div
@@ -3657,6 +4175,7 @@ export function App() {
 
       <div className="main-col">
       <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'matrix' || view === 'synthesis' || view === 'experiment' || view === 'graph' || view === 'hot' ? ' in-workspace' : ''}`}>
+        <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${paperView}`}>
         {llm?.problem && !llm.backups && <ProblemNotice status={llm} onOpen={() => setSettingsTab('model')} />}
         {(() => {
           const activeStatusErr = status?.error && status.error !== dismissedStatusErr ? status.error : null
@@ -3716,13 +4235,27 @@ export function App() {
                   }}
                   aria-label={t('Dismiss')}
                 >
-                  ×
+                  <CloseIcon size={12} />
                 </button>
               </div>
             </div>
           )
         })()}
         {busy && <div className="notice">{busy}</div>}
+        {view === 'doc' && doc && paperView === 'reader' && !inSplit && isOldPdfReading(doc) && !status?.running && !keptOldReading.has(doc.id) && Object.keys(tr).length > 0 && (
+          <div className="notice" role="status">
+            {reloadingDoc ? t('Making it again…') : tx('This text was made from the PDF by an older version. {remake} fixes broken words and adds figures; paragraphs that change need translating again. {keep}', {
+              remake: (
+                <button className="notice-link" onClick={() => void reloadDocComponents(doc.id)}>
+                  {t('Make it again')}
+                </button>
+              ),
+              keep: (
+                <button className="notice-link ico" onClick={() => setKeptOldReading(prev => new Set(prev).add(doc.id))} title={t('Not now')} aria-label={t('Not now')}><Glyph name="close" /></button>
+              ),
+            })}
+          </div>
+        )}
         {!tab.docId && busyTabs.has(tab.id) && <div className="notice">{t('Fetching the paper from arXiv…')}</div>}
         {view === 'zotero' && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title, false)} />}
         {view === 'zotero' ? (
@@ -3740,6 +4273,38 @@ export function App() {
             refreshToken={zoteroRefresh}
             busyPdf={!!busy}
             onOpenSettings={() => setSettingsTab('zotero')}
+            renderLocalOnly={() => (
+              <LocalPapers
+                papers={localOnly}
+                zoteroConnected={zoteroConnected}
+                onOpen={(id, inNewTab) =>
+                  openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '', true, inNewTab)
+                }
+                onAddToZotero={async id => {
+                  const res = await api.zoteroAddExistingDoc(id, [])
+                  setAllZoteroItems(prev =>
+                    prev.some(it => it.key === res.item.key) ? prev : [res.item, ...prev]
+                  )
+                  setTabState(prev => ({
+                    ...prev,
+                    tabs: prev.tabs.map(x => (x.docId === id ? { ...x, docId: res.meta.id, title: res.meta.title } : x)),
+                  }))
+                  await refreshList()
+                  setZoteroRefresh(n => n + 1)
+                }}
+                onDelete={async id => {
+                  await api.remove(id)
+                  setPapers(ps => ps.filter(p => p.id !== id))
+                  setRecentIds(prev => prev.filter(x => x !== id))
+                  setTabState(prev => ({
+                    ...prev,
+                    tabs: prev.tabs.map(x => (x.docId === id ? { ...x, docId: null, title: '', view: 'zotero' } : x)),
+                  }))
+                  if (doc?.id === id) setDoc(null)
+                  refreshActiveTranslations()
+                }}
+              />
+            )}
             onAddPdf={() => void pickPdf()}
             onImported={res => void handleZoteroImported(res)}
             onOpenExisting={(id, inNewTab) =>
@@ -3998,7 +4563,7 @@ export function App() {
             onMore={() => void runSearch(search.query, search.hits.length)}
           />
         ) : doc ? (
-          <div className={`reader-shell${annOpen ? ' with-ann' : ''}${inSplit ? ' with-split' : ''}`}>
+          <div className={`reader-shell${rightShown ? ' with-tr' : ''}${inSplit ? ' with-split' : ''}`}>
             {inSplit ? (
               <div
                 className="split-stage"
@@ -4007,12 +4572,6 @@ export function App() {
               >
                 <div className="split-pane-col split-left-col">
                   <header className="split-sec-head">
-                    <span className="split-pane-icon" aria-hidden="true">
-                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="2" y="2.5" width="12" height="11" rx="2" />
-                        <path d="M8 2.5v11" />
-                      </svg>
-                    </span>
                     <select
                       className="split-paper-select"
                       value={doc.id}
@@ -4031,15 +4590,8 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      className="ann-icon-btn"
-                      title={t('Open in main tab')}
-                      aria-label={t('Open in main tab')}
-                      onClick={() => setSplitOpen(false)}
-                    >
-                      ↗
-                    </button>
+                    {pdfPane.left && <span className="dock-pdf" ref={setPdfControls} />}
+                    <span className="split-tools" ref={setPaneTools} />
                     <button
                       type="button"
                       className="ann-icon-btn"
@@ -4055,10 +4607,10 @@ export function App() {
                       title={t('Close split view')}
                       aria-label={t('Close')}
                     >
-                      ✕
+                      <CloseIcon size={12} />
                     </button>
                   </header>
-                  <div className="split-scroll-pane">
+                  <div className={`split-scroll-pane${pdfPane.left ? ' is-pdf' : ''}`}>
                     {paperView === 'roadmap' && roadmap ? (
                       <Suspense fallback={null}>
                         <RoadmapView
@@ -4086,17 +4638,40 @@ export function App() {
                           onOpenPromptSettings={openPromptSettings}
                         />
                       </Suspense>
+                    ) : pdfPane.left ? (
+                      <Suspense fallback={null}>
+                        <PdfViewer
+                          split
+                          doc={doc}
+                          tr={tr}
+                          lang={lang}
+                          annotations={annotations}
+                          tocDepth={tocDepth}
+                          jumpTo={jumpTo}
+                          linked={false}
+                          controls={pdfControls}
+                          reloadKey={pdfReload}
+                          onJumped={clearJump}
+                          onProgress={onReaderProgress}
+                          onActiveBlock={setActiveBlock}
+                          onOpenAnnotationSidebar={openAnnotation}
+                          onCreateAnnotation={(input, id) => void createAnnotation(input, false, false, id)}
+                          onUpdateAnnotation={updateAnnotation}
+                          onDeleteAnnotation={deleteAnnotation}
+                          onUnavailable={() => setNoPdf(prev => new Set(prev).add(doc.id))}
+                          onReadText={() => setNoPdf(prev => new Set(prev).add(doc.id))}
+                        />
+                      </Suspense>
                     ) : (
                       <Reader
                         doc={doc}
                         tr={tr}
                         lang={lang}
                         swapped={false}
-                        cols={splitColsL}
+                        cols={splitHasPdf.left ? 'tr' : splitColsL}
                         zoom={zoom}
                         trLabel={mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
                         annotations={annotations}
-                        annOpen={annOpen}
                         tocDepth={tocDepth}
                         jumpTo={jumpTo}
                         resources={docResources}
@@ -4128,12 +4703,6 @@ export function App() {
                 />
                 <div className="split-pane-col split-right-col">
                   <header className="split-sec-head">
-                    <span className="split-pane-icon" aria-hidden="true">
-                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="2" y="2.5" width="12" height="11" rx="2" />
-                        <path d="M8 2.5v11" />
-                      </svg>
-                    </span>
                     <select
                       className="split-paper-select"
                       value={secondary.docId ?? ''}
@@ -4146,22 +4715,8 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    {secondary.doc && (
-                      <button
-                        type="button"
-                        className="ann-icon-btn"
-                        title={t('Open in main tab')}
-                        aria-label={t('Open in main tab')}
-                        onClick={() => {
-                          const d = secondary.doc
-                          if (!d) return
-                          patchTab(activeTab.current, () => ({ docId: d.id, title: d.title, splitOpen: false, splitDocId: null }))
-                          void open(d.id, false)
-                        }}
-                      >
-                        ↗
-                      </button>
-                    )}
+                    {pdfPane.right && <span className="dock-pdf" ref={setPdfControlsR} />}
+                    <span className="split-tools" ref={setPaneToolsR} />
                     <button
                       type="button"
                       className="ann-icon-btn"
@@ -4169,10 +4724,10 @@ export function App() {
                       title={t('Close split view')}
                       aria-label={t('Close')}
                     >
-                      ✕
+                      <CloseIcon size={12} />
                     </button>
                   </header>
-                  <div className="split-scroll-pane">
+                  <div className={`split-scroll-pane${pdfPane.right ? ' is-pdf' : ''}`}>
                     {secondary.error && <div className="error">{secondary.error}</div>}
                     {paperView === 'roadmap' ? (
                       secondary.roadmap ? (
@@ -4207,17 +4762,39 @@ export function App() {
                       )
                     ) : secondary.loading && !secondary.doc ? (
                       <div className="split-empty-state muted">{t('Loading…')}</div>
+                    ) : secondary.doc && pdfPane.right ? (
+                      <Suspense fallback={null}>
+                        <PdfViewer
+                          split
+                          doc={secondary.doc}
+                          tr={secondary.tr}
+                          lang={lang}
+                          annotations={secondary.annotations}
+                          tocDepth={tocDepth}
+                          jumpTo={null}
+                          linked={false}
+                          controls={pdfControlsR}
+                          reloadKey={pdfReloadR}
+                          onJumped={nothing}
+                          onProgress={nothing}
+                          onActiveBlock={nothing}
+                          onCreateAnnotation={secondary.createAnnotation}
+                          onUpdateAnnotation={secondary.updateAnnotation}
+                          onDeleteAnnotation={secondary.deleteAnnotation}
+                          onUnavailable={() => setNoPdf(prev => new Set(prev).add(secondary.doc!.id))}
+                          onReadText={() => setNoPdf(prev => new Set(prev).add(secondary.doc!.id))}
+                        />
+                      </Suspense>
                     ) : secondary.doc ? (
                       <Reader
                         doc={secondary.doc}
                         tr={secondary.tr}
                         lang={lang}
                         swapped={false}
-                        cols={secondary.cols}
+                        cols={splitHasPdf.right ? 'tr' : secondary.cols}
                         zoom={zoom}
                         trLabel={secondary.mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
                         annotations={secondary.annotations}
-                        annOpen={false}
                         tocDepth={tocDepth}
                         resources={secondary.resources}
                         pane="right"
@@ -4231,7 +4808,8 @@ export function App() {
                   </div>
                 </div>
               </div>
-            ) : paperView === 'roadmap' && roadmap ? (
+            ) : paperView === 'roadmap' ? (
+              roadmap?.docId === doc.id ? (
               <Suspense fallback={null}>
               <RoadmapView
                 state={roadmap}
@@ -4252,23 +4830,30 @@ export function App() {
                 onOpenPromptSettings={openPromptSettings}
               />
               </Suspense>
-            ) : paperView === 'artifact' ? (
-              <Suspense fallback={null}>
-              <ArtifactView
-                doc={doc}
-                lang={lang}
-                onOpenPromptSettings={openPromptSettings}
-              />
-              </Suspense>
+              ) : <div />
             ) : paperView === 'pdf' ? (
               <Suspense fallback={null}>
               <PdfViewer
-                docId={doc.id}
-                title={doc.title}
-                reloadKey={pdfReload}
+                doc={doc}
+                tr={tr}
+                lang={lang}
                 annotations={annotations}
-                onCreateAnnotation={input => createAnnotation(input, false)}
-                syncTo={pdfSyncTo}
+                tocDepth={tocDepth}
+                jumpTo={jumpTo}
+                linked={trSide}
+                controls={pdfControls}
+                reloadKey={pdfReload}
+                onJumped={clearJump}
+                onProgress={onReaderProgress}
+                onActiveBlock={setActiveBlock}
+                onOpenAnnotationSidebar={openAnnotation}
+                onCreateAnnotation={(input, id) => void createAnnotation(input, false, false, id)}
+                onUpdateAnnotation={updateAnnotation}
+                onDeleteAnnotation={deleteAnnotation}
+                onUnavailable={() => {
+                  if (!askedForPdf.current.has(doc.id)) setNoPdf(prev => new Set(prev).add(doc.id))
+                }}
+                onReadText={() => setPaperView('reader')}
               />
               </Suspense>
             ) : (
@@ -4281,7 +4866,6 @@ export function App() {
                 zoom={zoom}
                 trLabel={mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
                 annotations={annotations}
-                annOpen={annOpen}
                 tocDepth={tocDepth}
                 jumpTo={jumpTo}
                 resources={docResources}
@@ -4289,117 +4873,111 @@ export function App() {
                 onProgress={onReaderProgress}
                 onActiveBlock={setActiveBlock}
                 onSwap={toggleSwap}
-                onOpenAnnotationSidebar={id => {
-                  setSelectedAnnId(id)
-                  setAnnOpen(true)
-                }}
+                onOpenAnnotationSidebar={openAnnotation}
                 onUpdateAnnotation={updateAnnotation}
                 onDeleteAnnotation={deleteAnnotation}
                 onRetryUnit={status?.running ? undefined : retryTranslationUnit}
               />
             )}
-            {annOpen && (() => {
-              const zKey = doc.id.startsWith('zotero-') ? doc.id.slice('zotero-'.length).toUpperCase() : null
-              const curZoteroItem =
-                (zKey && allZoteroItems.find(it => it.key.toUpperCase() === zKey)) ||
-                (zoteroLink && allZoteroItems.find(it => it.key === zoteroLink.itemKey)) ||
-                null
-              return (
-              <div className="ann-shell">
+            {rightShown && (
+              <div className="tr-shell">
                 <div
                   className="ide-pane-resize"
                   role="separator"
                   aria-orientation="vertical"
                   title={t('Drag to resize · double-click to reset')}
-                  onPointerDown={resizeAnnPane}
+                  onPointerDown={resizeTranslation}
                   onDoubleClick={() => {
-                    localStorage.setItem('readdikulus.annW', String(ANN_W_DEFAULT))
-                    setAnnW(ANN_W_DEFAULT)
+                    localStorage.setItem(TR_SIDE_KEY, String(TR_SIDE_W))
+                    setTrSideW(TR_SIDE_W)
                   }}
                 />
-              <AnnotationsPanel
-                annotations={annotations}
-                notes={paperNotes}
-                docTitle={doc.title}
-                docSource={doc.source}
-                zoteroLink={zoteroLink}
-                zoteroItem={curZoteroItem}
-                zoteroConnected={zoteroConnected}
-                collections={zoteroCols}
-                syncing={annSyncing}
-                syncNotice={annSyncNotice}
-                syncError={annSyncError}
-                selectedId={selectedAnnId}
-                onSelect={setSelectedAnnId}
-                onJump={id => {
-                  if (paperView !== 'reader') setPaperView('reader')
-                  setSelectedAnnId(id)
-                  setJumpTo(prev => ({ id, seq: (prev?.seq ?? 0) + 1 }))
-                }}
-                onAddNote={(comment, color) =>
-                  createAnnotation({ annotationType: 'note', color, text: '', comment }, true)
-                }
-                onUpdate={updateAnnotation}
-                onDelete={deleteAnnotation}
-                onSavePaperNote={savePaperNote}
-                onDeletePaperNote={deletePaperNote}
-                onSaveZoteroItem={updated => {
-                  const targetDocId = `zotero-${updated.key.toLowerCase()}`
-                  setAllZoteroItems(prev => prev.map(it => (it.key === updated.key ? updated : it)))
-                  setPapers(ps => ps.map(p => (p.id === targetDocId || p.id === doc.id ? { ...p, title: updated.title } : p)))
-                  if (doc.id === targetDocId || zoteroLink?.itemKey === updated.key) {
-                    setDoc(cur => (cur ? { ...cur, title: updated.title } : cur))
-                    setTabState(prev => ({
-                      ...prev,
-                      tabs: prev.tabs.map(t => (t.docId === doc.id ? { ...t, title: updated.title } : t)),
-                    }))
-                  }
-                  setZoteroRefresh(n => n + 1)
-                }}
-                onSaveDocToZotero={async cols => {
-                  const res = await api.zoteroAddExistingDoc(doc.id, cols)
-                  setAllZoteroItems(prev => {
-                    const has = prev.some(it => it.key === res.item.key)
-                    return has ? prev.map(it => (it.key === res.item.key ? res.item : it)) : [res.item, ...prev]
-                  })
-                  await refreshList()
-                  setZoteroRefresh(n => n + 1)
-                  if (res.meta.id !== doc.id) {
-                    setTabState(prev => ({
-                      ...prev,
-                      tabs: prev.tabs.map(t => (t.docId === doc.id ? { ...t, docId: res.meta.id, title: res.meta.title } : t)),
-                    }))
-                    await open(res.meta.id, false, mode, true)
-                  }
-                }}
-                onCopyMarkdown={() => exportStudyNote(doc, 'copy')}
-                onExportMarkdown={() => void exportStudyNote(doc, 'save')}
-                onSync={() => syncAnnotations(doc.id, false)}
-                onClose={() => setAnnOpen(false)}
-                activeTabOverride={annTabOverride}
-                onPanelTabChange={() => setAnnTabOverride(null)}
-                onOrganizeHighlights={() => {
-                  setAnnTabOverride('ai')
-                  assistant.send(
-                    t('Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and citation chips.'),
-                    null
-                  )
-                }}
-                aiPane={
+                <div className="tr-shell-head">
+                  <div className="side-switch" role="tablist" aria-label={t('Right panel')} style={{ '--n': rightTabs.length, '--i': rightTabs.indexOf(rightTabNow) } as React.CSSProperties}>
+                    {rightTabs.map(m => (
+                      <button
+                        key={m}
+                        type="button"
+                        role="tab"
+                        aria-selected={rightTabNow === m}
+                        className={rightTabNow === m ? 'on' : ''}
+                        onClick={() => setRightTab(m)}
+                      >
+                        {m === 'ai' ? 'AI' : t(RIGHT_TAB_LABEL[m])}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
+                    <CloseIcon size={12} />
+                  </button>
+                </div>
+                <ViewBoundary resetKey={`${doc.id}:${rightTabNow}`}>
+                {rightTabNow === 'ai' ? (
                   <DockedAssistantPane
                     ask={assistant}
+                    keeper={keeper}
                     docTitle={doc.title}
                     modelLogoId={modelLogo(llm?.backup ?? llm)}
                     onJumpRef={refLabel => {
-                      if (paperView !== 'reader') setPaperView('reader')
+                      showPaper()
                       setJumpTo(prev => ({ id: `ref:${refLabel}`, seq: (prev?.seq ?? 0) + 1 }))
                     }}
                   />
-                }
-              />
+                ) : rightTabNow === 'guide' ? (
+                  <GuidePanel doc={doc} lang={lang} onJump={jumpInPaper} />
+                ) : rightTabNow === 'code' ? (
+                  <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
+                ) : (
+                <>
+                {(translated > 0 || status?.running || otherHas) && (
+                  <div className="tr-bar">
+                    <span>{langName}</span>
+                    {translated > 0 && !status?.running && (status?.outdated || remaining > 0) && (
+                      <button
+                        type="button"
+                        className="tr-easy tr-more"
+                        onClick={() => void open(doc.id, status?.outdated && mode === 'plain' ? 'redo' : true, mode)}
+                        title={status?.outdated ? t('Translates again from the start in a more readable style. The current translation stays until it finishes') : undefined}
+                      >
+                        {status?.outdated ? t('Retranslate in the new style') : t('Continue ({n} left)', { n: remaining })}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`tr-easy${mode === 'easy' ? ' on' : ''}`}
+                      aria-pressed={mode === 'easy'}
+                      onClick={() => void open(doc.id, true, mode === 'easy' ? 'plain' : 'easy')}
+                      title={mode === 'easy' ? t('Faithful translation') : t('Easy explanation with hard terms in plain words')}
+                    >
+                      {t('Easy')}
+                    </button>
+                  </div>
+                )}
+                <TranslationPanel
+                  doc={doc}
+                  tr={tr}
+                  lang={lang}
+                  zoom={zoom}
+                  trLabel={mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
+                  translated={translated}
+                  running={!!status?.running}
+                  annotations={annotations}
+                  action={
+                    <button type="button" className="ui-btn primary" onClick={() => void open(doc.id, true, mode, true)}>
+                      {mode === 'easy' && otherHas ? t('Make easy version') : t('Translate')}
+                    </button>
+                  }
+                  onJump={target => setJumpTo(prev => ({ id: target, seq: (prev?.seq ?? 0) + 1 }))}
+                  onOpenAnnotationSidebar={openAnnotation}
+                  onUpdateAnnotation={updateAnnotation}
+                  onDeleteAnnotation={deleteAnnotation}
+                  onRetryUnit={status?.running ? undefined : retryTranslationUnit}
+                />
+                </>
+                )}
+                </ViewBoundary>
               </div>
-              )
-            })()}
+            )}
           </div>
         ) : (
           // A tab whose paper is still loading stays blank instead of flashing the welcome page.
@@ -4416,25 +4994,29 @@ export function App() {
             </div>
           )
         )}
+        </ViewBoundary>
       </main>
       {view === 'doc' && doc && (() => {
         const inReader = paperView === 'reader'
+        /** The paper itself, as PDF or text: it can be translated and asked about. */
+        const inPaper = inReader || paperView === 'pdf'
+        const hasRefreshMenu = paperView !== 'roadmap'
         const refreshSpinningL =
-          reloadingDoc || (inReader && !!status?.running) || (paperView === 'roadmap' && !!roadmap?.step)
+          reloadingDoc || annSyncing || (inPaper && !!status?.running) || (paperView === 'roadmap' && !!roadmap?.step)
         const refreshSpinningR =
-          secondary.reloading || (inReader && !!secondary.status?.running) || (paperView === 'roadmap' && !!secondary.roadmap?.step)
+          secondary.reloading || (inPaper && !!secondary.status?.running) || (paperView === 'roadmap' && !!secondary.roadmap?.step)
         const refreshTitleL =
           paperView === 'roadmap'
             ? t('Rebuild roadmap with current model')
-            : paperView === 'pdf'
-              ? t('Reload PDF')
-              : inSplit
+            : inSplit && !pdfPane.left
                 ? t('Left paper: refresh components or retranslate')
-                : t('Refresh components or retranslate')
+                : t('Refresh the paper, sync annotations or retranslate')
         const refreshTitleR =
           paperView === 'roadmap'
             ? t('Right paper: rebuild roadmap')
-            : t('Right paper: refresh components or retranslate')
+            : pdfPane.right
+              ? t('Refresh the paper, sync annotations or retranslate')
+              : t('Right paper: refresh components or retranslate')
 
         const handleRefreshClick = (side: 'left' | 'right', btn: HTMLElement) => {
           if (side === 'right') {
@@ -4450,9 +5032,6 @@ export function App() {
           if (paperView === 'roadmap') {
             setDockPop(null)
             showRoadmap(doc.id, doc.title, true)
-          } else if (paperView === 'pdf') {
-            setDockPop(null)
-            setPdfReload(n => n + 1)
           } else {
             toggleDockPop('refresh', 'left', btn)
           }
@@ -4469,26 +5048,17 @@ export function App() {
             if (inSplit && secondary.docId && secondary.roadmap?.docId !== secondary.docId) {
               void secondary.loadRoadmap(false)
             }
-          } else if (next === 'pdf' && paperView === 'reader') {
-            // Open the PDF at the passage being read.
-            const b = firstVisibleBlock()
-            if (b !== null) setPdfSyncTo(prev => ({ needles: needlesForBlock(doc, b), seq: (prev?.seq ?? 0) + 1 }))
-            setPaperView('pdf')
-          } else if (next === 'reader' && paperView === 'pdf') {
-            // Back to the reader at the passage on screen in the PDF.
-            const docNow = doc
-            void api
-              .paperPdfNativeVisibleText()
-              .catch(() => null)
-              .then(v => {
-                setPaperView('reader')
-                const b = v ? blockForPdfText(docNow, v.text) : null
-                if (b !== null) window.setTimeout(() => jumpToBlock(b), 80)
-              })
           } else {
+            // The PDF and the text open where the other one was.
+            if (inPaper && (next === 'pdf' || next === 'reader')) handoff.docId = doc.id
+            setJumpTo(null)
+            if (next === 'pdf') {
+              askedForPdf.current.add(doc.id)
+              setNoPdf(prev => new Set([...prev].filter(id => id !== doc.id)))
+            }
             setPaperView(next)
           }
-          if (next !== 'reader' && assistant.open) assistant.setOpen(false)
+          if (next !== 'reader' && next !== 'pdf' && assistant.open) assistant.setOpen(false)
         }
 
         const renderRefreshPop = (side: 'left' | 'right') => {
@@ -4496,37 +5066,67 @@ export function App() {
           const busy = isRight ? secondary.reloading : reloadingDoc
           return (
             <div className="dock-refresh-pop dock-floating-pop" role="menu">
-              {inSplit && (
-                <div className="dock-pop-header">
-                  {isRight ? t('Right paper') : t('Left paper')}
-                </div>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={annSyncing || (!isRight && !zoteroLink)}
+                onClick={() => {
+                  setDockPop(null)
+                  const id = isRight ? secondary.docId : doc.id
+                  if (id) void syncAnnotations(id, false).then(flashAnnUndo)
+                }}
+              >
+                <b>{annSyncing ? t('Syncing annotations…') : t('Sync annotations')}</b>
+                <span>
+                  {!isRight && !zoteroLink
+                    ? t('Add this paper to Zotero to sync its highlights and notes')
+                    : t('Sends highlights and notes to Zotero and brings in what changed there')}
+                </span>
+              </button>
+              {inPdf || pdfPane[side] ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setDockPop(null)
+                    if (isRight) setPdfReloadR(n => n + 1)
+                    else setPdfReload(n => n + 1)
+                  }}
+                >
+                  <b>{t('Reload PDF')}</b>
+                  <span>{t('Opens the PDF file again at this spot')}</span>
+                </button>
+              ) : (
+                // These rebuild the text view; the PDF shows the file itself.
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => {
+                      setDockPop(null)
+                      if (isRight) void secondary.reloadComponents()
+                      else void reloadDocComponents(doc.id)
+                    }}
+                  >
+                    <b>{t('Reload components')}</b>
+                    <span>{t('Refreshes figures, math, and formatting while keeping translations')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => {
+                      setDockPop(null)
+                      if (isRight) void secondary.refetchSource()
+                      else void refetchDocSource(doc.id)
+                    }}
+                  >
+                    <b>{t('Re-fetch original paper')}</b>
+                    <span>{t('Syncs annotations first, then downloads the original paper fresh from source')}</span>
+                  </button>
+                </>
               )}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={busy}
-                onClick={() => {
-                  setDockPop(null)
-                  if (isRight) void secondary.reloadComponents()
-                  else void reloadDocComponents(doc.id)
-                }}
-              >
-                <b>{t('Reload components')}</b>
-                <span>{t('Refreshes figures, math, and formatting while keeping translations')}</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={busy}
-                onClick={() => {
-                  setDockPop(null)
-                  if (isRight) void secondary.refetchSource()
-                  else void refetchDocSource(doc.id)
-                }}
-              >
-                <b>{t('Re-fetch original paper')}</b>
-                <span>{t('Syncs annotations first, then downloads the original paper fresh from source')}</span>
-              </button>
               <button
                 type="button"
                 role="menuitem"
@@ -4588,11 +5188,6 @@ export function App() {
             : zItem?.url || (zItem?.doi ? `https://doi.org/${zItem.doi}` : targetDoc.source.startsWith('http') ? targetDoc.source : null)
           return (
             <div className="dock-refresh-pop dock-cite-pop dock-floating-pop" role="menu">
-              {inSplit && (
-                <div className="dock-pop-header">
-                  {side === 'right' ? t('Right paper') : t('Left paper')}
-                </div>
-              )}
               <button
                 type="button"
                 role="menuitem"
@@ -4610,7 +5205,7 @@ export function App() {
                         : t('Copy BibTeX')}
                   </span>
                 </span>
-                <span aria-hidden="true">{bibtexState === 'copied' ? '✓' : '⌘'}</span>
+                <span aria-hidden="true">{bibtexState === 'copied' ? <CheckIcon size={13} /> : null}</span>
               </button>
               <div className="dock-cite-styles" role="group" aria-label={t('Copy citation')}>
                 {(['apa', 'ieee', 'chicago', 'mla'] as const).map(st => (
@@ -4620,10 +5215,30 @@ export function App() {
                     className={copiedCiteStyle === st ? 'copied' : ''}
                     onClick={() => void copyFormattedCitation(targetDoc, st)}
                   >
-                    {copiedCiteStyle === st ? '✓' : st.toUpperCase()}
+                    {copiedCiteStyle === st ? <CheckIcon size={13} /> : st.toUpperCase()}
                   </button>
                 ))}
               </div>
+              {(inPdf || pdfPane[side]) && (
+                <>
+                  <div className="dock-refresh-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="dock-refresh-link"
+                    onClick={() => {
+                      setDockPop(null)
+                      void api.paperPdfOpenExternal(targetDoc.id).catch(e => flashAnnUndo(errorText(e)))
+                    }}
+                  >
+                    <span className="dock-refresh-link-left">
+                      <PaperViewIcon view="pdf" />
+                      <span>{t('Open in Preview')}</span>
+                    </span>
+                    <ExternalIcon />
+                  </button>
+                </>
+              )}
               {(effectiveArxiv || shareUrl) && (
                 <>
                   <div className="dock-refresh-sep" />
@@ -4641,7 +5256,7 @@ export function App() {
                         <ArxivIcon size={14} />
                         <span>{t('Open on arXiv')}</span>
                       </span>
-                      <span aria-hidden="true">↗</span>
+                      <ExternalIcon />
                     </button>
                   )}
                   {shareUrl && (
@@ -4666,7 +5281,7 @@ export function App() {
                               : t('Copy paper link')}
                         </span>
                       </span>
-                      <span aria-hidden="true">{linkCopied ? '✓' : '⧉'}</span>
+                      <span aria-hidden="true">{linkCopied ? <CheckIcon size={13} /> : null}</span>
                     </button>
                   )}
                 </>
@@ -4675,28 +5290,148 @@ export function App() {
           )
         }
 
+        // Split view: each paper's own tools, in the header above it.
+        const leftState: 'en' | 'plain' | 'easy' = (splitHasPdf.left ? splitPdf.left : splitColsL === 'en') ? 'en' : mode === 'easy' ? 'easy' : 'plain'
+        const rightState: 'en' | 'plain' | 'easy' = (splitHasPdf.right ? splitPdf.right : secondary.cols === 'en') ? 'en' : secondary.mode === 'easy' ? 'easy' : 'plain'
+        // Each side cycles EN → <target> → Easy → EN on one button.
+        const showPdf = (side: 'left' | 'right', on: boolean) => {
+          if (!splitHasPdf[side]) return
+          handoff.docId = side === 'left' ? doc.id : secondary.docId
+          setSplitPdf(prev => ({ ...prev, [side]: on }))
+        }
+        const cycleLeft = () => {
+          showPdf('left', leftState === 'easy')
+          if (leftState === 'en') {
+            setSplitColsL('tr')
+            if (mode !== 'plain' || (translated === 0 && !status?.running)) void open(doc.id, true, 'plain')
+          } else if (leftState === 'plain') {
+            setSplitColsL('tr')
+            void open(doc.id, true, 'easy')
+          } else {
+            setSplitColsL('en')
+          }
+        }
+        const cycleRight = () => {
+          if (!secondary.doc) return
+          showPdf('right', rightState === 'easy')
+          if (rightState === 'en') {
+            secondary.setCols('tr')
+            void secondary.switchMode('plain', true)
+          } else if (rightState === 'plain') {
+            secondary.setCols('tr')
+            void secondary.switchMode('easy', true)
+          } else {
+            secondary.setCols('en')
+          }
+        }
+        const stateLabel = (s: 'en' | 'plain' | 'easy', side: 'left' | 'right') => (s === 'en' ? (splitHasPdf[side] ? 'PDF' : 'EN') : s === 'plain' ? langCode : t('Easy'))
+        const sideTools = (side: 'left' | 'right') => {
+          const state = side === 'left' ? leftState : rightState
+          const missing = side === 'right' && !secondary.doc
+          const spinning = side === 'left' ? refreshSpinningL : refreshSpinningR
+          const refreshTitle = side === 'left' ? refreshTitleL : refreshTitleR
+          const citeTitle = side === 'left' ? t('Left paper: copy citation') : t('Right paper: copy citation')
+          return (
+            <>
+              {inPaper && (
+                <button
+                  type="button"
+                  disabled={missing}
+                  className={`dock-side-state st-${state}`}
+                  onClick={side === 'left' ? cycleLeft : cycleRight}
+                  title={side === 'left' ? t('Left panel: Original → Translation → Easy') : t('Right panel: Original → Translation → Easy')}
+                >
+                  {stateLabel(state, side)}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={missing}
+                className={`ann-icon-btn dock-refresh-btn dock-pop-trigger${spinning ? ' spinning' : ''}${dockPop?.kind === 'refresh' && dockPop.side === side ? ' active' : ''}`}
+                onClick={e => handleRefreshClick(side, e.currentTarget)}
+                aria-expanded={hasRefreshMenu ? dockPop?.kind === 'refresh' && dockPop.side === side : undefined}
+                title={refreshTitle}
+                aria-label={refreshTitle}
+              >
+                <RefreshIcon size={14} />
+              </button>
+              <button
+                type="button"
+                disabled={missing}
+                className={`ann-icon-btn dock-cite-btn dock-pop-trigger${dockPop?.kind === 'cite' && dockPop.side === side ? ' active' : ''}`}
+                onClick={e => toggleDockPop('cite', side, e.currentTarget)}
+                aria-expanded={dockPop?.kind === 'cite' && dockPop.side === side}
+                title={citeTitle}
+                aria-label={citeTitle}
+              >
+                <BibtexIcon size={15} />
+              </button>
+              {dockPop?.side === side && (
+                <div ref={dockPopRef} className="split-pop">
+                  {dockPop.kind === 'refresh' ? renderRefreshPop(side) : renderCitePop(side)}
+                </div>
+              )}
+            </>
+          )
+        }
+
         const chatTitle =
           inSplit && secondary.doc ? `${doc.title} + ${secondary.doc.title}` : doc.title
 
+        // Both docks start alike: how the paper is shown, and one paper or two.
+        const viewSwitch = (
+          <>
+            <div className="view-switch view-switch-icons dock-seg" role="group" aria-label={t('Paper view')} style={{ '--i': DOCK_VIEWS.indexOf(paperView) } as React.CSSProperties}>
+              {DOCK_VIEWS.map(pv => {
+                const label = pv === 'reader' ? t('Body') : pv === 'roadmap' ? t('Roadmap') : 'PDF'
+                return (
+                  <button
+                    key={pv}
+                    type="button"
+                    className={`icon${paperView === pv ? ' on' : ''}`}
+                    aria-pressed={paperView === pv}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => {
+                      if (inSplit && pv === 'pdf') setSplitPdf({ left: true, right: true })
+                      switchPaperView(pv)
+                    }}
+                  >
+                    <PaperViewIcon view={pv} />
+                  </button>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              className={`dock-btn dock-icon-btn dock-split-btn${inSplit ? ' on' : ''}`}
+              aria-pressed={inSplit}
+              onClick={toggleSplit}
+              title={inSplit ? t('Close split view ({shortcut})', { shortcut: shortcut('\\') }) : t('Split view: compare two papers ({shortcut})', { shortcut: shortcut('\\') })}
+              aria-label={t('Toggle split view')}
+            >
+              <SplitPaneIcon />
+            </button>
+          </>
+        )
         return (
         <div className="reader-dock-wrap" ref={dockWrapRef}>
-          {inReader && (
+          {inSplit && paneTools && createPortal(sideTools('left'), paneTools)}
+          {inSplit && paneToolsR && createPortal(sideTools('right'), paneToolsR)}
+          {inPaper && (
             <DockAssistantChat
               ask={assistant}
               docTitle={chatTitle}
               modelLogoId={activeLogo}
               onJumpRef={refLabel => {
-                if (paperView !== 'reader') setPaperView('reader')
+                showPaper()
                 setJumpTo(prev => ({ id: `ref:${refLabel}`, seq: (prev?.seq ?? 0) + 1 }))
               }}
-              onDockSide={() => {
-                assistant.setOpen(false)
-                setAnnOpen(true)
-                setAnnTabOverride('ai')
-              }}
+              onDockSide={openSideChat}
+              keeper={keeper}
             />
           )}
-          {dockPop && !assistant.open && (
+          {dockPop && !inSplit && !assistant.open && (
             <div
               ref={dockPopRef}
               className="dock-pop-anchor"
@@ -4710,69 +5445,20 @@ export function App() {
           <div
             ref={readerDockMorph.dockRef}
             style={readerDockMorph.style}
-            className={`reader-dock${assistant.open && inReader ? ' is-ask' : ''}${inSplit ? ' is-split' : ''}`}
+            className={`reader-dock${assistant.open && inPaper ? ' is-ask' : ''}${inSplit ? ' is-split' : ''}`}
             role="toolbar"
             aria-label={t('Columns')}
           >
-            {assistant.open && inReader ? (
+            {assistant.open && inPaper ? (
               <DockAssistantBar ask={assistant} docTitle={chatTitle} modelLogoId={activeLogo} />
-            ) : inSplit ? (() => {
-              const leftState: 'en' | 'plain' | 'easy' = splitColsL === 'en' ? 'en' : mode === 'easy' ? 'easy' : 'plain'
-              const rightState: 'en' | 'plain' | 'easy' = secondary.cols === 'en' ? 'en' : secondary.mode === 'easy' ? 'easy' : 'plain'
-              // Each side cycles EN → <target> → Easy → EN on one button.
-              const cycleLeft = () => {
-                if (leftState === 'en') {
-                  setSplitColsL('tr')
-                  if (mode !== 'plain' || (translated === 0 && !status?.running)) void open(doc.id, true, 'plain')
-                } else if (leftState === 'plain') {
-                  setSplitColsL('tr')
-                  void open(doc.id, true, 'easy')
-                } else {
-                  setSplitColsL('en')
-                }
-              }
-              const cycleRight = () => {
-                if (!secondary.doc) return
-                if (rightState === 'en') {
-                  secondary.setCols('tr')
-                  void secondary.switchMode('plain', true)
-                } else if (rightState === 'plain') {
-                  secondary.setCols('tr')
-                  void secondary.switchMode('easy', true)
-                } else {
-                  secondary.setCols('en')
-                }
-              }
-              const stateLabel = (s: 'en' | 'plain' | 'easy') => (s === 'en' ? 'EN' : s === 'plain' ? langCode : t('Easy'))
-              const sideTrio = (side: 'left' | 'right') => {
-                const state = side === 'left' ? leftState : rightState
-                return (
-                  <button
-                    type="button"
-                    disabled={!inReader || (side === 'right' && !secondary.doc)}
-                    className={`st-${state}`}
-                    onClick={side === 'left' ? cycleLeft : cycleRight}
-                    title={side === 'left' ? t('Left panel: Original → Translation → Easy') : t('Right panel: Original → Translation → Easy')}
-                  >
-                    {stateLabel(state)}
-                  </button>
-                )
-              }
-              return (
+            ) : inSplit ? (
               <DockScroll className="dock-tools">
-                <button
-                  type="button"
-                  className={`dock-btn dock-roadmap-pill${paperView === 'roadmap' ? ' on' : ''}`}
-                  aria-pressed={paperView === 'roadmap'}
-                  onClick={() => switchPaperView(paperView === 'roadmap' ? 'reader' : 'roadmap')}
-                  title={t('Toggle roadmaps for both papers')}
-                >
-                  {t('Roadmap')}
-                </button>
+                {viewSwitch}
+                <span className="dock-sep" aria-hidden="true" />
                 <button
                   type="button"
                   disabled={!secondary.doc}
-                  className="dock-btn dock-roadmap-pill"
+                  className="dock-btn dock-icon-btn"
                   onClick={() => {
                     if (!secondary.doc) return
                     setDockPop(null)
@@ -4782,111 +5468,50 @@ export function App() {
                     ])
                   }}
                   title={t('Compare both papers with AI')}
+                  aria-label={t('Compare')}
                 >
-                  {t('Compare')}
+                  <CompareIcon size={16} />
                 </button>
-                <span className="dock-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  className={`dock-btn dock-icon-btn dock-cite-btn dock-pop-trigger${dockPop?.kind === 'cite' && dockPop.side === 'left' ? ' active' : ''}`}
-                  onClick={e => toggleDockPop('cite', 'left', e.currentTarget)}
-                  aria-expanded={dockPop?.kind === 'cite' && dockPop.side === 'left'}
-                  title={t('Left paper: copy citation')}
-                  aria-label={t('Left paper: copy citation')}
-                >
-                  <BibtexIcon size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${refreshSpinningL ? ' spinning' : ''}${dockPop?.kind === 'refresh' && dockPop.side === 'left' ? ' active' : ''}`}
-                  onClick={e => handleRefreshClick('left', e.currentTarget)}
-                  aria-expanded={inReader ? dockPop?.kind === 'refresh' && dockPop.side === 'left' : undefined}
-                  title={refreshTitleL}
-                  aria-label={refreshTitleL}
-                >
-                  <RefreshIcon size={14} />
-                  {inReader && <ChevronDownIcon size={12} className="dock-caret" />}
-                </button>
-                <div className="dock-split-pair cycle-pair" role="group" aria-label={t('Columns')}>
-                  {sideTrio('left')}
+                {inPaper && (
                   <button
                     type="button"
-                    className="dock-pair-split on"
-                    aria-pressed={true}
-                    onClick={toggleSplit}
-                    title={t('Close split view ({shortcut})', { shortcut: shortcut('\\') })}
-                    aria-label={t('Close split view')}
+                    className={`dock-ai-trigger${assistant.messages.length > 0 ? ' has-chat' : ''}`}
+                    onClick={() => {
+                      setDockPop(null)
+                      assistant.setOpen(true)
+                    }}
+                    title={t('Ask about both papers')}
+                    aria-label={t('Ask about both papers')}
                   >
-                    <SplitPaneIcon />
+                    <Logo id={activeLogo} size={15} />
+                    {assistant.loading && <span className="dock-ai-dot" />}
                   </button>
-                  {sideTrio('right')}
-                </div>
-                <button
-                  type="button"
-                  disabled={!secondary.doc}
-                  className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${refreshSpinningR ? ' spinning' : ''}${dockPop?.kind === 'refresh' && dockPop.side === 'right' ? ' active' : ''}`}
-                  onClick={e => handleRefreshClick('right', e.currentTarget)}
-                  aria-expanded={inReader ? dockPop?.kind === 'refresh' && dockPop.side === 'right' : undefined}
-                  title={refreshTitleR}
-                  aria-label={refreshTitleR}
-                >
-                  <RefreshIcon size={14} />
-                  {inReader && <ChevronDownIcon size={12} className="dock-caret" />}
-                </button>
-                <button
-                  type="button"
-                  disabled={!secondary.doc}
-                  className={`dock-btn dock-icon-btn dock-cite-btn dock-pop-trigger${dockPop?.kind === 'cite' && dockPop.side === 'right' ? ' active' : ''}`}
-                  onClick={e => toggleDockPop('cite', 'right', e.currentTarget)}
-                  aria-expanded={dockPop?.kind === 'cite' && dockPop.side === 'right'}
-                  title={t('Right paper: copy citation')}
-                  aria-label={t('Right paper: copy citation')}
-                >
-                  <BibtexIcon size={14} />
-                </button>
-                <span className="dock-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  disabled={!inReader}
-                  className={`dock-ai-trigger${assistant.messages.length > 0 ? ' has-chat' : ''}`}
-                  onClick={() => {
-                    setDockPop(null)
-                    assistant.setOpen(true)
-                  }}
-                  title={t('Ask about both papers')}
-                  aria-label={t('Ask about both papers')}
-                >
-                  <Logo id={activeLogo} size={15} />
-                  {assistant.loading && <span className="dock-ai-dot" />}
-                </button>
+                )}
               </DockScroll>
-              )
-            })() : (
+            ) : (
               <DockScroll className="dock-tools">
-                <div className="view-switch view-switch-icons" role="group" aria-label={t('Paper view')}>
-                  {(['reader', 'roadmap', 'artifact', 'pdf'] as const).map(pv => {
-                    const label = pv === 'reader' ? t('Body') : pv === 'roadmap' ? t('Roadmap') : pv === 'artifact' ? t('Artifact') : 'PDF'
-                    return (
-                      <button
-                        key={pv}
-                        type="button"
-                        className={`icon${paperView === pv ? ' on' : ''}`}
-                        aria-pressed={paperView === pv}
-                        aria-label={label}
-                        title={label}
-                        onClick={() => switchPaperView(pv)}
-                      >
-                        <PaperViewIcon view={pv} />
-                      </button>
-                    )
-                  })}
-                </div>
+                {viewSwitch}
                 <span className="dock-sep" aria-hidden="true" />
-                <div className={`cols-switch${!inReader ? ' disabled' : ''}`} role="group" aria-label={t('Columns')}>
+                {inPdf ? (
+                  <>
+                    <span className="dock-pdf" ref={setPdfControls} />
+                    <span className="dock-sep" aria-hidden="true" />
+                    <button
+                      type="button"
+                      className={`dock-btn dock-icon-btn${trSide ? ' active' : ''}`}
+                      aria-pressed={trSide}
+                      aria-label={t('Translation')}
+                      title={trSide ? t('Show only the PDF') : t('Show the translation beside the PDF')}
+                      onClick={toggleTranslationSide}
+                    >
+                      <TranslateIcon size={16} />
+                    </button>
+                  </>
+                ) : inReader ? (
+                <div className="cols-switch" role="group" aria-label={t('Columns')}>
                   {(['en', 'both', 'tr'] as const).map(c => (
                     <button
                       key={c}
-                      disabled={!inReader}
                       aria-pressed={cols === c}
                       onClick={() => setCols(c)}
                       title={c === 'en' ? t('Show only the original') : c === 'tr' ? t('Show only the translation') : t('Show the original and the translation side by side')}
@@ -4897,12 +5522,12 @@ export function App() {
                     </button>
                   ))}
                 </div>
-                <span className="dock-sep" aria-hidden="true" />
+                ) : null}
                 <div className="progress dock-progress">
-                  {(translated > 0 || status?.running || otherHas) && (
+                  {/* Beside the PDF, this is in the translation's sidebar. */}
+                  {inReader && (translated > 0 || status?.running || otherHas) && (
                     <button
                       type="button"
-                      disabled={!inReader}
                       className={`dock-easy-toggle${mode === 'easy' ? ' on' : ''}`}
                       aria-pressed={mode === 'easy'}
                       onClick={() => void open(doc.id, true, mode === 'easy' ? 'plain' : 'easy')}
@@ -4911,35 +5536,31 @@ export function App() {
                       {t('Easy')}
                     </button>
                   )}
-                  {!status?.running && (
+                  {inReader && !status?.running && (
                     translated === 0 && !otherHas ? (
-                      <div className={!inReader ? 'dock-disabled-wrap' : undefined}>
-                        <StartMenu label={t('Translate')} onPick={m => inReader && void open(doc.id, true, m)} />
-                      </div>
+                      <StartMenu label={t('Translate')} onPick={m => void open(doc.id, true, m)} />
                     ) : remaining > 0 && !status?.outdated ? (
-                      <button className="primary" disabled={!inReader} onClick={() => void open(doc.id, true, mode)}>
+                      <button className="primary" onClick={() => void open(doc.id, true, mode)}>
                         {translated > 0 ? t('Continue ({n} left)', { n: remaining }) : mode === 'easy' ? t('Make easy version') : t('Translate')}
                       </button>
                     ) : status?.outdated ? (
-                      <div className={!inReader ? 'dock-disabled-wrap' : undefined}>
-                        <StartMenu
-                          label={t('Retranslate in the new style')}
-                          title={t('Translates again from the start in a more readable style. The current translation stays until it finishes')}
-                          onPick={m => inReader && void (m === 'plain' ? open(doc.id, 'redo', 'plain') : open(doc.id, true, 'easy'))}
-                        />
-                      </div>
+                      <StartMenu
+                        label={t('Retranslate in the new style')}
+                        title={t('Translates again from the start in a more readable style. The current translation stays until it finishes')}
+                        onPick={m => void (m === 'plain' ? open(doc.id, 'redo', 'plain') : open(doc.id, true, 'easy'))}
+                      />
                     ) : null
                   )}
+                  {inReader && <span className="dock-sep" aria-hidden="true" />}
                   <button
                     type="button"
                     className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${refreshSpinningL ? ' spinning' : ''}${dockPop?.kind === 'refresh' && dockPop.side === 'left' ? ' active' : ''}`}
                     onClick={e => handleRefreshClick('left', e.currentTarget)}
-                    aria-expanded={inReader ? dockPop?.kind === 'refresh' && dockPop.side === 'left' : undefined}
+                    aria-expanded={hasRefreshMenu ? dockPop?.kind === 'refresh' && dockPop.side === 'left' : undefined}
                     title={refreshTitleL}
                     aria-label={refreshTitleL}
                   >
                     <RefreshIcon size={14} />
-                    {inReader && <ChevronDownIcon size={12} className="dock-caret" />}
                   </button>
                   <button
                     type="button"
@@ -4949,34 +5570,24 @@ export function App() {
                     title={t('Copy citation')}
                     aria-label={t('Copy citation')}
                   >
-                    <BibtexIcon size={14} />
+                    <BibtexIcon size={16} />
                   </button>
                 </div>
-                <span className="dock-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="dock-btn dock-icon-btn dock-split-btn"
-                  aria-pressed={false}
-                  onClick={toggleSplit}
-                  title={t('Split view: compare two papers ({shortcut})', { shortcut: shortcut('\\') })}
-                  aria-label={t('Toggle split view')}
-                >
-                  <SplitPaneIcon />
-                </button>
-                <button
-                  type="button"
-                  disabled={!inReader}
-                  className={`dock-ai-trigger${assistant.messages.length > 0 ? ' has-chat' : ''}`}
-                  onClick={() => {
-                    setDockPop(null)
-                    assistant.setOpen(true)
-                  }}
-                  title={t('Ask or summarize this paper')}
-                  aria-label={t('Ask or summarize this paper')}
-                >
-                  <Logo id={activeLogo} size={15} />
-                  {assistant.loading && <span className="dock-ai-dot" />}
-                </button>
+                {inPaper && (
+                  <button
+                    type="button"
+                    className={`dock-ai-trigger${assistant.messages.length > 0 ? ' has-chat' : ''}`}
+                    onClick={() => {
+                      setDockPop(null)
+                      assistant.setOpen(true)
+                    }}
+                    title={t('Ask or summarize this paper')}
+                    aria-label={t('Ask or summarize this paper')}
+                  >
+                    <Logo id={activeLogo} size={15} />
+                    {assistant.loading && <span className="dock-ai-dot" />}
+                  </button>
+                )}
               </DockScroll>
             )}
           </div>
@@ -4984,6 +5595,7 @@ export function App() {
         )
       })()}
       {bottomOpen && !zen && (
+        <ViewBoundary resetKey={bottomTab}>
         <BottomPanel
           tab={bottomTab}
           onTab={setBottomTab}
@@ -4997,6 +5609,7 @@ export function App() {
           offline={{ ...offlineQueue, syncNow: () => void offlineQueue.syncNow() }}
           onOpenDoc={id => openPaperInTab(id, titleOf(id) ?? id, false)}
         />
+        </ViewBoundary>
       )}
       </div>
       {!zen && (
@@ -5039,9 +5652,7 @@ export function App() {
         />
       )}
       {zen && (
-        <button type="button" className="zen-exit" onClick={() => setZen(false)} title={t('Exit focus mode (Esc)')}>
-          {t('Exit focus mode')}
-        </button>
+        <button type="button" className="zen-exit ico" onClick={() => setZen(false)} title={t('Exit focus mode (Esc)')} aria-label={t('Exit focus mode')}><Glyph name="shrink" /></button>
       )}
       <Suspense fallback={null}>
       {quickOpen && (
@@ -5214,7 +5825,7 @@ export function App() {
             const req = addZoteroReq
             setAddZoteroReq(null)
             if (req.kind === 'hit') void runAddHitToZotero(req.hit, cols, req.onError)
-            else if (req.kind === 'input') void runSubmitArxiv(req.raw, cols)
+            else if (req.kind === 'input') void runSubmitArxiv(req.raw, cols, true)
             else void runPickPdf(cols)
           }}
           onClose={() => setAddZoteroReq(null)}
@@ -5244,7 +5855,7 @@ export function App() {
       <TranslationProgressPopup
         jobs={activeTranslations}
         activeDocId={view === 'doc' ? (doc?.id ?? null) : null}
-        shifted={view === 'doc' && annOpen}
+        shifted={rightShown}
         onOpen={(id, m) => {
           const title = papers.find(p => p.id === id)?.title ?? ''
           openPaperInTab(id, title, false)
@@ -5256,7 +5867,8 @@ export function App() {
       />
       {view !== 'ai' && view !== 'zotero' && (
         <>
-          {view !== 'doc' && (
+          {/* The hot-papers and graph docks have their own AI button; a second one floating beside it only confuses. */}
+          {view !== 'doc' && (assistant.open || (view !== 'hot' && view !== 'graph')) && (
             <FloatingAssistant
               ask={assistant}
               docTitle={shownDoc?.title ?? null}
@@ -5276,8 +5888,12 @@ export function App() {
             busy={assistant.loading}
             resetKey={`${tab.id}:${view}:${doc?.id ?? ''}`}
             lang={lang}
-            onAsk={(q, quote) => assistant.send(q, quote)}
-            onAnnotate={shownDoc ? (input, openPanel) => void createAnnotation(input, openPanel) : undefined}
+            onAsk={(q, quote, at, right) => {
+              const docId = right ? secondary.docId : shownDoc?.id
+              assistant.send(q, quote, undefined, docId ? { ...at, docId } : undefined)
+            }}
+            onAnnotate={shownDoc ? (input, openPanel, right) => void createAnnotation(input, openPanel, right) : undefined}
+            onFindCode={shownDoc && !inSplit && codeLinked ? key => findCode(shownDoc.id, lang, key) : undefined}
           />
         </>
       )}
@@ -5285,8 +5901,8 @@ export function App() {
   )
 }
 
-// Compact glyphs for the reader dock's Body | Roadmap | Artifact | PDF switch.
-function PaperViewIcon({ view }: { view: 'reader' | 'roadmap' | 'artifact' | 'pdf' }) {
+// Compact glyphs for the reader dock's PDF | Body | Roadmap switch.
+function PaperViewIcon({ view }: { view: PaperView }) {
   const common = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   if (view === 'reader')
     return (
@@ -5300,13 +5916,6 @@ function PaperViewIcon({ view }: { view: 'reader' | 'roadmap' | 'artifact' | 'pd
         <circle cx="4" cy="3.8" r="1.6" />
         <circle cx="12" cy="12.2" r="1.6" />
         <path d="M5.6 3.8H10a2.2 2.2 0 0 1 0 4.4H6a2.2 2.2 0 0 0 0 4.4h4.4" />
-      </svg>
-    )
-  if (view === 'artifact')
-    return (
-      <svg {...common}>
-        <path d="M8 2.2l1.4 3.4 3.4 1.4-3.4 1.4L8 11.8 6.6 8.4 3.2 7l3.4-1.4z" />
-        <path d="M12.6 11.2l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z" />
       </svg>
     )
   return (

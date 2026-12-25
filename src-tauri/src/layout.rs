@@ -12,8 +12,7 @@
 //!
 //! The result is a list of [`Item`]s that `pdf::assemble` turns into blocks.
 
-use crate::model::{Block, Builder};
-use pdf_extract::{MediaBox, OutputDev, OutputError, Transform};
+use crate::model::Builder;
 use regex::Regex;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -32,6 +31,43 @@ pub struct Glyph {
     pub seq: usize,
     /// The PDF drew a space right after this glyph.
     pub space_after: bool,
+    /// What the font looks like (see [`style`]).
+    pub style: u8,
+    /// The placed drawing this glyph is part of, 0 for the page's own text.
+    pub form: u16,
+}
+
+/// Font traits a [`Glyph`] can have.
+pub mod style {
+    pub const BOLD: u8 = 1;
+    pub const ITALIC: u8 = 2;
+    pub const MATH: u8 = 4;
+    pub const MONO: u8 = 8;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicKind {
+    Image,
+    /// A drawing placed on the page as one object, usually a whole figure.
+    Form,
+    Drawing,
+    /// A filled area: a bar of a chart, or the background of a box of text.
+    Fill,
+    /// A thin horizontal line.
+    Rule,
+    /// Turned text.
+    Label,
+}
+
+/// Something drawn on a page that isn't text. `y` runs down from the top, like [`Glyph::y`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Graphic {
+    pub kind: GraphicKind,
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub form: u16,
 }
 
 impl Glyph {
@@ -47,18 +83,10 @@ impl Glyph {
             accent: None,
             seq: 0,
             space_after: false,
+            style: 0,
+            form: 0,
         }
     }
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Item {
-    /// The paper's title: the largest text on the first page.
-    Title(String),
-    Line(String),
-    /// A paragraph break.
-    Break,
-    Block(Block),
 }
 
 /// One page: its size and every glyph on it.
@@ -67,111 +95,19 @@ pub struct Page {
     pub width: f64,
     pub height: f64,
     pub glyphs: Vec<Glyph>,
-}
-
-struct Collector {
-    pages: Vec<Page>,
-    flip: Transform,
-}
-
-impl OutputDev for Collector {
-    fn begin_page(
-        &mut self,
-        _page: u32,
-        media_box: &MediaBox,
-        _art_box: Option<(f64, f64, f64, f64)>,
-    ) -> Result<(), OutputError> {
-        let height = media_box.ury - media_box.lly;
-        self.flip = Transform::row_major(1., 0., 0., -1., 0., height);
-        self.pages.push(Page {
-            width: media_box.urx - media_box.llx,
-            height,
-            glyphs: Vec::new(),
-        });
-        Ok(())
-    }
-    fn end_page(&mut self) -> Result<(), OutputError> {
-        Ok(())
-    }
-    fn output_character(
-        &mut self,
-        trm: &Transform,
-        width: f64,
-        _spacing: f64,
-        font_size: f64,
-        text: &str,
-    ) -> Result<(), OutputError> {
-        // Rotated or mirrored text (margin stamps, rotated headers) is not part of the reading flow.
-        let tilt = trm.m12.abs().max(trm.m21.abs());
-        if trm.m11 <= 0. || trm.m22 <= 0. || tilt > 0.01 * trm.m11.min(trm.m22) {
-            return Ok(());
-        }
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        if text.trim().is_empty() {
-            // A space glyph marks a word break even where the gap is tight.
-            if let Some(g) = self.pages.last_mut().and_then(|p| p.glyphs.last_mut()) {
-                g.space_after = true;
-            }
-            return Ok(());
-        }
-        let size = font_size * (trm.m11 * trm.m22).sqrt();
-        if !(1.0..200.0).contains(&size) {
-            return Ok(());
-        }
-        let p = trm.post_transform(&self.flip);
-        let x = p.m31;
-        if let Some(page) = self.pages.last_mut() {
-            let seq = page.glyphs.len();
-            page.glyphs.push(Glyph {
-                x,
-                y: p.m32,
-                end: x + width * size,
-                size,
-                text,
-                accent: None,
-                seq,
-                space_after: false,
-            });
-        }
-        Ok(())
-    }
-    fn begin_word(&mut self) -> Result<(), OutputError> {
-        Ok(())
-    }
-    fn end_word(&mut self) -> Result<(), OutputError> {
-        Ok(())
-    }
-    fn end_line(&mut self) -> Result<(), OutputError> {
-        Ok(())
-    }
-}
-
-/// Every page's glyphs with their positions.
-pub fn glyphs(bytes: &[u8]) -> Result<Vec<Page>, String> {
-    let mut doc = pdf_extract::Document::load_mem(bytes)
-        .map_err(|_| "Can't read this PDF (it may be encrypted or damaged)".to_string())?;
-    if doc.is_encrypted() {
-        doc.decrypt("")
-            .map_err(|_| "Can't read this PDF (it may be encrypted or damaged)".to_string())?;
-    }
-    let mut c = Collector {
-        pages: Vec::new(),
-        flip: Transform::identity(),
-    };
-    pdf_extract::output_doc(&doc, &mut c).map_err(|_| "Can't read this PDF".to_string())?;
-    Ok(c.pages)
+    pub graphics: Vec<Graphic>,
 }
 
 /// Glyphs that share a baseline, left to right.
 #[derive(Clone, Debug)]
-struct Line {
-    y: f64,
-    size: f64,
-    glyphs: Vec<Glyph>,
+pub struct Line {
+    pub y: f64,
+    pub size: f64,
+    pub glyphs: Vec<Glyph>,
 }
 
 impl Line {
-    fn new(glyphs: Vec<Glyph>) -> Self {
+    pub fn new(glyphs: Vec<Glyph>) -> Self {
         // The base size is the largest size that holds a third of the glyphs: scripts can
         // outnumber the base letters (`A_{core}`) but are never larger. The baseline is where
         // the base-size glyphs sit.
@@ -201,14 +137,14 @@ impl Line {
             glyphs,
         }
     }
-    fn x0(&self) -> f64 {
+    pub fn x0(&self) -> f64 {
         self.glyphs.iter().map(|g| g.x).fold(f64::MAX, f64::min)
     }
-    fn x1(&self) -> f64 {
+    pub fn x1(&self) -> f64 {
         self.glyphs.iter().map(|g| g.end).fold(0., f64::max)
     }
     /// Index ranges of glyph groups separated by wide gaps (table cells, margin numbers).
-    fn runs(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn runs(&self) -> Vec<std::ops::Range<usize>> {
         let mut out = Vec::new();
         let mut start = 0;
         for i in 1..self.glyphs.len() {
@@ -223,7 +159,15 @@ impl Line {
         }
         out
     }
-    fn plain(&self, r: std::ops::Range<usize>) -> String {
+    /// Whether text of this line runs over the x position `gx`.
+    pub fn crosses(&self, gx: f64) -> bool {
+        self.runs().into_iter().any(|r| {
+            let x0 = self.glyphs[r.start].x;
+            let x1 = self.glyphs[r].iter().map(|g| g.end).fold(0., f64::max);
+            x0 < gx - 2. && gx + 2. < x1
+        })
+    }
+    pub fn plain(&self, r: std::ops::Range<usize>) -> String {
         words(&self.glyphs[r], self.size)
             .iter()
             .map(|w| w.iter().map(|g| g.text.as_str()).collect::<String>())
@@ -233,7 +177,7 @@ impl Line {
 }
 
 /// Groups glyphs into lines by baseline. Sub- and superscripts stay with their line.
-fn lines(mut glyphs: Vec<Glyph>) -> Vec<Line> {
+pub fn lines(mut glyphs: Vec<Glyph>) -> Vec<Line> {
     glyphs.sort_by(|a, b| a.y.total_cmp(&b.y));
     let mut groups: Vec<(f64, f64, Vec<Glyph>)> = Vec::new();
     for g in glyphs {
@@ -260,8 +204,33 @@ fn lines(mut glyphs: Vec<Glyph>) -> Vec<Line> {
     for l in &mut out {
         l.glyphs.sort_by(|a, b| a.x.total_cmp(&b.x));
         attach_accents(&mut l.glyphs);
+        unstack_scripts(l);
     }
     out
+}
+
+/// Puts a superscript and the subscript under it one after the other: sorted by x alone, their
+/// letters alternate.
+fn unstack_scripts(l: &mut Line) {
+    let (y, size) = (l.y, l.size);
+    let small = |g: &Glyph| g.size < 0.82 * size && (g.y - y).abs() > 0.06 * size;
+    let mut i = 0;
+    while i < l.glyphs.len() {
+        let mut j = i;
+        while j < l.glyphs.len() && small(&l.glyphs[j]) {
+            j += 1;
+        }
+        if j > i + 1 {
+            let run = &mut l.glyphs[i..j];
+            let stacked = run.iter().any(|a| {
+                a.y < y && run.iter().any(|b| b.y > y && a.end.min(b.end) - a.x.max(b.x) > 0.2 * a.size)
+            });
+            if stacked {
+                run.sort_by_key(|g| g.y > y);
+            }
+        }
+        i = j.max(i + 1);
+    }
 }
 
 /// Splits a baseline group whose glyphs overlap: labels of a figure drawn across body text
@@ -295,7 +264,7 @@ fn untangle(mut glyphs: Vec<Glyph>) -> Vec<Vec<Glyph>> {
         a.iter().any(|x| {
             b.iter().any(|y| {
                 let o = x.end.min(y.end) - x.x.max(y.x);
-                o > 0.3 * x.size.min(y.size)
+                o > 0.3 * x.size.min(y.size) && ((x.y - y.y).abs() < 0.6 * x.size.min(y.size) || x.size.max(y.size) > 1.15 * x.size.min(y.size))
             })
         })
     };
@@ -381,10 +350,12 @@ fn merge_scripts(lines: &mut Vec<Line>) {
             let n = &lines[j];
             // Scripts sit beside the letters of their line, never on top of them (two margin
             // numbers of neighbouring lines would).
+            // A subscript right below a superscript is fine.
             let clash = lines[i].glyphs.iter().any(|a| {
-                n.glyphs
-                    .iter()
-                    .any(|b| a.end.min(b.end) - a.x.max(b.x) > 0.3 * a.size.min(b.size))
+                n.glyphs.iter().any(|b| {
+                    a.end.min(b.end) - a.x.max(b.x) > 0.3 * a.size.min(b.size)
+                        && ((a.y - b.y).abs() < 0.6 * a.size.min(b.size) || b.size > 1.15 * a.size)
+                })
             });
             // ...and right next to them.
             let touches = lines[i].glyphs.iter().any(|a| {
@@ -427,6 +398,7 @@ fn merge_scripts(lines: &mut Vec<Line>) {
 }
 
 const ACCENTS: &[(char, &str, char)] = &[
+    ('\u{20D7}', "vec", '\u{20D7}'),
     ('ˆ', "hat", '\u{302}'),
     ('^', "hat", '\u{302}'),
     ('˜', "tilde", '\u{303}'),
@@ -495,13 +467,13 @@ fn attach_accents(glyphs: &mut Vec<Glyph>) {
     }
 }
 
-fn is_line_number(s: &str) -> bool {
+pub fn is_line_number(s: &str) -> bool {
     (1..=4).contains(&s.len()) && s.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Drops the line numbers that review templates print in the margins: short numbers that line
 /// up in a column outside every other piece of text on the page.
-fn drop_line_numbers(lines: &mut Vec<Line>) {
+pub fn drop_line_numbers(lines: &mut Vec<Line>) {
     struct Cand {
         line: usize,
         range: std::ops::Range<usize>,
@@ -572,7 +544,7 @@ fn drop_line_numbers(lines: &mut Vec<Line>) {
 }
 
 /// The x of the gap between two columns, when the page has two.
-fn gutter(lines: &[Line], width: f64) -> Option<f64> {
+pub fn gutter(lines: &[Line], width: f64) -> Option<f64> {
     if lines.len() < 8 || width <= 0. {
         return None;
     }
@@ -628,139 +600,17 @@ fn gutter(lines: &[Line], width: f64) -> Option<f64> {
     (left >= 3 && right >= 3).then_some(gx)
 }
 
-fn crosses(l: &Line, gx: f64) -> bool {
-    l.runs().into_iter().any(|r| {
-        let x0 = l.glyphs[r.start].x;
-        let x1 = l.glyphs[r].iter().map(|g| g.end).fold(0., f64::max);
-        x0 < gx - 2. && gx + 2. < x1
-    })
-}
-
 /// Where a line sits on the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Region {
+pub enum Region {
     Full,
     Left,
     Right,
 }
 
-/// The x of an empty band shared by consecutive lines of two prose pieces each (two figure
-/// captions side by side on a one-column page).
-fn local_gutter(lines: &[Line]) -> Option<f64> {
-    let (mut lo, mut hi) = (f64::MIN, f64::MAX);
-    for l in lines {
-        let runs = l.runs();
-        if runs.len() != 2 {
-            return None;
-        }
-        let gap0 = l.glyphs[runs[0].clone()]
-            .iter()
-            .map(|g| g.end)
-            .fold(0., f64::max);
-        let gap1 = l.glyphs[runs[1].start].x;
-        for r in runs {
-            let text = l.plain(r);
-            let letters = text.chars().filter(|c| c.is_alphabetic()).count();
-            if text.chars().count() < 12 || letters * 2 < text.chars().count() {
-                return None;
-            }
-        }
-        lo = lo.max(gap0);
-        hi = hi.min(gap1);
-    }
-    (hi - lo > 1.5 * lines[0].size).then_some((lo + hi) / 2.)
-}
-
-/// Splits side-by-side blocks inside a one-column region into left then right.
-fn split_local(lines: Vec<Line>) -> Vec<(Region, Vec<Line>)> {
-    let mut out: Vec<(Region, Vec<Line>)> = Vec::new();
-    let mut i = 0;
-    let push_full = |out: &mut Vec<(Region, Vec<Line>)>, l: Line| match out.last_mut() {
-        Some((Region::Full, v)) => v.push(l),
-        _ => out.push((Region::Full, vec![l])),
-    };
-    let mut lines = lines.into_iter().map(Some).collect::<Vec<_>>();
-    while i < lines.len() {
-        let mut j = i;
-        while j < lines.len() && local_gutter(&[lines[j].clone().unwrap()]).is_some() {
-            j += 1;
-        }
-        let run: Vec<Line> = lines[i..j].iter().map(|l| l.clone().unwrap()).collect();
-        if j - i >= 3 {
-            if let Some(gx) = local_gutter(&run) {
-                let (mut a, mut b) = (Vec::new(), Vec::new());
-                for l in run {
-                    let (x, y): (Vec<Glyph>, Vec<Glyph>) =
-                        l.glyphs.into_iter().partition(|g| g.x < gx);
-                    a.push(Line::new(x));
-                    b.push(Line::new(y));
-                }
-                out.push((Region::Left, a));
-                out.push((Region::Right, b));
-                i = j;
-                continue;
-            }
-        }
-        push_full(&mut out, lines[i].take().unwrap());
-        i += 1;
-    }
-    out
-}
-
-/// A page's lines in reading order, grouped into runs that share a region.
-fn reading_order(mut lines: Vec<Line>, width: f64) -> Vec<(Region, Vec<Line>)> {
-    lines.sort_by(|a, b| a.y.total_cmp(&b.y));
-    let Some(gx) = gutter(&lines, width) else {
-        return split_local(lines);
-    };
-    let mut full: Vec<bool> = lines.iter().map(|l| crosses(l, gx)).collect();
-    // Rows of a wide table between two full-width rows are full width too.
-    let near = |i: usize, j: usize| (lines[i].y - lines[j].y).abs() <= 2.5 * lines[i].size;
-    for i in 0..lines.len() {
-        if full[i] {
-            continue;
-        }
-        let above = (0..i).rev().take_while(|&j| near(i, j)).any(|j| full[j]);
-        let below = (i + 1..lines.len())
-            .take_while(|&j| near(i, j))
-            .any(|j| full[j]);
-        if above && below {
-            full[i] = true;
-        }
-    }
-    let mut out: Vec<(Region, Vec<Line>)> = Vec::new();
-    let (mut left, mut right): (Vec<Glyph>, Vec<Glyph>) = (Vec::new(), Vec::new());
-    // Each column's glyphs are grouped into lines again on their own, so a superscript in one
-    // column never joins a line of the other.
-    let flush =
-        |out: &mut Vec<(Region, Vec<Line>)>, left: &mut Vec<Glyph>, right: &mut Vec<Glyph>| {
-            if !left.is_empty() {
-                out.push((Region::Left, self::lines(std::mem::take(left))));
-            }
-            if !right.is_empty() {
-                out.push((Region::Right, self::lines(std::mem::take(right))));
-            }
-        };
-    for (l, is_full) in lines.into_iter().zip(full) {
-        if is_full {
-            flush(&mut out, &mut left, &mut right);
-            match out.last_mut() {
-                Some((Region::Full, v)) => v.push(l),
-                _ => out.push((Region::Full, vec![l])),
-            }
-            continue;
-        }
-        let (a, b): (Vec<Glyph>, Vec<Glyph>) = l.glyphs.into_iter().partition(|g| g.x < gx);
-        left.extend(a);
-        right.extend(b);
-    }
-    flush(&mut out, &mut left, &mut right);
-    out
-}
-
 /// Splits glyphs into words at visible gaps. A word that starts as a sub- or superscript
 /// stays with the word before it (`c` `i`→ one word).
-fn words(glyphs: &[Glyph], size: f64) -> Vec<Vec<Glyph>> {
+pub fn words(glyphs: &[Glyph], size: f64) -> Vec<Vec<Glyph>> {
     let mut out: Vec<Vec<Glyph>> = Vec::new();
     let mut reach = f64::MIN;
     let mut spaced = false;
@@ -893,14 +743,14 @@ fn plain_glyph(g: &Glyph, out: &mut String) {
 }
 
 /// How a line is written out.
-enum Style {
+pub enum Style {
     /// Text, with words that carry scripts turned into math placeholders.
     Text,
     /// Plain characters; scripts are marked with `_` and `^` (code blocks).
     Code,
 }
 
-fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> String {
+pub fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> String {
     let mut out: Vec<String> = Vec::new();
     for w in words(glyphs, line.size) {
         let evs = script_events(&w, line.y, line.size);
@@ -940,7 +790,30 @@ fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> Strin
             }
             _ => false,
         };
+        // `University²University`: a mark between two words that touch it.
+        let between = match (opens.as_slice(), close) {
+            ([k], Some(c)) if *k >= 3 && matches!(evs[*k], Ev::Open(false)) => {
+                evs[*k..c].iter().all(is_mark)
+                    && evs[..*k].iter().all(plain)
+                    && evs[c + 1..].iter().all(plain)
+                    && letters(&evs[..*k]) >= 3
+                    && letters(&evs[c + 1..]) >= 3
+            }
+            _ => false,
+        };
         match style {
+            Style::Text if between => {
+                let text = |evs: &[Ev]| {
+                    evs.iter()
+                        .filter_map(|e| match e {
+                            Ev::Char(g) => Some(g.text.as_str()),
+                            _ => None,
+                        })
+                        .collect::<String>()
+                };
+                out.push(text(&evs[..opens[0]]));
+                out.push(text(&evs[close.unwrap() + 1..]));
+            }
             Style::Text if mark => {
                 // Keep the word, drop the mark.
                 let mut depth = 0;
@@ -976,6 +849,11 @@ fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> Strin
                         _ => break,
                     }
                 }
+                // …and a parenthesis that opens before the math and closes after it.
+                let open = usize::from(
+                    matches!(evs[0], Ev::Char(g) if g.text == "(") && cut > 1 && count(&evs[..cut], "(") > count(&evs[..cut], ")"),
+                );
+                let head = if open == 1 { "(" } else { "" };
                 let tail: String = evs[cut..]
                     .iter()
                     .filter_map(|e| match e {
@@ -983,7 +861,7 @@ fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> Strin
                         _ => None,
                     })
                     .collect();
-                out.push(format!("{}{tail}", b.math(&tex(&evs[..cut]))));
+                out.push(format!("{head}{}{tail}", b.math(&tex(&evs[open..cut]))));
             }
             Style::Code if has_script(&evs) => {
                 let mut s = String::new();
@@ -1010,7 +888,7 @@ fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> Strin
 }
 
 /// TeX for a whole line or part of one (display equations).
-fn line_tex(glyphs: &[Glyph], line: &Line) -> String {
+pub fn line_tex(glyphs: &[Glyph], line: &Line) -> String {
     let mut out = String::new();
     for w in words(glyphs, line.size) {
         let t = tex(&script_events(&w, line.y, line.size));
@@ -1032,12 +910,12 @@ static CODE_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,2})\s")
 
 const MATH_SIGNS: &str = "=≤≥<>∈∉⊆⊂⊇⊃∪∩∑∏∫←→⇒⇔≈≃≡∝∀∃×·∥∇∂±∓≪≫";
 
-fn plain_text(l: &Line) -> String {
+pub fn plain_text(l: &Line) -> String {
     l.plain(0..l.glyphs.len())
 }
 
 /// A numbered display equation: the line ends with `(n)` and is mostly symbols.
-fn equation_number(l: &Line) -> Option<(String, usize)> {
+pub fn equation_number(l: &Line) -> Option<(String, usize)> {
     let text = plain_text(l);
     let caps = EQ_NUMBER.captures(&text)?;
     let before = &text[..caps.get(0)?.start()];
@@ -1054,129 +932,85 @@ fn equation_number(l: &Line) -> Option<(String, usize)> {
     Some((caps[1].to_string(), start))
 }
 
-fn is_numeric_cell(s: &str) -> bool {
-    let core: String = s
-        .chars()
-        .filter(|c| {
-            !c.is_whitespace()
-                && !matches!(
-                    c,
-                    '%' | '±' | '+' | '-' | '−' | '×' | '*' | '†' | '‡' | ',' | '/' | '∗'
-                )
-        })
-        .collect();
-    !core.is_empty()
-        && core.chars().filter(|c| c.is_ascii_digit()).count() * 2 >= core.chars().count()
+/// Whether a glyph is part of a formula: a symbol, or set in a math font.
+pub fn is_math(g: &Glyph) -> bool {
+    g.style & style::MATH != 0 || g.text.chars().any(|c| MATH_SIGNS.contains(c) || matches!(c, 'Α'..='ω' | '+' | '−'))
 }
 
-/// Length of a table starting at `lines[i]`: rows with two or more cells, mostly numbers.
-fn table_len(lines: &[Line]) -> usize {
-    let mut n = 0;
-    let mut wide_rows = 0;
-    let (mut cells, mut numeric) = (0usize, 0usize);
-    while n < lines.len() {
-        let l = &lines[n];
-        if n > 0 && (l.y - lines[n - 1].y) > 2.2 * l.size {
-            break;
-        }
-        let runs = l.runs();
-        let row_ok = runs.len() >= 2;
-        // A short label row (a group name) may sit between rows.
-        let label = runs.len() == 1
-            && plain_text(l).chars().count() <= 40
-            && lines
-                .get(n + 1)
-                .is_some_and(|next| next.runs().len() >= 2 && (next.y - l.y) <= 2.2 * l.size);
-        if !row_ok && !(label && n > 0) {
-            break;
-        }
-        if runs.len() >= 3 {
-            wide_rows += 1;
-        }
-        for r in runs {
-            cells += 1;
-            numeric += usize::from(is_numeric_cell(&l.plain(r)));
-        }
-        n += 1;
-    }
-    let two_cols = wide_rows == 0 && numeric * 3 >= cells;
-    if n >= 3 && (wide_rows >= 2 || two_cols) && numeric * 4 >= cells {
-        n
-    } else {
-        0
-    }
-}
-
-fn table(lines: &[Line], b: &mut Builder) -> Block {
-    // Columns come from the rows with the most cells; others snap to the nearest column.
-    let max = lines.iter().map(|l| l.runs().len()).max().unwrap_or(1);
-    let mut spans: Vec<(f64, f64)> = Vec::new();
-    for l in lines.iter().filter(|l| l.runs().len() == max) {
-        for r in l.runs() {
-            let x0 = l.glyphs[r.start].x;
-            let x1 = l.glyphs[r].iter().map(|g| g.end).fold(0., f64::max);
-            spans.push((x0, x1));
-        }
-    }
-    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut cols: Vec<(f64, f64)> = Vec::new();
-    for (x0, x1) in spans {
-        match cols.last_mut() {
-            Some(c) if x0 <= c.1 => c.1 = c.1.max(x1),
-            _ => cols.push((x0, x1)),
-        }
-    }
-    let rows = lines
+/// Reads a table's lines as rows of cells. `None` when the lines don't form a grid (cells that
+/// hold whole sentences, text over several columns), which is better shown as a picture.
+pub fn table_rows(lines: &[Line], b: &mut Builder) -> Option<Vec<Vec<String>>> {
+    // A column gap is a band of x that nearly no line writes in. Rows of a single cell (group
+    // names) say nothing about columns.
+    let cells: Vec<Vec<(f64, f64)>> = lines
         .iter()
         .map(|l| {
-            let mut row = vec![String::new(); cols.len().max(1)];
-            // Each word goes to its column, so a run that swallowed several close cells
-            // (`50.9 84.7 53.7`) is split again.
-            let mut cells: Vec<(usize, Vec<Glyph>)> = Vec::new();
-            for w in words(&l.glyphs, l.size) {
-                let x0 = w[0].x;
-                let x1 = w.iter().map(|g| g.end).fold(0., f64::max);
-                let mid = (x0 + x1) / 2.;
-                let k = cols
-                    .iter()
-                    .enumerate()
-                    .min_by(|a, b| {
-                        let d = |c: &(f64, f64)| {
-                            if c.0 <= mid && mid <= c.1 {
-                                0.
-                            } else {
-                                (c.0 - mid).abs().min((c.1 - mid).abs())
-                            }
-                        };
-                        d(a.1).total_cmp(&d(b.1))
-                    })
-                    .map_or(0, |(k, _)| k);
-                match cells.last_mut() {
-                    Some((c, g)) if *c == k => {
-                        g.extend(w);
-                    }
-                    _ => cells.push((k, w)),
-                }
-            }
-            for (k, glyphs) in cells {
-                let text = render(&glyphs, l, Style::Text, b);
-                if row[k].is_empty() {
-                    row[k] = text;
-                } else {
-                    row[k] = format!("{} {text}", row[k]);
-                }
-            }
-            row
+            words(&l.glyphs, l.size)
+                .iter()
+                .map(|w| (w[0].x, w.iter().map(|g| g.end).fold(0., f64::max)))
+                .collect()
         })
         .collect();
-    Block::Table {
-        caption: None,
-        rows,
+    let multi: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].runs().len() >= 2).collect();
+    if multi.len() < 2 {
+        return None;
     }
+    let x0 = lines.iter().map(Line::x0).fold(f64::MAX, f64::min);
+    let x1 = lines.iter().map(Line::x1).fold(0., f64::max);
+    let size = lines.iter().map(|l| l.size).sum::<f64>() / lines.len() as f64;
+    const STEP: f64 = 0.5;
+    let bins = ((x1 - x0) / STEP).ceil() as usize + 1;
+    let mut cover = vec![0usize; bins];
+    for i in &multi {
+        let mut hit = vec![false; bins];
+        for (a, z) in &cells[*i] {
+            let (a, z) = (((a - x0) / STEP) as usize, ((z - x0) / STEP).ceil() as usize);
+            hit[a.min(bins)..z.min(bins)].fill(true);
+        }
+        cover.iter_mut().zip(hit).for_each(|(c, h)| *c += usize::from(h));
+    }
+    let slack = multi.len() / 7;
+    let mut cuts: Vec<f64> = Vec::new();
+    let mut start = None;
+    for (k, c) in cover.iter().enumerate() {
+        match (*c <= slack, start) {
+            (true, None) => start = Some(k),
+            (false, Some(s)) => {
+                if s > 0 && (k - s) as f64 * STEP >= 0.55 * size {
+                    cuts.push(x0 + (s + k) as f64 / 2. * STEP);
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if cuts.is_empty() || cuts.len() > 40 {
+        return None;
+    }
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let (mut filled, mut wordy) = (0usize, 0usize);
+    for l in lines {
+        let mut row: Vec<Vec<Glyph>> = vec![Vec::new(); cuts.len() + 1];
+        // A cell that spans columns stays whole, in the first of them.
+        for r in l.runs() {
+            let run = &l.glyphs[r.clone()];
+            let end = run.iter().map(|g| g.end).fold(0., f64::max);
+            let spans = cuts.iter().any(|c| run.iter().any(|g| g.x < *c && g.end > *c));
+            for w in words(run, l.size) {
+                let mid = if spans { (run[0].x, end).0 + 0.1 } else { (w[0].x + w.iter().map(|g| g.end).fold(0., f64::max)) / 2. };
+                row[cuts.iter().filter(|c| **c < mid).count()].extend(w);
+            }
+        }
+        let row: Vec<String> = row.iter().map(|g| render(g, l, Style::Text, b)).collect();
+        filled += row.iter().filter(|c| !c.is_empty()).count();
+        wordy += row.iter().skip(1).filter(|c| c.split(' ').count() > 5).count();
+        rows.push(row);
+    }
+    (wordy * 8 <= filled && filled * 5 >= rows.len() * (cuts.len() + 1) * 2).then_some(rows)
 }
 
 /// Numbered pseudocode: three or more lines in a row that start with increasing small numbers.
-fn code_len(lines: &[Line]) -> usize {
+pub fn code_len(lines: &[Line]) -> usize {
     let mut n = 0;
     let mut last = 0u32;
     while n < lines.len() {
@@ -1196,62 +1030,7 @@ fn code_len(lines: &[Line]) -> usize {
     if n >= 3 { n } else { 0 }
 }
 
-/// A short line just above or below an equation, inside its span: a fraction's numerator or
-/// denominator.
-fn fraction_part(eq: &Line, other: &Line) -> bool {
-    let dy = (other.y - eq.y).abs();
-    dy > 0.2 * eq.size
-        && dy < 1.0 * eq.size
-        && other.x0() > eq.x0() - 1.
-        && other.x1() < eq.x1()
-        && other.glyphs.len() <= 40
-}
-
-fn equation(lines: &[Line], i: usize, number: (String, usize), used: &mut [bool]) -> Block {
-    let eq = &lines[i];
-    let body = &eq.glyphs[..number.1];
-    let above =
-        (i > 0 && !used[i - 1] && fraction_part(eq, &lines[i - 1]) && lines[i - 1].y < eq.y)
-            .then(|| i - 1);
-    let below = (i + 1 < lines.len() && fraction_part(eq, &lines[i + 1]) && lines[i + 1].y > eq.y)
-        .then_some(i + 1);
-    let tex = match (above, below) {
-        (Some(a), Some(d)) => {
-            let (num, den) = (&lines[a], &lines[d]);
-            used[a] = true;
-            used[d] = true;
-            let x0 = num.x0().min(den.x0());
-            let x1 = num.x1().max(den.x1());
-            let left: Vec<Glyph> = body.iter().filter(|g| g.end <= x0 + 0.5).cloned().collect();
-            let right: Vec<Glyph> = body.iter().filter(|g| g.x >= x1 - 0.5).cloned().collect();
-            format!(
-                "{} \\frac{{{}}}{{{}}} {}",
-                line_tex(&left, eq),
-                line_tex(&num.glyphs, num),
-                line_tex(&den.glyphs, den),
-                line_tex(&right, eq)
-            )
-        }
-        _ => line_tex(body, eq),
-    };
-    Block::Equation {
-        tex: vec![format!("{} \\tag{{{}}}", tex.trim(), number.0)],
-    }
-}
-
-/// The most common left edge of the lines in a region.
-fn margin(lines: &[Line]) -> f64 {
-    let mut count: HashMap<i64, usize> = HashMap::new();
-    for l in lines {
-        *count.entry(l.x0().round() as i64).or_default() += 1;
-    }
-    count
-        .into_iter()
-        .max_by_key(|(x, n)| (*n, -*x))
-        .map_or(0., |(x, _)| x as f64)
-}
-
-fn median_pitch(lines: &[Line]) -> f64 {
+pub fn median_pitch(lines: &[Line]) -> f64 {
     let mut d: Vec<f64> = lines
         .windows(2)
         .map(|w| w[1].y - w[0].y)
@@ -1264,124 +1043,7 @@ fn median_pitch(lines: &[Line]) -> f64 {
     d[d.len() / 2]
 }
 
-/// Size of the title on the first page: clearly larger than the body text, in the top half,
-/// on at most three lines.
-fn title_size(lines: &[Line]) -> Option<f64> {
-    let mut count: HashMap<i64, usize> = HashMap::new();
-    for l in lines {
-        *count.entry((l.size * 2.).round() as i64).or_default() += l.glyphs.len();
-    }
-    let body = count.into_iter().max_by_key(|(_, n)| *n)?.0 as f64 / 2.;
-    let bottom = lines.iter().map(|l| l.y).fold(0., f64::max);
-    let top: Vec<&Line> = lines.iter().filter(|l| l.y < bottom / 2.).collect();
-    let size = top.iter().map(|l| l.size).fold(0., f64::max);
-    let n = top
-        .iter()
-        .filter(|l| (l.size - size).abs() < 0.05 * size)
-        .count();
-    (size > 1.2 * body && (1..=3).contains(&n)).then_some(size)
-}
-
-/// The last text line written, to decide whether the next one continues its paragraph.
-struct Prev {
-    y: f64,
-    size: f64,
-    /// Left edge relative to the region's margin.
-    indent: f64,
-    ends_sentence: bool,
-    region: (usize, Region),
-    /// Ended well before the column's right edge.
-    short: bool,
-    alone: bool,
-}
-
-static CAPTION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:Figure|Fig\.|Table|Algorithm)\s*\d+[.:]?").unwrap());
-
-enum Segment {
-    Para(Vec<String>),
-    Other(Item),
-}
-
-impl Segment {
-    /// Figures, tables and captions float: the paper's prose may run around them.
-    fn floats(&self) -> bool {
-        match self {
-            Segment::Para(lines) => CAPTION.is_match(&lines[0]),
-            Segment::Other(Item::Block(
-                Block::Table { .. } | Block::Static { code: false, .. },
-            )) => true,
-            _ => false,
-        }
-    }
-}
-
-/// Joins a paragraph that a figure or table cut in two (at a page or column break) and moves
-/// the figure after it, so the sentence reads on.
-fn reflow(items: Vec<Item>) -> Vec<Item> {
-    let mut segs: Vec<Segment> = Vec::new();
-    let mut para: Vec<String> = Vec::new();
-    for item in items {
-        match item {
-            Item::Line(l) => para.push(l),
-            other => {
-                if !para.is_empty() {
-                    segs.push(Segment::Para(std::mem::take(&mut para)));
-                }
-                if !matches!(other, Item::Break) {
-                    segs.push(Segment::Other(other));
-                }
-            }
-        }
-    }
-    if !para.is_empty() {
-        segs.push(Segment::Para(para));
-    }
-    let mut i = 0;
-    while i < segs.len() {
-        let open = match &segs[i] {
-            Segment::Para(lines) if !segs[i].floats() => lines
-                .last()
-                .is_some_and(|l| !l.trim_end().ends_with(['.', ':', '?', '!', ')'])),
-            _ => false,
-        };
-        if open {
-            let mut j = i + 1;
-            while j < segs.len() && segs[j].floats() {
-                j += 1;
-            }
-            let continues = j > i + 1
-                && matches!(&segs.get(j), Some(Segment::Para(lines))
-                    if lines[0].starts_with(|c: char| c.is_lowercase()));
-            if continues {
-                let Segment::Para(tail) = segs.remove(j) else {
-                    unreachable!()
-                };
-                if let Segment::Para(lines) = &mut segs[i] {
-                    lines.extend(tail);
-                }
-                continue;
-            }
-        }
-        i += 1;
-    }
-    let mut out = Vec::new();
-    for seg in segs {
-        out.push(Item::Break);
-        match seg {
-            Segment::Para(lines) => out.extend(lines.into_iter().map(Item::Line)),
-            Segment::Other(item) => out.push(item),
-        }
-    }
-    out
-}
-
-/// Reads every page into items.
-pub fn items(pages: Vec<Page>, b: &mut Builder) -> Vec<Item> {
-    reflow(read_pages(pages, b))
-}
-
-fn header_footer_key(s: &str) -> String {
+pub fn header_footer_key(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut prev_space = true;
     for c in s.chars() {
@@ -1403,275 +1065,6 @@ fn header_footer_key(s: &str) -> String {
     out.trim().to_string()
 }
 
-fn read_pages(pages: Vec<Page>, b: &mut Builder) -> Vec<Item> {
-    let mut prepared: Vec<(f64, f64, Vec<Line>)> = Vec::with_capacity(pages.len());
-    for page in pages {
-        let width = if page.width > 0. {
-            page.width
-        } else {
-            page.glyphs.iter().map(|g| g.end).fold(0., f64::max) + 20.
-        };
-        let height = if page.height > 0. {
-            page.height
-        } else {
-            f64::MAX
-        };
-        let mut ls = lines(page.glyphs);
-        drop_line_numbers(&mut ls);
-        // Page numbers in the header or footer.
-        ls.retain(|l| {
-            let edge = l.y < 0.08 * height || l.y > 0.92 * height;
-            !(edge && is_line_number(plain_text(l).trim()))
-        });
-        prepared.push((width, height, ls));
-    }
-
-    // Drop running headers and footers that repeat across pages (conference banners, journal
-    // titles, author names) so they never splice into the middle of paragraphs across page breaks.
-    if prepared.len() >= 2 {
-        let mut edge_counts: HashMap<String, usize> = HashMap::new();
-        for &(_, height, ref ls) in &prepared {
-            if !height.is_finite() || height == f64::MAX {
-                continue;
-            }
-            let mut seen_on_page: std::collections::HashSet<String> =
-                std::collections::HashSet::new();
-            for l in ls {
-                if l.y < 0.09 * height || l.y > 0.91 * height {
-                    let t = plain_text(l);
-                    if t.chars().count() <= 120 {
-                        let key = header_footer_key(&t);
-                        if key.chars().count() >= 4 && seen_on_page.insert(key.clone()) {
-                            *edge_counts.entry(key).or_default() += 1;
-                        }
-                    }
-                }
-            }
-        }
-        let min_pages = 2;
-        for &mut (_, height, ref mut ls) in &mut prepared {
-            if !height.is_finite() || height == f64::MAX {
-                continue;
-            }
-            ls.retain(|l| {
-                if !(l.y < 0.09 * height || l.y > 0.91 * height) {
-                    return true;
-                }
-                let t = plain_text(l);
-                if t.chars().count() > 120 {
-                    return true;
-                }
-                let key = header_footer_key(&t);
-                edge_counts.get(&key).copied().unwrap_or(0) < min_pages
-            });
-        }
-    }
-
-    let mut out = Vec::new();
-    let mut prev: Option<Prev> = None;
-    let mut first_page = true;
-    let mut page_no = 0usize;
-    for (width, _height, ls) in prepared {
-        let title_size = if std::mem::take(&mut first_page) {
-            title_size(&ls)
-        } else {
-            None
-        };
-        page_no += 1;
-        // The body text size of the page: the size most glyphs have.
-        let mut sizes: HashMap<i64, usize> = HashMap::new();
-        for l in &ls {
-            *sizes.entry((l.size * 2.).round() as i64).or_default() += l.glyphs.len();
-        }
-        let body_size = sizes
-            .into_iter()
-            .max_by_key(|(_, n)| *n)
-            .map_or(0., |(k, _)| k as f64 / 2.);
-        for (region, ls) in reading_order(ls, width) {
-            let pitch = median_pitch(&ls);
-            let left = margin(&ls);
-            let right = ls.iter().map(Line::x1).fold(0., f64::max);
-            let mut used = vec![false; ls.len()];
-            // Labels squeezed between two lines of a paragraph are shown after it.
-            let mut labels_between: Vec<usize> = Vec::new();
-            let mut deferred: Vec<Item> = Vec::new();
-            // Figure labels drawn between two lines of one paragraph: another size, squeezed
-            // between neighbours that are one line apart.
-            let body = |l: &Line| (l.size - body_size).abs() <= 0.12 * body_size;
-            for i in 1..ls.len() {
-                let (a, l) = (&ls[i - 1], &ls[i]);
-                // The next line of body text after `i`, skipping other labels.
-                let Some(c) = ls[i + 1..].iter().find(|c| body(c)) else {
-                    continue;
-                };
-                if body(a) && !body(l) && c.y - a.y <= 1.35 * a.size.max(pitch) {
-                    used[i] = true;
-                    labels_between.push(i);
-                }
-            }
-            let numbers: Vec<Option<(String, usize)>> = ls.iter().map(equation_number).collect();
-            let mut i = 0;
-            while i < ls.len() {
-                if used[i] {
-                    if labels_between.contains(&i) {
-                        deferred.push(Item::Block(Block::Static {
-                            text: render(&ls[i].glyphs, &ls[i], Style::Text, b),
-                            code: false,
-                        }));
-                    }
-                    i += 1;
-                    continue;
-                }
-                if let Some(n) = numbers[i].clone() {
-                    // A numerator line was written already only if it isn't a fraction part.
-                    out.push(Item::Break);
-                    out.push(Item::Block(equation(&ls, i, n, &mut used)));
-                    out.push(Item::Break);
-                    used[i] = true;
-                    prev = None;
-                    i += 1;
-                    continue;
-                }
-                if i + 1 < ls.len() && numbers[i + 1].is_some() && fraction_part(&ls[i + 1], &ls[i])
-                {
-                    // Numerator of the next line's fraction.
-                    i += 1;
-                    continue;
-                }
-                let t = if code_len(&ls[i..]) > 0 {
-                    0
-                } else {
-                    table_len(&ls[i..])
-                };
-                if t > 0 {
-                    out.push(Item::Break);
-                    out.push(Item::Block(table(&ls[i..i + t], b)));
-                    out.push(Item::Break);
-                    prev = None;
-                    i += t;
-                    continue;
-                }
-                let c = code_len(&ls[i..]);
-                if c > 0 {
-                    let text = ls[i..i + c]
-                        .iter()
-                        .map(|l| render(&l.glyphs, l, Style::Code, b))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    out.push(Item::Break);
-                    out.push(Item::Block(Block::Static { text, code: true }));
-                    out.push(Item::Break);
-                    prev = None;
-                    i += c;
-                    continue;
-                }
-                let l = &ls[i];
-                if title_size.is_some_and(|t| (l.size - t).abs() < 0.05 * t) {
-                    let mut text = render(&l.glyphs, l, Style::Text, b);
-                    while i + 1 < ls.len()
-                        && (ls[i + 1].size - l.size).abs() < 0.05 * l.size
-                        && ls[i + 1].y - ls[i].y < 2. * l.size
-                    {
-                        i += 1;
-                        text = format!("{text} {}", render(&ls[i].glyphs, &ls[i], Style::Text, b));
-                    }
-                    out.push(Item::Break);
-                    out.push(Item::Title(text));
-                    out.push(Item::Break);
-                    prev = None;
-                    i += 1;
-                    continue;
-                }
-                let indent = l.x0() - left;
-                // Small, short text is a label inside a figure: shown, never translated or
-                // joined to the prose around it.
-                // Captions and footnotes are small too, but they are sentences: many words
-                // in one run.
-                let label = {
-                    let t = plain_text(l);
-                    l.size < 0.85 * body_size
-                        && (l.runs().len() >= 2 || t.split_whitespace().count() <= 6)
-                        && !t.starts_with("Figure")
-                        && !t.starts_with("Table")
-                        && !t.starts_with("Fig.")
-                };
-                if label {
-                    let text = render(&l.glyphs, l, Style::Text, b);
-                    out.push(Item::Break);
-                    out.push(Item::Block(Block::Static { text, code: false }));
-                    out.push(Item::Break);
-                    prev = None;
-                    i += 1;
-                    continue;
-                }
-                let gap = prev.as_ref().map_or(0., |p| l.y - p.y);
-                // A centered or deeply indented line (title, author, label) stands alone, but
-                // a title wrapped over two centered lines stays one piece.
-                let alone = indent > 4. * l.size;
-                let mut wrapped_heading = false;
-                let new_para = match &prev {
-                    None => false,
-                    Some(p) => {
-                        let same_size = (p.size - l.size).abs() <= 0.12 * p.size.max(l.size);
-                        let shifted = (indent - p.indent).abs() > 0.5 * l.size;
-                        let big = l.size > 1.05 * body_size;
-                        if p.alone || alone {
-                            !(p.alone && alone && same_size && gap > 0. && gap <= 1.8 * l.size)
-                        } else if big && same_size && gap > 0. && gap <= 1.6 * l.size {
-                            // A section heading wrapped over two lines.
-                            wrapped_heading = true;
-                            false
-                        } else if gap < 0. || p.region != (page_no, region) {
-                            // The next column or page: the paragraph goes on when the last line
-                            // ran to the edge and this one isn't indented.
-                            !same_size || p.short || p.ends_sentence && indent > 0.5 * l.size
-                        } else {
-                            !same_size
-                                || gap > 1.45 * pitch
-                                // A first-line indent, or a hanging indent going back out
-                                // (references), after a line that ended early.
-                                || (shifted && p.short)
-                        }
-                    }
-                };
-                if new_para {
-                    out.push(Item::Break);
-                    for d in deferred.drain(..) {
-                        out.push(d);
-                        out.push(Item::Break);
-                    }
-                }
-                let text = render(&l.glyphs, l, Style::Text, b);
-                let ends_sentence = text.trim_end().ends_with(['.', ':', '?', '!']);
-                match out.last_mut() {
-                    // Keep a wrapped heading on one line so it is read as one heading.
-                    Some(Item::Line(last)) if wrapped_heading => {
-                        last.push(' ');
-                        last.push_str(&text);
-                    }
-                    _ => out.push(Item::Line(text)),
-                }
-                prev = Some(Prev {
-                    y: l.y,
-                    size: l.size,
-                    indent,
-                    short: l.x1() < right - 1.5 * l.size,
-                    ends_sentence,
-                    alone,
-                    region: (page_no, region),
-                });
-                i += 1;
-            }
-            // Labels whose paragraph ran on to the next region come after it there.
-            for d in deferred {
-                out.push(Item::Break);
-                out.push(d);
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1683,44 +1076,6 @@ mod tests {
             .filter(|(_, c)| *c != ' ')
             .map(|(i, c)| Glyph::new(x + i as f64 * 0.5 * size, y, size, &c.to_string()))
             .collect()
-    }
-
-    fn texts(items: &[Item]) -> Vec<String> {
-        items
-            .iter()
-            .map(|i| match i {
-                Item::Line(s) | Item::Title(s) => s.clone(),
-                Item::Break => "¶".into(),
-                Item::Block(b) => format!("{b:?}"),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn margin_line_numbers_are_dropped_and_columns_read_in_order() {
-        let mut page = Vec::new();
-        for k in 0..10 {
-            let y = 100. + k as f64 * 12.;
-            page.extend(word(10., y, 8., &format!("{:03}", k + 1)));
-            page.extend(word(70., y, 10., &format!("left {k}")));
-            page.extend(word(320., y, 10., &format!("right {k}")));
-            page.extend(word(560., y, 8., &format!("{:03}", k + 51)));
-        }
-        let mut b = Builder::default();
-        let got: Vec<String> = texts(&items(
-            vec![Page {
-                width: 600.,
-                height: 800.,
-                glyphs: page,
-            }],
-            &mut b,
-        ))
-        .into_iter()
-        .filter(|s| s != "¶")
-        .collect();
-        let mut want: Vec<String> = (0..10).map(|k| format!("left {k}")).collect();
-        want.extend((0..10).map(|k| format!("right {k}")));
-        assert_eq!(got, want);
     }
 
     #[test]
@@ -1767,134 +1122,5 @@ mod tests {
         let mut b = Builder::default();
         assert_eq!(render(&l.glyphs, &l, Style::Text, &mut b), "⟦M0⟧. ⟦M1⟧");
         assert_eq!(b.math, vec!["x_{i}", "\\hat{a}"]);
-    }
-
-    #[test]
-    fn aligned_rows_become_a_table() {
-        let mut page = Vec::new();
-        let rows = [
-            ["Model", "BLEU", "Cost"],
-            ["Baseline", "25.1", "12.0"],
-            ["Small", "26.4", "3.3"],
-            ["Large", "28.4", "23.0"],
-        ];
-        for (k, row) in rows.iter().enumerate() {
-            let y = 100. + k as f64 * 11.;
-            for (c, cell) in row.iter().enumerate() {
-                page.extend(word(70. + c as f64 * 80., y, 9., cell));
-            }
-        }
-        let mut b = Builder::default();
-        let items = items(
-            vec![Page {
-                width: 600.,
-                height: 800.,
-                glyphs: page,
-            }],
-            &mut b,
-        );
-        let table = items.iter().find_map(|i| match i {
-            Item::Block(Block::Table { rows, .. }) => Some(rows.clone()),
-            _ => None,
-        });
-        assert_eq!(
-            table.unwrap(),
-            rows.iter()
-                .map(|r| r.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-                .collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn numbered_display_equation_and_fraction() {
-        let mut page = Vec::new();
-        page.extend(word(70., 100., 10., "We report recall"));
-        // ER(q) = |E| / |T|, (4)
-        page.extend(word(130., 105., 10., "|E|"));
-        page.extend(word(70., 112., 10., "ER(q) ="));
-        page.extend(word(160., 112., 10., ","));
-        page.extend(word(260., 112., 10., "(4)"));
-        page.extend(word(130., 119., 10., "|T|"));
-        page.extend(word(70., 131., 10., "where E is the set."));
-        let mut b = Builder::default();
-        let got = items(
-            vec![Page {
-                width: 600.,
-                height: 800.,
-                glyphs: page,
-            }],
-            &mut b,
-        );
-        let eq = got
-            .iter()
-            .find_map(|i| match i {
-                Item::Block(Block::Equation { tex }) => Some(tex[0].clone()),
-                _ => None,
-            })
-            .expect("equation");
-        assert_eq!(eq, "\\mathrm{ER}(q) = \\frac{|E|}{|T|} , \\tag{4}");
-        let lines: Vec<String> = texts(&got)
-            .into_iter()
-            .filter(|s| !s.starts_with("Equation") && s != "¶")
-            .collect();
-        assert_eq!(lines, vec!["We report recall", "where E is the set."]);
-    }
-
-    #[test]
-    fn a_paragraph_cut_by_a_figure_is_joined() {
-        let label = || {
-            Item::Block(Block::Static {
-                text: "input tokens".into(),
-                code: false,
-            })
-        };
-        let items = vec![
-            Item::Line("The encoder output is passed".into()),
-            Item::Break,
-            label(),
-            Item::Break,
-            Item::Line("Figure 1: The method.".into()),
-            Item::Break,
-            Item::Line("to every decoder layer.".into()),
-        ];
-        assert_eq!(
-            texts(&reflow(items)),
-            vec![
-                "¶",
-                "The encoder output is passed",
-                "to every decoder layer.",
-                "¶",
-                &format!(
-                    "{:?}",
-                    Block::Static {
-                        text: "input tokens".into(),
-                        code: false
-                    }
-                ),
-                "¶",
-                "Figure 1: The method.",
-            ]
-        );
-    }
-
-    #[test]
-    fn numbered_pseudocode_is_code() {
-        let mut page = Vec::new();
-        for (k, s) in ["1 A ← B", "2 P ← A", "4 X ← P"].iter().enumerate() {
-            page.extend(word(70., 100. + k as f64 * 12., 10., s));
-        }
-        let mut b = Builder::default();
-        let got = items(
-            vec![Page {
-                width: 600.,
-                height: 800.,
-                glyphs: page,
-            }],
-            &mut b,
-        );
-        assert!(got.contains(&Item::Block(Block::Static {
-            text: "1 A ← B\n2 P ← A\n4 X ← P".into(),
-            code: true
-        })));
     }
 }

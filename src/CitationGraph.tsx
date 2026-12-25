@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   api,
@@ -2275,7 +2276,7 @@ export function CitationGraphView({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <button type="submit" className="primary" disabled={!keyDraft.trim() || keyBusy}>{t('Save & sync')}</button>
+                  <button type="submit" className="primary ico" disabled={!keyDraft.trim() || keyBusy} title={t('Save & sync')} aria-label={t('Save & sync')}><Glyph name="check" /></button>
                 </form>
               )}
               <button type="button" className="graph-remote-close" onClick={() => setRemoteNote('')} aria-label={t('Close')}>
@@ -2350,12 +2351,9 @@ export function CitationGraphView({
               {groupMode === 'custom' && (
                 <button
                   type="button"
-                  className="ui-btn graph-hud-btn"
+                  className="ui-btn graph-hud-btn ico"
                   onClick={openCustomEditor}
-                  title={t('Edit custom domains and keywords')}
-                >
-                  {t('Edit domains')}
-                </button>
+                  title={t('Edit custom domains and keywords')} aria-label={t('Edit domains')}><Glyph name="pencil" /></button>
               )}
 
               {collections.length > 0 && (
@@ -2490,7 +2488,7 @@ export function CitationGraphView({
                     <div className="settings-row-actions">
                       <button
                         type="button"
-                        className="ui-btn"
+                        className="ui-btn ico"
                         onClick={() => {
                           simRef.current.alpha = 1
                           for (const n of simRef.current.nodes) {
@@ -2498,13 +2496,8 @@ export function CitationGraphView({
                             n.vy += (Math.random() - 0.5) * 18
                           }
                           markDirty()
-                        }}
-                      >
-                        {t('Re-layout')}
-                      </button>
-                      <button type="button" className="ui-btn" onClick={fitView}>
-                        {t('Fit view')}
-                      </button>
+                        }} title={t('Re-layout')} aria-label={t('Re-layout')}><Glyph name="shuffle" /></button>
+                      <button type="button" className="ui-btn ico" onClick={fitView} title={t('Fit view')} aria-label={t('Fit view')}><Glyph name="fit" /></button>
                     </div>
                   </div>
                 )}
@@ -2659,7 +2652,7 @@ export function CitationGraphView({
             </div>
           )}
 
-          {/* Unified Floating Bottom Liquid Glass Dock for Citation Graph */}
+          {/* Floating dock for Citation Graph */}
           <div className="ws-dock-wrap graph-dock-wrap">
             {graphAsk.open && (
               <DockAssistantChat ask={graphAsk} docTitle={t('Citation lineage graph')} modelLogoId={modelLogoId} />
@@ -2781,7 +2774,7 @@ export function CitationGraphView({
             <div className="graph-custom-modal settings-card">
               <div className="graph-insp-top">
                 <b>{t('Custom research domains')}</b>
-                <button type="button" className="asst-close" onClick={() => setCustomModalOpen(false)} aria-label={t('Close')}>×</button>
+                <button type="button" className="asst-close" onClick={() => setCustomModalOpen(false)} aria-label={t('Close')}><CloseIcon size={12} /></button>
               </div>
               <p className="ws-meta">{t('Define your own domains and comma-separated keywords')}</p>
               <div className="graph-custom-rows">
@@ -2823,7 +2816,7 @@ export function CitationGraphView({
                       title={t('Remove')}
                       onClick={() => setDraftDomains(draftDomains.filter((_, i) => i !== idx))}
                     >
-                      ×
+                      <CloseIcon size={12} />
                     </button>
                   </div>
                 ))}
@@ -2831,7 +2824,7 @@ export function CitationGraphView({
               <div className="settings-row-actions">
                 <button
                   type="button"
-                  className="ui-btn"
+                  className="ui-btn ico"
                   onClick={() =>
                     setDraftDomains([
                       ...draftDomains,
@@ -2842,13 +2835,8 @@ export function CitationGraphView({
                         keywords: [],
                       },
                     ])
-                  }
-                >
-                  + {t('Add domain')}
-                </button>
-                <button type="button" className="ui-btn primary" onClick={() => void handleSaveCustomDomains()}>
-                  {t('Save')}
-                </button>
+                  } title={t('Add domain')} aria-label={t('Add domain')}><Glyph name="plus" /></button>
+                <button type="button" className="ui-btn primary ico" onClick={() => void handleSaveCustomDomains()} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
               </div>
             </div>
           )}
@@ -2875,7 +2863,7 @@ export function CitationGraphView({
                   }}
                   aria-label={t('Close')}
                 >
-                  ×
+                  <CloseIcon size={12} />
                 </button>
               </div>
 
@@ -2978,7 +2966,7 @@ export function CitationGraphView({
                           title={t('Remove manual link')}
                           onClick={() => void handleRemoveManualLink(selectedNode.id, nb.id)}
                         >
-                          ×
+                          <CloseIcon size={12} />
                         </button>
                       )}
                     </span>
@@ -2999,7 +2987,7 @@ export function CitationGraphView({
                           title={t('Remove manual link')}
                           onClick={() => void handleRemoveManualLink(nb.id, selectedNode.id)}
                         >
-                          ×
+                          <CloseIcon size={12} />
                         </button>
                       )}
                     </span>
@@ -3070,11 +3058,8 @@ export function CitationGraphView({
                 </button>
                 <button
                   type="button"
-                  className={`ui-btn ${linkPanelOpen ? 'primary' : ''}`}
-                  onClick={() => setLinkPanelOpen(v => !v)}
-                >
-                  + {t('Link')}
-                </button>
+                  className={`ui-btn ${linkPanelOpen ? 'primary' : ''} ico`}
+                  onClick={() => setLinkPanelOpen(v => !v)} title={t('Link')} aria-label={t('Link')}><Glyph name="link" /></button>
                 {selectedNode.indexStatus === 'unindexed' && (
                   <button
                     type="button"
@@ -3088,11 +3073,8 @@ export function CitationGraphView({
                 {onBuildRoadmap && selectedNode.downloaded && (
                   <button
                     type="button"
-                    className="ui-btn"
-                    onClick={() => onBuildRoadmap(selectedNode.id, selectedNode.title)}
-                  >
-                    {t('Roadmap')}
-                  </button>
+                    className="ui-btn ico"
+                    onClick={() => onBuildRoadmap(selectedNode.id, selectedNode.title)} title={t('Roadmap')} aria-label={t('Roadmap')}><Glyph name="roadmap" /></button>
                 )}
               </div>
             </div>
@@ -3115,7 +3097,7 @@ export function CitationGraphView({
                 onClick={() => setSidebarOpen(false)}
                 aria-label={t('Close')}
               >
-                ×
+                <CloseIcon size={12} />
               </button>
             </div>
 

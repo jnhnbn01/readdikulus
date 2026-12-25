@@ -6,7 +6,7 @@ use crate::translate::Mode;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -163,7 +163,19 @@ pub struct Library {
     root: PathBuf,
     /// Serializes translation-file read-modify-write across worker threads.
     write: Mutex<()>,
+    /// Papers read lately, the last used at the end.
+    docs: Mutex<Vec<KeptDoc>>,
 }
+
+struct KeptDoc {
+    id: String,
+    stamp: String,
+    size: usize,
+    doc: Arc<Doc>,
+}
+
+/// File size of the papers kept parsed in memory.
+const KEPT_DOC_BYTES: usize = 100_000_000;
 
 /// File suffix of saved translations: `<id>.<suffix>.json`. Korean keeps the names it had
 /// before other languages existed (`ko`, `easy`), so older libraries stay valid.
@@ -189,9 +201,19 @@ pub fn roadmap_suffix(lang: Lang) -> String {
     format!("{}.roadmap", lang.code())
 }
 
+/// File suffix of the saved reading guide: `<lang>.guide`.
+pub fn guide_suffix(lang: Lang) -> String {
+    format!("{}.guide", lang.code())
+}
+
+/// File suffix of the paper's links into its code: `<lang>.code`.
+pub fn code_suffix(lang: Lang) -> String {
+    format!("{}.code", lang.code())
+}
+
 /// Every suffix a paper can have on disk, for every language.
 fn all_suffixes() -> Vec<String> {
-    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "annotations", "zotero"]
+    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "align", "repo", "annotations", "zotero"]
         .map(String::from)
         .to_vec();
     for lang in Lang::ALL {
@@ -199,19 +221,25 @@ fn all_suffixes() -> Vec<String> {
         out.push(translation_suffix(Mode::Easy, lang));
         out.push(summary_suffix(lang));
         out.push(roadmap_suffix(lang));
+        out.push(guide_suffix(lang));
+        out.push(code_suffix(lang));
     }
     out
 }
 
 /// Last dot-segments a paper id may not end with, besides language codes: they are file
 /// suffixes, so `X.ja` with suffix `easy` would name the same file as `X` with `ja.easy`.
-const RESERVED_SEGMENTS: [&str; 9] = [
+const RESERVED_SEGMENTS: [&str; 13] = [
     "doc",
     "meta",
     "style",
     "easy",
     "summary",
     "roadmap",
+    "guide",
+    "code",
+    "repo",
+    "align",
     "pdfmap",
     "annotations",
     "zotero",
@@ -248,6 +276,7 @@ impl Library {
         Ok(Self {
             root,
             write: Mutex::new(()),
+            docs: Mutex::new(Vec::new()),
         })
     }
 
@@ -305,10 +334,58 @@ impl Library {
         out
     }
 
-    pub fn doc(&self, id: &str) -> Result<Doc, String> {
+    /// The paper, kept parsed while its file stays the same: a paper with its pictures can be tens of
+    /// megabytes, and translation, questions and sync all read it again and again.
+    pub fn doc(&self, id: &str) -> Result<Arc<Doc>, String> {
+        let stamp = self.doc_stamp(id)?;
+        {
+            let mut docs = self.docs.lock().unwrap();
+            if let Some(at) = docs.iter().position(|d| d.id == id) {
+                let hit = docs.remove(at);
+                if hit.stamp == stamp {
+                    let doc = hit.doc.clone();
+                    docs.push(hit);
+                    return Ok(doc);
+                }
+            }
+        }
         let bytes = std::fs::read(self.path(id, "doc")?)
             .map_err(|_| "Couldn't find the paper".to_string())?;
-        serde_json::from_slice(&bytes).map_err(|_| "The saved paper is damaged".to_string())
+        let doc: Arc<Doc> = Arc::new(
+            serde_json::from_slice(&bytes).map_err(|_| "The saved paper is damaged".to_string())?,
+        );
+        let mut docs = self.docs.lock().unwrap();
+        docs.retain(|d| d.id != id);
+        docs.push(KeptDoc { id: id.to_string(), size: bytes.len(), stamp, doc: doc.clone() });
+        // The papers used last stay, up to a fixed amount of memory (always at least this one).
+        while docs.len() > 1 && docs.iter().map(|d| d.size).sum::<usize>() > KEPT_DOC_BYTES {
+            docs.remove(0);
+        }
+        Ok(doc)
+    }
+
+    /// The paper as saved, for the reader: it is JSON already, so it isn't parsed and written again.
+    pub fn doc_json(&self, id: &str) -> Result<String, String> {
+        std::fs::read_to_string(self.path(id, "doc")?).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                "The saved paper is damaged".to_string()
+            } else {
+                "Couldn't find the paper".to_string()
+            }
+        })
+    }
+
+    /// Changes whenever the saved paper does, so a copy held elsewhere can be checked without reading it.
+    pub fn doc_stamp(&self, id: &str) -> Result<String, String> {
+        let meta = std::fs::metadata(self.path(id, "doc")?)
+            .map_err(|_| "Couldn't find the paper".to_string())?;
+        let at = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        Ok(format!("{at}-{}", meta.len()))
     }
 
     /// Saved text for one mode and language, e.g. `<id>.ko.json` (Korean translation),
@@ -413,6 +490,42 @@ impl Library {
         )
     }
 
+    /// The saved reading guide, as it was made. `guide::fit` points it at the paper as it is now.
+    pub fn guide(&self, id: &str, lang: Lang) -> Option<crate::guide::Guide> {
+        serde_json::from_slice(&std::fs::read(self.path(id, &guide_suffix(lang)).ok()?).ok()?).ok()
+    }
+
+    pub fn set_guide(&self, id: &str, lang: Lang, guide: &crate::guide::Guide) -> Result<(), String> {
+        write_atomic(&self.path(id, &guide_suffix(lang))?, &serde_json::to_vec(guide).unwrap())
+    }
+
+    /// The saved links into the paper's code. `codelink::fit` points them at the paper as it is now.
+    pub fn code(&self, id: &str, lang: Lang) -> Option<crate::codelink::CodeMap> {
+        serde_json::from_slice(&std::fs::read(self.path(id, &code_suffix(lang)).ok()?).ok()?).ok()
+    }
+
+    pub fn set_code(&self, id: &str, lang: Lang, map: &crate::codelink::CodeMap) -> Result<(), String> {
+        write_atomic(&self.path(id, &code_suffix(lang))?, &serde_json::to_vec(map).unwrap())
+    }
+
+    /// Changes the saved links, one change at a time: two answers may arrive together.
+    pub fn change_code(&self, id: &str, lang: Lang, change: impl FnOnce(&mut crate::codelink::CodeMap)) -> Result<crate::codelink::CodeMap, String> {
+        let _guard = self.write.lock().unwrap();
+        let mut map = self.code(id, lang).ok_or("The code links are gone. Link the code again")?;
+        change(&mut map);
+        self.set_code(id, lang, &map)?;
+        Ok(map)
+    }
+
+    /// The paper's repository as it was downloaded, for every language.
+    pub fn repo(&self, id: &str) -> Option<crate::coderepo::Repo> {
+        serde_json::from_slice(&std::fs::read(self.path(id, "repo").ok()?).ok()?).ok()
+    }
+
+    pub fn set_repo(&self, id: &str, repo: &crate::coderepo::Repo) -> Result<(), String> {
+        write_atomic(&self.path(id, "repo")?, &serde_json::to_vec(repo).unwrap())
+    }
+
     /// Marks a paper read or not. Returns its updated info.
     pub fn set_read(&self, id: &str, read: bool) -> Result<Meta, String> {
         let _guard = self.write.lock().unwrap();
@@ -514,13 +627,54 @@ impl Library {
         )
     }
 
-    /// Saved PDF word coordinate map for Zotero annotation positioning, if this paper came from a PDF.
-    pub fn pdf_map(&self, id: &str) -> Option<crate::pdfmap::PdfMap> {
+    fn saved_pdf_map(&self, id: &str) -> Option<crate::pdfmap::PdfMap> {
         let bytes = std::fs::read(self.path(id, "pdfmap").ok()?).ok()?;
         serde_json::from_slice(&bytes).ok()
     }
 
+    /// Saved PDF word coordinate map, if this paper came from a PDF. A map made by an older
+    /// version of the reader doesn't count (see [`Self::has_old_pdf_map`]).
+    pub fn pdf_map(&self, id: &str) -> Option<crate::pdfmap::PdfMap> {
+        self.saved_pdf_map(id).filter(|m| m.version >= crate::pdfmap::VERSION)
+    }
+
+    pub fn has_old_pdf_map(&self, id: &str) -> bool {
+        self.saved_pdf_map(id).is_some_and(|m| m.version < crate::pdfmap::VERSION)
+    }
+
+    /// Where the paper's sentences are in its PDF, as it was worked out for the same text and map.
+    pub fn alignment(&self, id: &str, of: &str) -> Option<String> {
+        let saved = std::fs::read_to_string(self.path(id, "align").ok()?).ok()?;
+        saved.strip_prefix(of)?.strip_prefix('\n').map(String::from)
+    }
+
+    pub fn set_alignment(&self, id: &str, of: &str, json: &str) {
+        if let Ok(path) = self.path(id, "align") {
+            let _ = write_atomic(&path, format!("{of}\n{json}").as_bytes());
+        }
+    }
+
+    /// Changes whenever the map does.
+    pub fn pdf_map_stamp(&self, id: &str) -> Option<String> {
+        let meta = std::fs::metadata(self.path(id, "pdfmap").ok()?).ok()?;
+        let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(format!("{}-{}", at.as_nanos(), meta.len()))
+    }
+
+    /// Saves the map. Marks that were placed with an older map move to where this one has their
+    /// text.
     pub fn set_pdf_map(&self, id: &str, map: &crate::pdfmap::PdfMap) -> Result<(), String> {
+        if let Some(old) = self.saved_pdf_map(id).filter(|m| m.version < map.version) {
+            if !self.annotations(id).is_empty() {
+                let doc = self.doc(id).ok();
+                self.update_annotations(id, |all| {
+                    for a in all {
+                        let source = crate::annotations::source_sentence(doc.as_deref(), a);
+                        crate::annotations::relocate(a, &old, map, source.as_deref());
+                    }
+                })?;
+            }
+        }
         let _guard = self.write.lock().unwrap();
         if !self.path(id, "doc")?.exists() {
             return Ok(());
@@ -576,6 +730,48 @@ impl Library {
         )
     }
 
+    /// Puts the TeX the AI read into the equation that shows `picture`. Nothing is saved when the
+    /// paper was made again in the meantime and has another block there.
+    pub fn set_equation_tex(&self, id: &str, block: usize, picture: &str, lines: &[String]) -> Result<(), String> {
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut doc = self.doc(id)?.as_ref().clone();
+        match doc.blocks.get_mut(block) {
+            Some(crate::model::Block::Equation { tex, image: Some(i), read }) if i == picture => {
+                *tex = lines.to_vec();
+                *read = true;
+            }
+            _ => return Ok(()),
+        }
+        self.save(&doc).map(|_| ())
+    }
+
+    /// Changes a paper's annotations in one step. Everything that edits them goes through here, so
+    /// a sync that spends seconds on the network never writes back a list from before an edit.
+    pub fn update_annotations<R>(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Vec<crate::annotations::Annotation>) -> R,
+    ) -> Result<R, String> {
+        let _guard = self.write.lock().unwrap();
+        let mut all = self.annotations(id);
+        let out = change(&mut all);
+        if self.path(id, "doc")?.exists() {
+            write_atomic(&self.path(id, "annotations")?, &serde_json::to_vec(&all).unwrap())?;
+        }
+        Ok(out)
+    }
+
+    /// Papers that have saved annotations.
+    pub fn annotated_ids(&self) -> Vec<String> {
+        std::fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".annotations.json")?.to_string()))
+            .collect()
+    }
+
     pub fn pdf_cache_path(&self, id: &str) -> Result<PathBuf, String> {
         if !valid_id(id) {
             return Err("Invalid paper ID".into());
@@ -600,7 +796,7 @@ impl Library {
         // If the destination paper has no local doc yet, copy doc + meta + style + pdfmap over
         // (updating the embedded `id` field so it loads cleanly under `to_id`).
         if !to_doc_path.exists() {
-            if let Ok(mut doc) = self.doc(from_id) {
+            if let Ok(mut doc) = self.doc(from_id).map(|d| d.as_ref().clone()) {
                 doc.id = to_id.to_string();
                 let _ = self.save(&doc);
                 migrated = true;
@@ -675,20 +871,14 @@ impl Library {
         // Merge local annotations without duplicates.
         let src_anns = self.annotations(from_id);
         if !src_anns.is_empty() {
-            let mut dst_anns = self.annotations(to_id);
-            let mut seen_ids: std::collections::HashSet<String> =
-                dst_anns.iter().map(|a| a.id.clone()).collect();
-            let mut changed = false;
-            for a in src_anns {
-                if seen_ids.insert(a.id.clone()) {
-                    dst_anns.push(a);
-                    changed = true;
-                }
-            }
-            if changed {
-                let _ = self.set_annotations(to_id, &dst_anns);
-                migrated = true;
-            }
+            let changed = self.update_annotations(to_id, |dst| {
+                let mut seen_ids: std::collections::HashSet<String> =
+                    dst.iter().map(|a| a.id.clone()).collect();
+                let before = dst.len();
+                dst.extend(src_anns.into_iter().filter(|a| seen_ids.insert(a.id.clone())));
+                dst.len() > before
+            });
+            migrated |= changed == Ok(true);
         }
 
         // Merge local child notes (`<id>.notes.json`).
@@ -984,4 +1174,31 @@ mod tests {
         assert!(old.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn a_kept_paper_is_dropped_when_it_is_saved_again() {
+        let dir = temp_dir("kept");
+        let lib = Library::open(dir.clone()).unwrap();
+        let mut doc = Doc {
+            id: "p1".into(),
+            title: "First".into(),
+            source: String::new(),
+            blocks: vec![],
+            math: vec![],
+            anchors: HashMap::new(),
+            reader: 0,
+        };
+        lib.save(&doc).unwrap();
+        let a = lib.doc("p1").unwrap();
+        assert!(Arc::ptr_eq(&a, &lib.doc("p1").unwrap()));
+        let stamp = lib.doc_stamp("p1").unwrap();
+        doc.title = "Other".into();
+        lib.save(&doc).unwrap();
+        assert_ne!(stamp, lib.doc_stamp("p1").unwrap());
+        assert_eq!(lib.doc("p1").unwrap().title, "Other");
+        assert!(lib.doc_json("p1").unwrap().contains("Other"));
+        std::fs::remove_file(dir.join("p1.doc.json")).unwrap();
+        assert!(lib.doc("p1").is_err());
+    }
+
 }

@@ -450,6 +450,7 @@ pub fn run_claude_stream(
     effort: &str,
     system_prompt: &str,
     input: &str,
+    images: &[crate::llm::ImageInput],
     cancel: &AtomicBool,
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
@@ -457,12 +458,29 @@ pub fn run_claude_stream(
     use std::sync::mpsc;
     let dir = private_dir()?;
     let mut cmd = claude_command(claude, model, effort, &dir, system_prompt, true);
+    // With images the prompt goes in as one stream-json user message holding image blocks.
+    let payload = if images.is_empty() {
+        input.as_bytes().to_vec()
+    } else {
+        cmd.args(["--input-format", "stream-json"]);
+        let mut content: Vec<serde_json::Value> = images
+            .iter()
+            .map(|im| {
+                serde_json::json!({
+                    "type": "image",
+                    "source": { "type": "base64", "media_type": im.media_type, "data": im.data },
+                })
+            })
+            .collect();
+        content.push(serde_json::json!({ "type": "text", "text": input }));
+        let msg = serde_json::json!({ "type": "user", "message": { "role": "user", "content": content } });
+        format!("{msg}\n").into_bytes()
+    };
     let result = (|| {
         let mut child = cmd
             .spawn()
             .map_err(|_| "Couldn't run Claude Code".to_string())?;
         let mut stdin = child.stdin.take().expect("piped stdin");
-        let payload = input.as_bytes().to_vec();
         let writer = std::thread::spawn(move || {
             let _ = stdin.write_all(&payload);
         });

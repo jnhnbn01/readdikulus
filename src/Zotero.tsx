@@ -1,5 +1,6 @@
+import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon, PlusIcon, RefreshMiniIcon } from './Icons'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, CompareIcon, LibraryIcon, MoreIcon, PlusIcon, RefreshMiniIcon } from './Icons'
 import {
   api,
   errorText,
@@ -33,6 +34,7 @@ import {
   buildMergedPatch,
   findDuplicateGroups,
   isSpecialView,
+  ZOTERO_LOCAL_COL,
   matchesSavedSearch,
   tagColorOf,
   type DuplicateReason,
@@ -41,7 +43,7 @@ import {
 } from './zoteroSmart'
 import { t, tx, useT } from './i18n'
 
-export { ZOTERO_DUPLICATES_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL }
+export { ZOTERO_DUPLICATES_COL, ZOTERO_LOCAL_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL }
 
 // Reliable drag payload shared across ZoteroLibrary -> ZoteroCollectionsNav (avoids WKWebView
 // dataTransfer.getData restrictions during dragover).
@@ -264,9 +266,7 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
               {hint !== null ? (
                 <div className="key-saved">
                   <span>{hint ? tx('Saved key ending in {hint}', { hint: <code>{hint}</code> }) : t('API key saved')}</span>
-                  <button className="link" onClick={() => void submitKey('')} disabled={savingKey}>
-                    {t('Remove')}
-                  </button>
+                  <button className="link ico" onClick={() => void submitKey('')} disabled={savingKey} title={t('Remove')} aria-label={t('Remove')}><Glyph name="trash" /></button>
                 </div>
               ) : (
                 <form
@@ -285,9 +285,7 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
                     spellCheck={false}
                     onChange={e => setApiKey(e.target.value)}
                   />
-                  <button type="submit" disabled={!apiKey.trim() || savingKey}>
-                    {savingKey ? t('Saving…') : t('Save')}
-                  </button>
+                  <button type="submit" disabled={!apiKey.trim() || savingKey} className="ico" title={savingKey ? t('Saving…') : t('Save')} aria-label={savingKey ? t('Saving…') : t('Save')}><Glyph name="check" busy={savingKey} /></button>
                 </form>
               )}
               <p className="field-hint">
@@ -326,9 +324,7 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
                   onChange={e => setLocalDir(e.target.value)}
                   onBlur={() => localDir.trim() !== config.settings.localDir && saveSettings({ localDir: localDir.trim() })}
                 />
-                <button type="button" onClick={() => void pickFolder()}>
-                  {t('Choose…')}
-                </button>
+                <button type="button" onClick={() => void pickFolder()} className="ico" title={t('Choose…')} aria-label={t('Choose…')}><Glyph name="folder" /></button>
               </div>
               <p className="field-hint">
                 {t('Reads PDF files straight from your local Zotero storage folder when present, falling back to WebDAV or Zotero Cloud.')}
@@ -372,9 +368,7 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
                 {config.webdavPasswordSet ? (
                   <div className="key-saved">
                     <span>{t('Password saved')}</span>
-                    <button className="link" onClick={() => void submitWebdavPass('')} disabled={savingPass}>
-                      {t('Remove')}
-                    </button>
+                    <button className="link ico" onClick={() => void submitWebdavPass('')} disabled={savingPass} title={t('Remove')} aria-label={t('Remove')}><Glyph name="trash" /></button>
                   </div>
                 ) : (
                   <form
@@ -393,9 +387,7 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
                       spellCheck={false}
                       onChange={e => setWebdavPass(e.target.value)}
                     />
-                    <button type="submit" disabled={!webdavPass || savingPass}>
-                      {savingPass ? t('Saving…') : t('Save')}
-                    </button>
+                    <button type="submit" disabled={!webdavPass || savingPass} className="ico" title={savingPass ? t('Saving…') : t('Save')} aria-label={savingPass ? t('Saving…') : t('Save')}><Glyph name="check" busy={savingPass} /></button>
                   </form>
                 )}
               </div>
@@ -674,9 +666,7 @@ export function AddToZoteroDialog({
           <div className="za-col-head">
             <span className="field-label">{t('Collections')}</span>
             {selected.size > 0 && (
-              <button type="button" className="link" onClick={() => setSelected(new Set())}>
-                {t('Clear')}
-              </button>
+              <button type="button" className="link ico" onClick={() => setSelected(new Set())} title={t('Clear')} aria-label={t('Clear')}><Glyph name="close" /></button>
             )}
           </div>
           <CollapsibleCollectionPicker
@@ -716,6 +706,16 @@ function UnfiledIcon({ size = 13 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="2.2" y="3" width="11.6" height="10" rx="1.8" />
       <path d="M2.2 8.5h3.2l1.2 1.6h2.8l1.2-1.6h3.2" />
+    </svg>
+  )
+}
+
+/** A page with a dashed outline: a paper kept only on this Mac. */
+function LocalOnlyIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 1.8h5.2L12.5 5v9.2H4z" strokeDasharray="2 1.6" />
+      <path d="M9 1.8V5.2h3.4" />
     </svg>
   )
 }
@@ -772,11 +772,14 @@ export function ZoteroCollectionsNav({
   onDropPapers,
   onSyncOffline,
   onOpenSettings,
+  localOnlyCount = 0,
 }: {
   config: ZoteroConfig | null
   collections: ZoteroCollection[]
   allItems: ZoteroItem[]
   loading: boolean
+  /** Papers opened to read but not saved to Zotero. */
+  localOnlyCount?: number
   selectedCol: string | null
   isZoteroView: boolean
   savedSearches: SavedSearch[]
@@ -1062,7 +1065,7 @@ export function ZoteroCollectionsNav({
           }
         }}
       />
-      <button type="submit" disabled={!createName.trim() || busy}>{t('Add')}</button>
+      <button type="submit" disabled={!createName.trim() || busy} className="ico" title={t('Add')} aria-label={t('Add')}><Glyph name="check" /></button>
       <button
         type="button"
         onClick={() => {
@@ -1071,7 +1074,7 @@ export function ZoteroCollectionsNav({
         }}
         aria-label={t('Cancel')}
       >
-        ×
+        <CloseIcon size={11} />
       </button>
     </form>
   )
@@ -1112,7 +1115,7 @@ export function ZoteroCollectionsNav({
           className={`zotero-col${isZoteroView && selectedCol === null ? ' active' : ''}`}
           onClick={() => onSelectCol(null)}
         >
-          <span className="zotero-col-spacer" aria-hidden="true" />
+          <span className="zotero-col-icon" aria-hidden="true"><LibraryIcon size={14} /></span>
           <span className="name">{t('All papers')}</span>
           {allItems.length > 0 && <span className="count">{allItems.length}</span>}
         </button>
@@ -1131,6 +1134,15 @@ export function ZoteroCollectionsNav({
           <span className="zotero-col-icon" aria-hidden="true"><DuplicateIcon size={14} /></span>
           <span className="name">{t('Duplicate items')}</span>
           {duplicateCount > 0 && <span className="count warn">{duplicateCount}</span>}
+        </button>
+        <button
+          className={`zotero-col zotero-smart-nav${isZoteroView && selectedCol === ZOTERO_LOCAL_COL ? ' active' : ''}`}
+          onClick={() => onSelectCol(ZOTERO_LOCAL_COL)}
+          title={t('Opened to read, not saved to Zotero')}
+        >
+          <span className="zotero-col-icon" aria-hidden="true"><LocalOnlyIcon size={14} /></span>
+          <span className="name">{t('Not in Zotero')}</span>
+          {localOnlyCount > 0 && <span className="count">{localOnlyCount}</span>}
         </button>
         {creatingUnder === null && renderCreateForm(0)}
         {loading && !nodes.length && <div className="zotero-col-hint">{t('Loading…')}</div>}
@@ -1159,8 +1171,8 @@ export function ZoteroCollectionsNav({
                       }
                     }}
                   />
-                  <button type="submit" disabled={!renameText.trim() || busy}>{t('Save')}</button>
-                  <button type="button" onClick={() => setRenamingKey(null)} aria-label={t('Cancel')}>×</button>
+                  <button type="submit" disabled={!renameText.trim() || busy} className="ico" title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
+                  <button type="button" onClick={() => setRenamingKey(null)} aria-label={t('Cancel')}><CloseIcon size={11} /></button>
                 </form>
               ) : isDeleting ? (
                 <div
@@ -1310,7 +1322,7 @@ export function ZoteroCollectionsNav({
                         title={t('Delete saved search')}
                         aria-label={t('Delete saved search')}
                       >
-                        ×
+                        <CloseIcon size={12} />
                       </button>
                     </div>
                   </div>
@@ -1378,7 +1390,7 @@ export function ZoteroCollectionsNav({
                             title={t('Tag options')}
                             aria-label={t('Tag options')}
                           >
-                            ⋯
+                            <MoreIcon size={14} />
                           </button>
                         </div>
                         {isEd && (
@@ -1391,7 +1403,7 @@ export function ZoteroCollectionsNav({
                                 title={t('No color')}
                                 aria-label={t('No color')}
                               >
-                                ×
+                                <CloseIcon size={12} />
                               </button>
                               {TAG_COLORS.map(hex => (
                                 <button
@@ -1423,9 +1435,7 @@ export function ZoteroCollectionsNav({
                                 onChange={e => setRenameTagText(e.target.value)}
                                 spellCheck={false}
                               />
-                              <button type="submit" disabled={tagBusy || !renameTagText.trim() || renameTagText.trim() === name}>
-                                {t('Rename')}
-                              </button>
+                              <button type="submit" disabled={tagBusy || !renameTagText.trim() || renameTagText.trim() === name} className="ico" title={t('Rename')} aria-label={t('Rename')}><Glyph name="check" /></button>
                             </form>
                             <button
                               type="button"
@@ -1473,15 +1483,17 @@ export function ZoteroCollectionsNav({
               : t('Pending sync ({n})', { n: offlinePending })}
           </span>
           {offlinePending > 0 && offlineOnline && (
-            <button type="button" onClick={onSyncOffline} disabled={offlineSyncing}>
-              {offlineSyncing ? t('Syncing…') : t('Sync now')}
-            </button>
+            <button type="button" onClick={onSyncOffline} disabled={offlineSyncing} className="ico" title={offlineSyncing ? t('Syncing…') : t('Sync now')} aria-label={offlineSyncing ? t('Syncing…') : t('Sync now')}><Glyph name="refresh" busy={offlineSyncing} /></button>
           )}
         </div>
       )}
     </div>
   )
 }
+
+/** Heights of a list row; `.zotero-items.virtual` in styles/library.css sets the same numbers. */
+const ROW_H = 68
+const ROW_H_COMPACT = 40
 
 type CachedPage = { items: ZoteroItem[]; total: number; fetchedAt: number }
 
@@ -1839,7 +1851,7 @@ function ZoteroItemEditDialog({
                     onClick={() => setTags(prev => prev.filter(x => x !== tag))}
                     aria-label={t('Remove')}
                   >
-                    ×
+                    <CloseIcon size={12} />
                   </button>
                 </span>
               ))}
@@ -1922,19 +1934,13 @@ function ZoteroItemEditDialog({
               ) : (
                 <button
                   type="button"
-                  className="danger-outline"
+                  className="danger-outline ico"
                   disabled={saving || deleting}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  {t('Delete paper')}
-                </button>
+                  onClick={() => setConfirmDelete(true)} title={t('Delete paper')} aria-label={t('Delete paper')}><Glyph name="trash" /></button>
               )}
             </div>
             <div className="ze-foot-right">
-              <button type="button" onClick={onClose} disabled={saving || deleting}>{t('Cancel')}</button>
-              <button type="submit" className="primary" disabled={!title.trim() || saving || deleting}>
-                {saving ? t('Saving…') : t('Save')}
-              </button>
+              <button type="submit" className="primary ico" disabled={!title.trim() || saving || deleting} title={saving ? t('Saving…') : t('Save')} aria-label={saving ? t('Saving…') : t('Save')}><Glyph name="check" busy={saving} /></button>
             </div>
           </div>
         </form>
@@ -1973,6 +1979,7 @@ export function ZoteroLibrary({
   onComparePapers,
   onForceRefreshAll,
   onMergedDuplicates,
+  renderLocalOnly,
 }: {
   config: ZoteroConfig | null
   collections: ZoteroCollection[]
@@ -2002,6 +2009,8 @@ export function ZoteroLibrary({
   onComparePapers?: (items: ZoteroItem[]) => void
   onForceRefreshAll?: () => Promise<void> | void
   onMergedDuplicates?: (primary: ZoteroItem, trashKeys: string[]) => void
+  /** Renders the "Not in Zotero" view (papers kept only on this Mac). */
+  renderLocalOnly?: () => React.ReactNode
 }) {
   useT()
   loadZoteroDiskCache()
@@ -2072,7 +2081,8 @@ export function ZoteroLibrary({
     () => (savedSearchId ? savedSearches.find(s => s.id === savedSearchId) ?? null : null),
     [savedSearchId, savedSearches]
   )
-  const isSmart = isUnfiled || isDuplicates || !!activeSavedSearch
+  const isLocalOnly = selectedCol === ZOTERO_LOCAL_COL
+  const isSmart = isUnfiled || isDuplicates || isLocalOnly || !!activeSavedSearch
   const hasLocalFilters = activeTags.length > 0 || !!yearMin.trim() || !!yearMax.trim() || readFilter !== 'all'
 
   const initialCache =
@@ -2283,7 +2293,7 @@ export function ZoteroLibrary({
     const listEl = listRef.current
     const scroller = listEl?.closest('.main') as HTMLElement | null
     if (!listEl || !scroller) return
-    const rowH = compact ? 46 : 96
+    const rowH = compact ? ROW_H_COMPACT : ROW_H
     const overscan = 16
     let raf = 0
     const compute = () => {
@@ -2421,6 +2431,14 @@ export function ZoteroLibrary({
     () => displayItems.filter(it => selectedKeys.has(it.key)),
     [displayItems, selectedKeys]
   )
+  // Kept with the other hooks, above the "not connected" return: React needs the same hooks every render.
+  const commonSelectedTags = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const it of selectedItems) {
+      for (const tag of it.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name)
+  }, [selectedItems])
 
   const handleCopyCite = async (list: ZoteroItem[], style: CiteStyle) => {
     if (!list.length) return
@@ -2671,48 +2689,36 @@ export function ZoteroLibrary({
   const reasonLabel = (r: DuplicateReason) =>
     r === 'doi' ? t('Same DOI') : r === 'arxiv' ? t('Same arXiv ID') : t('Same title')
 
-  const commonSelectedTags = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const it of selectedItems) {
-      for (const tag of it.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name)
-  }, [selectedItems])
+  if (isLocalOnly && renderLocalOnly) return <>{renderLocalOnly()}</>
 
   return (
     <div className="zotero-library-view">
       <div className="zotero-lib-head">
-        <div>
+        <div className="zotero-lib-title">
           <h1>{viewTitle}</h1>
-          <div className="zotero-count">
+          <span
+            className="zotero-count"
+            title={!isTrash && !isDuplicates && config?.localStorageFound ? t('Local Zotero storage connected') : undefined}
+          >
             {isDuplicates
               ? t('{n} duplicate groups', { n: duplicateGroups.length })
               : loading && !displayItems.length && !isSmart
-                ? t('Loading your Zotero library…')
-                : t('{n} papers', { n: shownCount.toLocaleString() })}
-            {!isTrash && !isDuplicates && config?.localStorageFound && (
-              <span className="zotero-local-note"> · {t('Local Zotero storage connected')}</span>
-            )}
-            {!isTrash && !isDuplicates && config?.webdavConfigured && (
-              <span className="zotero-local-note"> · WebDAV</span>
-            )}
-          </div>
+                ? t('Loading…')
+                : shownCount.toLocaleString()}
+          </span>
         </div>
         <div className="zotero-head-actions">
           {isDuplicates && onForceRefreshAll && (
             <button
               type="button"
-              className={`zotero-refresh-btn${refreshingDups ? ' spinning' : ''}`}
+              className={`zotero-refresh-btn${refreshingDups ? ' spinning' : ''} ico`}
               disabled={refreshingDups || !!mergingGroup}
               onClick={() => {
                 setRefreshingDups(true)
                 setError(null)
                 void Promise.resolve(onForceRefreshAll()).finally(() => setRefreshingDups(false))
               }}
-              title={t('Refresh duplicate scan from Zotero')}
-            >
-              ↻ {refreshingDups ? t('Refreshing…') : t('Refresh')}
-            </button>
+              title={t('Refresh duplicate scan from Zotero')} aria-label={refreshingDups ? t('Refreshing…') : t('Refresh')}><Glyph name="refresh" busy={refreshingDups} /></button>
           )}
           {!isTrash && !isDuplicates && exportTargetItems.length > 0 && (
             <button
@@ -2728,11 +2734,8 @@ export function ZoteroLibrary({
           {activeSavedSearch && (
             <button
               type="button"
-              className="danger-outline"
-              onClick={() => onDeleteSavedSearch(activeSavedSearch.id)}
-            >
-              {t('Delete saved search')}
-            </button>
+              className="danger-outline ico"
+              onClick={() => onDeleteSavedSearch(activeSavedSearch.id)} title={t('Delete saved search')} aria-label={t('Delete saved search')}><Glyph name="trash" /></button>
           )}
           {isTrash ? (
             confirmEmptyTrash ? (
@@ -2755,8 +2758,9 @@ export function ZoteroLibrary({
               </button>
             )
           ) : (
-            <button className="primary zotero-add-pdf-btn" onClick={onAddPdf} disabled={busyPdf}>
-              + {t('Add PDF to Zotero')}
+            <button className="primary zotero-add-pdf-btn" onClick={onAddPdf} disabled={busyPdf} title={t('Add PDF to Zotero')}>
+              <PlusIcon size={13} />
+              {t('Add PDF')}
             </button>
           )}
         </div>
@@ -2771,6 +2775,7 @@ export function ZoteroLibrary({
               setActiveQuery(query.trim())
             }}
           >
+            <SearchSvg />
             <input
               value={query}
               onChange={e => {
@@ -2784,18 +2789,17 @@ export function ZoteroLibrary({
             {activeQuery && (
               <button
                 type="button"
-                className="link"
+                className="zotero-search-clear"
                 onClick={() => {
                   setQuery('')
                   setActiveQuery('')
                 }}
+                title={t('Clear')}
+                aria-label={t('Clear')}
               >
-                {t('Clear')}
+                <CloseIcon size={11} />
               </button>
             )}
-            <button type="submit" className="zotero-icon-btn" title={t('Search')} aria-label={t('Search')}>
-              <SearchSvg />
-            </button>
           </form>
           {!isTrash && (
             <button
@@ -2883,16 +2887,13 @@ export function ZoteroLibrary({
               {hasLocalFilters && (
                 <button
                   type="button"
-                  className="link"
+                  className="link ico"
                   onClick={() => {
                     setYearMin('')
                     setYearMax('')
                     setReadFilter('all')
                     onClearTags()
-                  }}
-                >
-                  {t('Reset filters')}
-                </button>
+                  }} title={t('Reset filters')} aria-label={t('Reset filters')}><Glyph name="undo" /></button>
               )}
               {!activeSavedSearch && (hasLocalFilters || activeQuery.trim() || query.trim()) && (
                 savingSearchOpen ? (
@@ -2904,8 +2905,8 @@ export function ZoteroLibrary({
                       placeholder={t('Saved search name…')}
                       onKeyDown={e => e.key === 'Escape' && setSavingSearchOpen(false)}
                     />
-                    <button type="submit" className="primary" disabled={!saveSearchName.trim()}>{t('Save')}</button>
-                    <button type="button" onClick={() => setSavingSearchOpen(false)}>×</button>
+                    <button type="submit" className="primary ico" disabled={!saveSearchName.trim()} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
+                    <button type="button" onClick={() => setSavingSearchOpen(false)} aria-label={t('Cancel')}><CloseIcon size={11} /></button>
                   </form>
                 ) : (
                   <button
@@ -2916,7 +2917,7 @@ export function ZoteroLibrary({
                       setSavingSearchOpen(true)
                     }}
                   >
-                    + {t('Save search')}
+                    {t('Save search')}
                   </button>
                 )
               )}
@@ -2934,7 +2935,7 @@ export function ZoteroLibrary({
                   >
                     {c && <span className="zotero-tag-dot" style={{ background: c, borderColor: c }} />}
                     {tag}
-                    <button type="button" onClick={() => onToggleTag(tag)} aria-label={t('Remove')}>×</button>
+                    <button type="button" onClick={() => onToggleTag(tag)} aria-label={t('Remove')}><CloseIcon size={10} /></button>
                   </span>
                 )
               })}
@@ -2997,7 +2998,7 @@ export function ZoteroLibrary({
                             {(colNames.length > 0 || it.tags.length > 0) && (
                               <div className="zotero-tags">
                                 {colNames.map(cn => (
-                                  <span key={cn} className="zotero-tag col-pill">{cn}</span>
+                                  <span key={cn} className="zotero-tag">{cn}</span>
                                 ))}
                                 {it.tags.map(tag => (
                                   <span key={tag} className="zotero-tag">{tag}</span>
@@ -3017,13 +3018,13 @@ export function ZoteroLibrary({
       ) : (
         <>
           {(() => {
-            const virtRowH = compact ? 46 : 96
+            const virtRowH = compact ? ROW_H_COMPACT : ROW_H
             const virtualized = displayItems.length > 80
             const startIdx = virtualized ? Math.min(visRange[0], displayItems.length) : 0
             const endIdx = virtualized ? Math.min(visRange[1], displayItems.length) : displayItems.length
             const visibleItems = virtualized ? displayItems.slice(startIdx, endIdx) : displayItems
             return (
-          <ul ref={listRef} className={`zotero-items${compact ? ' compact' : ''}${selectedKeys.size > 0 ? ' selecting' : ''}`}>
+          <ul ref={listRef} className={`zotero-items${compact ? ' compact' : ''}${selectedKeys.size > 0 ? ' selecting' : ''}${virtualized ? ' virtual' : ''}`}>
             {virtualized && startIdx > 0 && (
               <li className="zotero-virt-spacer" style={{ height: startIdx * virtRowH }} aria-hidden="true" />
             )}
@@ -3032,19 +3033,6 @@ export function ZoteroLibrary({
               const localMeta = byId.get(docId)
               const busy = importing === item.key
               const isSelected = selectedKeys.has(item.key)
-              const sourceTag = item.hasLocalPdf
-                ? t('Local PDF')
-                : config?.webdavConfigured && item.attachmentKey
-                  ? 'WebDAV'
-                  : item.hasCloudPdf
-                    ? t('Zotero Cloud PDF')
-                    : item.arxivId
-                      ? `arXiv:${item.arxivId}`
-                      : item.doi
-                        ? 'DOI'
-                        : item.attachmentKey
-                          ? 'PDF'
-                          : null
               const canOpen = !isTrash
               const hasShort = !!item.shortTitle && item.shortTitle.trim().toLowerCase() !== item.title.trim().toLowerCase()
               return (
@@ -3072,6 +3060,8 @@ export function ZoteroLibrary({
                     if (e.metaKey || e.ctrlKey || e.shiftKey || selectedKeys.size > 0) {
                       e.preventDefault()
                       toggleSelectItem(item.key, e.shiftKey)
+                    } else if (!importing) {
+                      void openOrImport(item, false)
                     }
                   }}
                 >
@@ -3100,7 +3090,6 @@ export function ZoteroLibrary({
                         void openOrImport(item, false, e.metaKey || e.ctrlKey)
                       }}
                     >
-                      {!isTrash && localMeta && <span className="zotero-cached-dot" title={t('Downloaded locally')} aria-hidden="true" />}
                       <span className="zotero-title-text">{item.title}</span>
                       {hasShort && (
                         <span className="zotero-short-title" title={item.shortTitle}>{item.shortTitle}</span>
@@ -3110,54 +3099,61 @@ export function ZoteroLibrary({
                       <>
                         <div className="zotero-item-meta">
                           {item.authors.length > 0 && (
-                            <span>{item.authors.slice(0, 3).join(', ')}{item.authors.length > 3 ? ' et al.' : ''}</span>
+                            <span className="zotero-authors">{item.authors.slice(0, 3).join(', ')}{item.authors.length > 3 ? ' et al.' : ''}</span>
                           )}
-                          {item.year && <span> · {item.year}</span>}
-                          {item.publicationTitle && <span className="zotero-venue"> · {item.publicationTitle}</span>}
-                          {!isTrash && sourceTag && <span className={`zotero-src${item.hasLocalPdf ? ' local' : ''}`}>{sourceTag}</span>}
-                          {!isTrash && localMeta && <span className="zotero-downloaded-badge">{t('Downloaded')}</span>}
+                          {item.publicationTitle && <span className="zotero-venue">{item.publicationTitle}</span>}
+                          {item.tags.slice(0, 3).map(tag => {
+                            const c = tagColorOf(tag, tagColors)
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                className="zotero-tag"
+                                onClick={e => {
+                                  e.stopPropagation()
+                                  onToggleTag(tag)
+                                }}
+                                title={t('Filter by tag')}
+                              >
+                                {c && <span className="zotero-tag-dot" style={{ background: c, borderColor: c }} />}
+                                {tag}
+                              </button>
+                            )
+                          })}
+                          {item.tags.length > 3 && (
+                            <span className="zotero-tag-rest" title={item.tags.slice(3).join(', ')}>+{item.tags.length - 3}</span>
+                          )}
                         </div>
-                        {item.tags.length > 0 && (
-                          <div className="zotero-tags">
-                            {item.tags.slice(0, 6).map(tag => {
-                              const c = tagColorOf(tag, tagColors)
-                              return (
-                                <button
-                                  key={tag}
-                                  type="button"
-                                  className="zotero-tag"
-                                  style={c ? { borderColor: `${c}66`, background: `${c}16`, color: c } : undefined}
-                                  onClick={e => {
-                                    e.stopPropagation()
-                                    onToggleTag(tag)
-                                  }}
-                                  title={t('Filter by tag')}
-                                >
-                                  {c && <span className="zotero-tag-dot" style={{ background: c, borderColor: c }} />}
-                                  {tag}
-                                </button>
-                              )
-                            })}
-                          </div>
-                        )}
                       </>
                     )}
                     {itemError?.key === item.key && (
                       <div className="zotero-item-error" role="alert">{itemError.text}</div>
                     )}
                   </div>
-                  <div className="zotero-item-actions">
-                    {compact && item.year && <span className="zotero-compact-year">{item.year}</span>}
+                  {!isTrash && (
+                    <div className="zotero-item-side">
+                      {busy ? (
+                        <span className="zotero-item-busy"><span className="working-spin" aria-hidden="true" />{stageLabel(importStage)}</span>
+                      ) : (
+                        <>
+                          {localMeta?.read ? (
+                            <span className="zotero-state read" title={t('Read')}><CheckIcon size={13} /></span>
+                          ) : localMeta ? (
+                            <span className="zotero-state" title={t('Downloaded locally')} />
+                          ) : null}
+                          <span className="zotero-item-year">{item.year}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <div className={`zotero-item-actions${isTrash ? ' always' : ''}${citeItemKey === item.key ? ' held' : ''}`}>
                     {isTrash ? (
                       <>
                         <button
                           type="button"
-                          className="primary"
+                          className="primary ico"
                           disabled={!!trashBusy}
-                          onClick={() => void restoreTrashed(item.key)}
-                        >
-                          {trashBusy === `restore:${item.key}` ? t('Restoring…') : t('Restore')}
-                        </button>
+                          onClick={() => void restoreTrashed(item.key)} title={trashBusy === `restore:${item.key}` ? t('Restoring…') : t('Restore')} aria-label={trashBusy === `restore:${item.key}` ? t('Restoring…') : t('Restore')}><Glyph name="undo" busy={trashBusy === `restore:${item.key}`} /></button>
                         {confirmPermKey === item.key ? (
                           <div className="storage-confirm">
                             <button
@@ -3175,25 +3171,22 @@ export function ZoteroLibrary({
                         ) : (
                           <button
                             type="button"
-                            className="danger-outline"
+                            className="danger-outline ico"
                             disabled={!!trashBusy}
-                            onClick={() => setConfirmPermKey(item.key)}
-                          >
-                            {t('Delete permanently')}
-                          </button>
+                            onClick={() => setConfirmPermKey(item.key)} title={t('Delete permanently')} aria-label={t('Delete permanently')}><Glyph name="trash" /></button>
                         )}
                       </>
                     ) : (
                       <>
                         {localMeta && (
                           <button
-                            className={`zotero-read-btn${localMeta.read ? ' on' : ''}`}
+                            className={`zotero-edit-btn zotero-read-btn${localMeta.read ? ' on' : ''}`}
                             onClick={() => onRead(docId, !localMeta.read)}
                             aria-pressed={!!localMeta.read}
                             title={localMeta.read ? t('Mark as unread') : t('Mark as read')}
                             aria-label={localMeta.read ? t('Mark as unread') : t('Mark as read')}
                           >
-                            ✓
+                            <CheckIcon size={14} />
                           </button>
                         )}
                         <div className="zotero-cite-wrap">
@@ -3247,31 +3240,16 @@ export function ZoteroLibrary({
                         >
                           <EditIcon size={13} />
                         </button>
-                        {localMeta ? (
-                          <>
-                            <button className="primary" onClick={() => onOpenExisting(docId)}>
-                              {t('Open')}
-                            </button>
-                            {!compact && (
-                              <button
-                                type="button"
-                                className={`zotero-edit-btn${busy ? ' spinning' : ''}`}
-                                onClick={() => void openOrImport(item, true)}
-                                disabled={!!importing}
-                                title={busy ? stageLabel(importStage) : t('Reload PDF and pull Zotero annotations')}
-                                aria-label={t('Re-sync')}
-                              >
-                                <RefreshSvg size={13} />
-                              </button>
-                            )}
-                          </>
-                        ) : (
+                        {localMeta && (
                           <button
-                            className="primary"
-                            onClick={() => void openOrImport(item, false)}
-                            disabled={!!importing || !canOpen}
+                            type="button"
+                            className="zotero-edit-btn"
+                            onClick={() => void openOrImport(item, true)}
+                            disabled={!!importing}
+                            title={t('Reload PDF and pull Zotero annotations')}
+                            aria-label={t('Re-sync')}
                           >
-                            {busy ? stageLabel(importStage) : t('Open')}
+                            <RefreshSvg size={13} />
                           </button>
                         )}
                       </>
@@ -3305,48 +3283,29 @@ export function ZoteroLibrary({
           <span className="zotero-batch-count">{t('{n} selected', { n: selectedKeys.size })}</span>
           <button
             type="button"
-            className="zotero-batch-link"
-            onClick={() => setSelectedKeys(new Set(displayItems.map(it => it.key)))}
-          >
-            {t('Select all')}
-          </button>
-          <button
-            type="button"
-            className="zotero-batch-link"
-            onClick={() => {
-              setSelectedKeys(new Set())
-              setBatchMenu(null)
-            }}
-          >
-            {t('Clear')}
-          </button>
+            className="zotero-batch-link ico"
+            onClick={() => setSelectedKeys(new Set(displayItems.map(it => it.key)))} title={t('Select all')} aria-label={t('Select all')}><Glyph name="selectAll" /></button>
           <span className="dock-sep" aria-hidden="true" />
 
           {onComparePapers && selectedItems.length >= 2 && selectedItems.length <= 6 && (
             <button
               type="button"
-              className="zotero-batch-btn zotero-batch-compare"
+              className="zotero-batch-btn zotero-batch-compare ico"
               disabled={batchBusy}
               onClick={() => {
                 setBatchMenu(null)
                 onComparePapers(selectedItems)
               }}
-              title={t('Generate an AI comparative survey across selected papers')}
-            >
-              {t('Compare with AI')}
-            </button>
+              title={t('Generate an AI comparative survey across selected papers')} aria-label={t('Compare with AI')}><CompareIcon size={15} /></button>
           )}
 
           <div className="zotero-batch-pop-wrap">
             <button
               type="button"
-              className={`zotero-batch-btn${batchMenu === 'col' ? ' on' : ''}`}
+              className={`zotero-batch-btn${batchMenu === 'col' ? ' on' : ''} ico-menu`}
               disabled={batchBusy}
-              onClick={() => setBatchMenu(cur => (cur === 'col' ? null : 'col'))}
-            >
-              <span>{t('Collection')}</span>
-              <ChevronDownIcon size={12} />
-            </button>
+              onClick={() => setBatchMenu(cur => (cur === 'col' ? null : 'col'))} title={t('Collection')} aria-label={t('Collection')}><Glyph name="folder" />
+<ChevronDownIcon size={11} /></button>
             {batchMenu === 'col' && (
               <div className="zotero-batch-pop">
                 {selectedCol && !isSpecialView(selectedCol) && (
@@ -3407,13 +3366,10 @@ export function ZoteroLibrary({
           <div className="zotero-batch-pop-wrap">
             <button
               type="button"
-              className={`zotero-batch-btn${batchMenu === 'tag' ? ' on' : ''}`}
+              className={`zotero-batch-btn${batchMenu === 'tag' ? ' on' : ''} ico-menu`}
               disabled={batchBusy}
-              onClick={() => setBatchMenu(cur => (cur === 'tag' ? null : 'tag'))}
-            >
-              <span>{t('Tags')}</span>
-              <ChevronDownIcon size={12} />
-            </button>
+              onClick={() => setBatchMenu(cur => (cur === 'tag' ? null : 'tag'))} title={t('Tags')} aria-label={t('Tags')}><Glyph name="tag" />
+<ChevronDownIcon size={11} /></button>
             {batchMenu === 'tag' && (
               <div className="zotero-batch-pop">
                 <form
@@ -3436,7 +3392,7 @@ export function ZoteroLibrary({
                     placeholder={t('Add tag…')}
                     spellCheck={false}
                   />
-                  <button type="submit" className="primary" disabled={!batchTagInput.trim() || batchBusy}>{t('Add')}</button>
+                  <button type="submit" className="primary ico" disabled={!batchTagInput.trim() || batchBusy} title={t('Add')} aria-label={t('Add')}><Glyph name="check" /></button>
                 </form>
                 {commonSelectedTags.length > 0 && (
                   <>
@@ -3453,7 +3409,7 @@ export function ZoteroLibrary({
                             )
                           }
                         >
-                          × {tag}
+                          <CloseIcon size={9} /> {tag}
                         </button>
                       ))}
                     </div>
@@ -3466,13 +3422,10 @@ export function ZoteroLibrary({
           <div className="zotero-batch-pop-wrap">
             <button
               type="button"
-              className={`zotero-batch-btn${batchMenu === 'cite' ? ' on' : ''}`}
+              className={`zotero-batch-btn${batchMenu === 'cite' ? ' on' : ''} ico-menu`}
               disabled={batchBusy}
-              onClick={() => setBatchMenu(cur => (cur === 'cite' ? null : 'cite'))}
-            >
-              <span>{t('Cite / .bib')}</span>
-              <ChevronDownIcon size={12} />
-            </button>
+              onClick={() => setBatchMenu(cur => (cur === 'cite' ? null : 'cite'))} title={t('Cite / .bib')} aria-label={t('Cite / .bib')}><Glyph name="quote" />
+<ChevronDownIcon size={11} /></button>
             {batchMenu === 'cite' && (
               <div className="zotero-batch-pop">
                 <button
@@ -3500,12 +3453,10 @@ export function ZoteroLibrary({
           <div className="zotero-batch-pop-wrap">
             <button
               type="button"
-              className={`zotero-batch-btn danger${batchMenu === 'delete' ? ' on' : ''}`}
+              className={`zotero-batch-btn danger${batchMenu === 'delete' ? ' on' : ''} ico-menu`}
               disabled={batchBusy}
-              onClick={() => setBatchMenu(cur => (cur === 'delete' ? null : 'delete'))}
-            >
-              {t('Delete')}
-            </button>
+              onClick={() => setBatchMenu(cur => (cur === 'delete' ? null : 'delete'))} title={t('Delete')} aria-label={t('Delete')}><Glyph name="trash" />
+<ChevronDownIcon size={11} /></button>
             {batchMenu === 'delete' && (
               <div className="zotero-batch-pop">
                 {selectedCol && !isSpecialView(selectedCol) && (
@@ -3532,6 +3483,14 @@ export function ZoteroLibrary({
               </div>
             )}
           </div>
+          <span className="dock-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="zotero-batch-link ico"
+            onClick={() => {
+              setSelectedKeys(new Set())
+              setBatchMenu(null)
+            }} title={t('Clear')} aria-label={t('Clear')}><Glyph name="close" /></button>
         </div>
       )}
 

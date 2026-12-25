@@ -1,45 +1,14 @@
+import { Glyph } from './Glyph'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { copyText } from './clipboard'
+import { highlightCode } from './highlightCode'
 import { t } from './i18n'
-import { tex } from './render'
-
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
+import { esc, tex } from './render'
 
 /** Matches grounded citation chips like `[§3.2]`, `[Sec. 3.2]`, `[Eq. 4]`, `[Eq. (4)]`, `[Table 2]`, `[Fig. 3]`, `[그림 2]`, `[표 1]`, `[식 4]`, `[3.2절]`, `[Appendix A]`, `[p. 5]`. */
 const GROUNDED_CITE_RE =
   /\[((?:§\s*(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)|(?:Sec(?:tion)?s?\.?|Appendix|App\.?|부록)\s+(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)|(?:\d+(?:\.\d+)*)절|(?:Eq(?:uation)?s?\.?|수?식)\s*\(?\d+(?:\.\d+)?\)?|(?:Fig(?:ure)?s?\.?|그림|Tab(?:le)?s?\.?|표)\s*[A-Z]?\d+(?:[.-]\d+)?|p\.?\s*\d+))\]/gi
-
-/** Lightweight keyword/comment/string syntax highlighting for AI research code blocks. */
-function highlightCode(code: string, lang: string): string {
-  const l = lang.toLowerCase()
-  const safe = esc(code)
-  if (!l || l === 'text' || l === 'plain') return safe
-  const tokens: string[] = []
-  const stash = (cls: string, text: string) => {
-    const idx = tokens.length
-    tokens.push(`<span class="rm-tok-${cls}">${text}</span>`)
-    return `\uE000${idx}\uE001`
-  }
-  let out = safe
-  // Comments (# ... or // ...)
-  out = out.replace(/(^|\s)(#[^\n]*|\/\/[^\n]*)/gm, (_m, lead: string, cmt: string) => `${lead}${stash('cmt', cmt)}`)
-  // Strings
-  out = out.replace(/(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|'(?:\\.|[^'\n])*?')/g, m => stash('str', m))
-  // Numbers
-  out = out.replace(/\b(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b/gi, m => stash('num', m))
-  // Language keywords
-  const kw =
-    l === 'python' || l === 'py'
-      ? /\b(def|class|return|if|elif|else|for|in|while|import|from|as|with|try|except|raise|pass|break|continue|lambda|yield|async|await|None|True|False|and|or|not|is|self|torch|nn)\b/g
-      : l === 'rust' || l === 'rs'
-        ? /\b(fn|let|mut|pub|struct|enum|impl|trait|match|if|else|for|in|while|loop|return|use|mod|const|static|async|await|Ok|Err|Some|None|self|Self)\b/g
-        : /\b(function|const|let|var|return|if|else|for|of|in|while|class|import|export|from|async|await|new|true|false|null|undefined|type|interface|algorithm|input|output|end|do|then)\b/gi
-  out = out.replace(kw, m => stash('kw', m))
-  return out.replace(/\uE000(\d+)\uE001/g, (_m, i: string) => tokens[Number(i)] ?? '')
-}
 
 /** Renders inline Markdown + KaTeX (`$...$`, `\(...\)`) + clickable grounded citation chips. */
 function renderInline(raw: string, onJumpRef?: boolean): string {
@@ -287,7 +256,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         <span>{lang || 'code'}</span>
         <button
           type="button"
-          className="rm-code-copy"
+          className="rm-code-copy ico"
           onClick={() => {
             void copyText(code).then(ok => {
               if (!ok) return
@@ -295,10 +264,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
               window.clearTimeout(timer.current)
               timer.current = window.setTimeout(() => setCopied(false), 1400)
             })
-          }}
-        >
-          {copied ? t('Copied') : t('Copy')}
-        </button>
+          }} title={copied ? t('Copied') : t('Copy')} aria-label={copied ? t('Copied') : t('Copy')}><Glyph name={copied ? 'check' : 'copy'} /></button>
       </div>
       <pre className="rm-code-pre">
         <code dangerouslySetInnerHTML={{ __html: html }} />

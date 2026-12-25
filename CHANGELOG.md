@@ -1,6 +1,61 @@
 # Changelog
 
+## 1.3.5
+- **Icons Instead of Words**: Save, cancel, delete, copy, export, refresh and other buttons whose meaning needs no word are icons across the app, each with its name on hover, and their rows are laid out again to fit. Confirming a deletion still asks in words.
+- **Simpler Selection Popup**: The note field is always open and uses the colour picked above it. Translate and Explain are icons in the question field.
+- **Icons on PDF Figures**: Copy as image, enlarge and ask are icons, the last one with the logo of your model.
+- **Fixed**: The model menu no longer opens behind the side panels. With many tabs open, the library tab no longer lies over the next one: the strip scrolls and keeps the current tab in sight.
+
+## 1.3.3
+- **Answers Become Notes**: One click under an AI answer boils it down to a short note. A question about selected text leaves it as a purple highlight on that passage; any other question leaves it among the paper's child notes. Settings can do this by itself for every question about a passage.
+- **Child Notes You Can Edit**: The edit and delete buttons of child notes were never visible; now they are, and a note is edited in place. Pictures, tables and citations made in Zotero survive an edit, an edit made offline is sent later, and a note changed on both sides is never silently overwritten.
+- **A Smaller Dock**: PDF, Body and Roadmap are one sliding switch with split view right beside it, in single and split view alike. Page and zoom take much less room; click the percentage to fit the width. In split view each paper's own tools (view, refresh, citation) sit in the header above it, so the dock holds only what both papers share.
+
+## 1.3.2
+- **Paper and Code**: the *Code* tab in the right sidebar reads the paper's GitHub repository and links each equation and step of the method to the lines that carry it out. The code is only read, never run.
+  - **Symbols to variables**: each link lists what the code calls the paper's symbols; point at one and it stands out in the lines. *Step by step* explains the function a few lines at a time.
+  - **Where they differ**: differences that could change results are marked apart from mere details, and passages no code was found for are listed.
+  - **Settings compared**: the values the paper reports (learning rate, batch size, horizon…) beside the ones in the code, mismatches first. Click a value to go to the paper or to the line.
+  - **Browse code**: the whole repository inside the app, with the order a run goes through it, search over files, functions and text, and linked lines that lead back to the paper. Click a name to go to its definition, or on the definition to see where it is used; select lines to ask about them.
+  - **Find this in the code**: from any selected sentence or an equation. The small `<>` marks in the paper show only while the Code tab is open.
+- **Roadmap Back in the Dock**: the reading roadmap opens over the whole reading area again, from the dock beside PDF and Body, instead of in the right sidebar. The interactive artifact view that had that place is gone; artifacts already made stay on disk but no longer open in the app.
+- **New App Icon**: the R of *Read* as a sheet of paper, with a bookmark for its stem, the spell's star in the middle and the wand as its leg. The logo inside the app is the same drawing, and *Read* stands out in the name beside it.
+
+## 1.3.1
+- **Reading Guide**: the *Guide* tab marks the paper's key sentences (problem, idea, method, result, limitation) right in the PDF and the text, each with the table or figure behind it, and lists what every symbol and abbreviation means. `⌘⌥↓` and `⌘⌥↑` go from one key sentence to the next.
+- **Reference Cards**: hovering a citation shows the cited paper itself: title, authors, venue, citations, abstract, and whether it is in your library. A paper that is on arXiv opens in a new tab with one click.
+- **Faster**: a PDF starts loading the moment a paper is opened instead of after everything else, its first page is drawn before the rest is measured, and a long translation no longer freezes the window while it is drawn. Pointing at a sentence marks its counterpart sooner and the panel glides there instead of trailing behind. The app starts with less than half the code, and going back to a paper or PDF you just had open no longer reads it again.
+- **Finer Finish**: the sidebar tabs slide, panels fade in, and shadows, cards and buttons are quieter, in the same layout as before.
+
+## 1.3.0
+- **PDFs Read Like Web Pages**: papers that aren't on arXiv get a new reader for their text view. It works from the position of every character: words, columns, headings, lists, footnotes and references come out in order, figures are cut from the page with their captions, tables keep their rows and columns, and an equation that can't be written out safely is shown exactly as printed.
+- **Papers You Already Have**: a PDF read by an older version is read again when you open it. If it is translated, the text view asks first; translations that still fit, highlights, bookmarks and your place are kept.
+- **LaTeX From an Equation's Picture**: *LaTeX* on such an equation has the AI read it once, copies it, and keeps it with the paper. *Ask* now sends the picture along.
+- **PDF-Only Zotero Items**: a PDF that sits in Zotero without a parent item shows up in the library and opens like any paper, and a title found in its text no longer leads to the wrong arXiv paper.
+- **Tools Keep Your Paper Open**: the citation graph, hot papers, search and Zotero open in a tab of their own instead of replacing the paper you are reading.
+- **One Broken Panel Stays One Panel**: if a panel fails, it says so and offers *Try again*; the rest of the window keeps working.
+- **Current Claude Models**: Sonnet 5.6 and Opus 5.6 with all their effort levels; choosing an effort no longer makes the Anthropic API refuse the request.
+- **Page Numbers**: the PDF's page counter uses the numbers printed on the pages on both sides (485 / 503).
+- **Fixes**: a word that is one side of an equation (*Read : …*) is no longer dropped from the text view, and these notes show bold and code as such.
+
 ## 1.2.5
+- **PDF as the Main View**: papers open as the original PDF, drawn in the app, with what the text view can do. Choose PDF or Body under Settings › General; a paper without a PDF opens as text.
+  - Select text to highlight, underline, note, translate or ask; copy figures, tables (LaTeX, Markdown, CSV) and equations (LaTeX) or enlarge them; hover a citation or a link for a preview; follow a link and come back with Back; bookmarks, `⌘F`, and pinch or `⌘+`/`⌘−` zoom.
+  - The translation sits in the right sidebar. Pointing at a sentence on either side marks its counterpart on the other. Its figures, tables and equations have the same buttons as the page: copy as LaTeX, Markdown, CSV or an image, enlarge, and ask.
+  - **Sticky notes**: right-click anywhere on a page to put one there and write in it; click it to read or edit. They sync with Zotero as sticky notes.
+  - **Split view with PDFs**: split view opened from the PDF shows both papers as PDFs, each with its own page, zoom and `⌘F`; each side can switch to its translation. A paper without a PDF shows its text.
+- **Stop an AI Answer**: while the AI is thinking or writing, the send button is a stop button. It ends the request itself and keeps what was already written.
+- **Sidebars**: the right one has **Translation | AI | Roadmap** tabs, with the section marks at the window's right edge; highlights, notes and paper info moved to the left sidebar (`⌘.`).
+- **Dock for the PDF**: page number, zoom and one translation button (the **Easy** switch and the buttons that start a translation are in the translation sidebar); *Open in Preview* is in the citation menu. The refresh menu shows only what fits the view: Sync annotations and Retranslate everywhere, Reload PDF for the PDF, Reload components and Re-fetch for the text. In split view, Roadmap and Compare are icons.
+- **Tags You Already Use**: adding a tag to an annotation, or in a paper's Info, lists the ones already in use (annotation tags first, then the library's); type to narrow them, click or press Enter to add.
+- **Edit in the Popup**: click the note in a highlight's popup to change it there, and add or remove its tags; it is saved when you leave it.
+- **One Sidebar Width**: Library, Outline and Annotations share one width in the left sidebar.
+- **Smoother Typing**: typing in the sidebar redraws only the field itself, and reading and saving annotations no longer holds up the window.
+- **Citation Icon**: the copy-citation icon in the dock is as large as its neighbours.
+- **Annotation Sync Fixes**: a highlight whose text can't be found in the PDF stays on this computer instead of being sent to a made-up spot on page 1, and ones already misplaced that way are moved to the right place; edits made during a sync are no longer overwritten; one refused annotation no longer stops the rest or creates duplicates; syncs of the same paper don't overlap; a sync still waiting when you switch or close a paper is carried out.
+- **Split View Annotations**: a highlight or note made in the right-hand paper is saved to that paper; it used to go to the left one.
+- **Redesign**: one quiet frame with the work on a single sheet, one set of colours, type sizes and corner radii in light and dark, lists instead of boxed cards, row tools that appear on hover, icons instead of text symbols, and shorter wording.
+- **First Launch Fix**: the library no longer crashes when Zotero has never been connected.
 - **Import Stability**:
   - arXiv: retries on rate limits and server errors, falls back to the PDF when the HTML page is oversized or its markup breaks the parser, compares a thin LaTeXML conversion with the PDF and keeps the fuller one, explains withdrawn papers and PDFs that aren't ready yet, and drops unexpanded LaTeX macro names (`ltx_ERROR`) from the text.
   - PDFs: the most readable of three extractors is used, with broken font maps, lost word spacing or missing text triggering the next one; ligatures, soft hyphens, zero-width marks and `(cid:NN)` glyph placeholders are cleaned up; encrypted PDFs and non-PDF files get clear messages.
@@ -12,6 +67,10 @@
   - Papers with no citation link get dashed *similar-topic* links to their closest papers and stay inside their cluster instead of drifting off the edge (toggle in the graph settings).
   - Fixed the graph re-reading every downloaded paper on each load.
 - **Translation Toggle**: the reader dock shows `EN | KO` (the code follows your translation language) plus a single **Easy** switch, in single view and for each side of split view.
+- **Open Without Saving to Zotero**: Open (from search, hot papers, roadmaps, the AI finder or a typed arXiv ID/link) now just fetches and translates the paper to read; it goes into Zotero only through an explicit "+ Add to Zotero" (or the browser capture link). Papers you only opened can be cleared with the cache settings.
+- **Ask About a Figure, Table or Equation**: hovering one now shows an Ask button beside the copy formats; it opens the AI chat with that equation's LaTeX, the table (as Markdown) or the figure's caption quoted, and asks for an explanation. For a figure the picture itself goes to the model too: as an image block to the Anthropic, OpenAI-compatible and Gemini APIs and to Claude Code, with `--image` to Codex, and as a file that Antigravity opens in its private working folder. A model that can't take images answers from the caption and the paper and says so.
+- **Not in Zotero**: a new library view, next to Unfiled and Duplicate items, gathers the papers you opened to read without saving them to Zotero; each can be opened, added to Zotero, or deleted along with its translation.
+- **Scrolling Fixes**: scrolling no longer snaps back while a translation is still streaming in, and the page keeps scrolling when the pointer is over a wide equation, table or code block.
 - **Highlights Across Page Breaks**: a highlight or underline that runs from the bottom of one page onto the next now syncs to Zotero as one annotation covering just the selected text on both pages (`nextPageRects`), instead of also painting the footnotes, page number and blank space at the page break.
 - **Dock & Popup Fixes**: the refresh button's dropdown arrow no longer spins along with it; the first chat bar opened from the reader dock now matches the dock's width, the dock morphs into the chat bar in place instead of swapping, the `Body | Roadmap | Artifact | PDF` switch is a compact icon group with tooltips, and the selection popup keeps the bookmark button inside the bubble.
 

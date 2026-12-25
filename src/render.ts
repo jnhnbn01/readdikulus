@@ -1,5 +1,7 @@
 import katex from 'katex'
 
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
 const TOKEN = /⟦M(\d+)⟧/g
 const MAX_TEX_CACHE = 4000
 const cache = new Map<string, string>()
@@ -22,10 +24,6 @@ const KATEX_MACROS: Record<string, string> = {
   '\\rrbracket': ']\\!]',
   '\\xspace': '',
   '\\protect': '',
-}
-
-function escape(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function clampByte(n: number): string {
@@ -169,7 +167,7 @@ function formatInlineEscaped(escaped: string): string {
       .replace(/(^|[^*])\*([^\s*\n](?:[^\n]*?[^\s*\n])?)\*(?!\*)/g, '$1<em>$2</em>')
   // 1a. Internal HTML anchor links preserved from arXiv LaTeXML: `[Fig. 2](#S3.F2)`
   s = s.replace(/\[([^\]\n]+)\]\(#([A-Za-z0-9._:-]+)\)/g, (_m, label: string, anchor: string) => {
-    const safeAnchor = escape(anchor)
+    const safeAnchor = esc(anchor)
     const idx = linkSpans.length
     linkSpans.push(`<a class="int-link" href="#${safeAnchor}" data-anchor="${safeAnchor}">${formatLabel(label)}</a>`)
     return `\u0001L${idx}\u0001`
@@ -177,7 +175,7 @@ function formatInlineEscaped(escaped: string): string {
   // 1b. External Markdown links: `[label](https://...)`
   s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)\u0000\u0001]+)\)/g, (_m, label: string, rawHref: string) => {
     const cleanHref = unescapeHref(rawHref)
-    const safeHref = escape(cleanHref)
+    const safeHref = esc(cleanHref)
     const idx = linkSpans.length
     linkSpans.push(`<a class="ext-link" href="${safeHref}" data-href="${safeHref}" title="${safeHref}" rel="noopener noreferrer">${formatLabel(label)}</a>`)
     return `\u0001L${idx}\u0001`
@@ -187,7 +185,7 @@ function formatInlineEscaped(escaped: string): string {
     const { url, tail } = trimUrlTrailing(raw)
     if (url.length <= 8) return raw
     const cleanHref = unescapeHref(url)
-    const safeHref = escape(cleanHref)
+    const safeHref = esc(cleanHref)
     const idx = linkSpans.length
     linkSpans.push(`<a class="ext-link" href="${safeHref}" data-href="${safeHref}" title="${safeHref}" rel="noopener noreferrer">${url}</a>`)
     return `\u0001L${idx}\u0001${tail}`
@@ -218,19 +216,19 @@ export function inline(text: string, math: string[]): string {
   }
   let formatted: string
   if (!PLAIN_NEEDS_FORMAT.test(text)) {
-    formatted = escape(text)
+    formatted = esc(text)
   } else {
     const mathSlots: string[] = []
     const withSentinels = text.includes('⟦')
       ? text.replace(TOKEN, (full, idxStr: string) => {
           const source = math[Number(idxStr)]
-          const rendered = source === undefined ? escape(full) : tex(source, false)
+          const rendered = source === undefined ? esc(full) : tex(source, false)
           const slot = mathSlots.length
           mathSlots.push(rendered)
           return `\u0000M${slot}\u0000`
         })
       : text
-    const out = formatInlineEscaped(escape(withSentinels))
+    const out = formatInlineEscaped(esc(withSentinels))
     formatted = mathSlots.length
       ? out.replace(/\u0000M(\d+)\u0000/g, (_m, slotStr: string) => mathSlots[Number(slotStr)] ?? '')
       : out

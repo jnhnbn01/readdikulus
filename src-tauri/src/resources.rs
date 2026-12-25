@@ -167,6 +167,7 @@ mod tests {
             source: "https://arxiv.org/abs/2501.00001".into(),
             math: vec![],
             anchors: Default::default(),
+            reader: 0,
             blocks: vec![
                 Block::Para {
                     unit: Unit {

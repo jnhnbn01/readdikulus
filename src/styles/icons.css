@@ -1,0 +1,55 @@
+/*
+ * Buttons that say it with a drawing (Glyph.tsx): one square, quiet until pointed at.
+ * The main action keeps its ink; `.ico-menu` is the same button with a chevron or a count beside the drawing.
+ */
+button.ico.ico.ico {
+  --ico: 30px;
+  display: inline-grid; place-items: center; flex: none; width: var(--ico); height: var(--ico); min-width: 0; padding: 0; line-height: 1;
+}
+button.ico-menu.ico-menu.ico-menu {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; height: 30px; padding: 0 8px; font-variant-numeric: tabular-nums;
+}
+button.ico.ico.ico:not(.primary, .on), button.ico-menu.ico-menu.ico-menu:not(.primary, .on) { border: 0; background: none; box-shadow: none; color: var(--muted); }
+button.ico.ico.ico:not(.primary, .on, .danger):hover:not(:disabled), button.ico-menu.ico-menu.ico-menu:not(.primary, .on, .danger):hover:not(:disabled) { background: var(--hover); color: var(--text); text-decoration: none; }
+button.ico.ico.ico:is(.danger, .danger-outline):hover:not(:disabled), button.ico-menu.ico-menu.ico-menu.danger:is(:hover, .on):not(:disabled) { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
+button:is(.ico, .ico-menu):not(.danger) .working-spin { border-color: color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; }
+button:is(.ico, .ico-menu) { border-radius: var(--r-1); transition: background .12s, color .12s; }
+button:is(.ico, .ico-menu).ui-btn.on { background: var(--press); box-shadow: none; color: var(--text); }
+
+/* In a segmented control the slider is the state. */
+:is(.seg-control, .ann-type-switch, .note-editor-mode) button.ico.ico.ico { width: 32px; height: 26px; }
+:is(.ann-type-switch, .note-editor-mode) button.ico.ico.ico { width: 28px; height: 22px; }
+:is(.seg-control, .ann-type-switch, .note-editor-mode) button.ico.ico.ico:hover:not(.on) { background: none; }
+
+/* Beside a field: as tall as the field. */
+:is(.key-row, .test-row) button.ico.ico.ico { width: 36px; height: 36px; border-radius: var(--r-2); }
+.ws-inline-form button.ico.ico.ico { width: 32px; height: 32px; border-radius: var(--r-2); }
+
+/* Small rows */
+:is(.ann-pop-acts, .ann-ide-bar, .hp-actions, .bp-task, .bp-log-body, .bp-head-right, .syn-hl-top, .key-saved, .za-col-head, .about-ext-row, .storage-foot, .field-head) button.ico.ico.ico { width: 26px; height: 26px; }
+:is(.rm-code-head, .tr-dock-foot, .sc-group-head, .zotero-offline-bar, .zotero-batch-tag-form, .gd-making) button.ico.ico.ico { width: 24px; height: 24px; }
+.ann-pop-acts button.ico.on { background: var(--press); color: var(--text); }
+.rm-code-head button.ico { margin: -3px -4px -3px auto; }
+.tr-dock-foot button.ico { margin: -4px -5px -4px 0; }
+.asst-head button.ico { margin-right: -2px; }
+.sc-group-head button.ico { margin-left: auto; }
+
+/* Cancel and save close a form at its right edge. */
+.ann-edit-actions, .ann-composer-btns { gap: 4px; }
+.ann-edit-actions { justify-content: flex-end; }
+.settings-row-actions:has(> button.ico) { gap: 4px; }
+
+/* The code button that asks is the model's logo, as everywhere else. */
+button.cv-ask { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: var(--paper); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
+button.cv-ask:hover { background: color-mix(in srgb, var(--text) 5%, var(--paper)); }
+.zotero-batch-bar { gap: 2px; padding-right: 6px; }
+.zotero-batch-bar button.ico.ico.ico { width: 32px; height: 32px; border-radius: 50%; }
+.zotero-batch-bar .zotero-batch-pop-wrap > button.ico-menu.ico-menu.ico-menu { height: 32px; border-radius: 999px; }
+.zen-exit.ico.ico.ico { width: 30px; height: 30px; border-radius: 50%; background: var(--paper); box-shadow: var(--shadow); }
+.notice button.ico.ico.ico { width: 22px; height: 22px; vertical-align: -6px; }
+.zotero-batch-pop button.ico.ico.ico { width: 30px; height: 30px; border-radius: var(--r-1); }
+
+/* The drawing, not its square, lines up with the right edge of the row. */
+:is(.storage-action-row, .storage-paper-btns, .key-saved, .field-head) > button.ico.ico.ico:last-child { margin-right: -6px; }
+.storage-paper-btns { gap: 2px; }
+.cl-actions { align-items: center; }

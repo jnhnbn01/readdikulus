@@ -5,6 +5,8 @@ import { t, useT } from './i18n'
 import { shortcutFor } from './keymap'
 
 export type PaletteCommandId =
+  | 'guide'
+  | 'code'
   | 'new-tab'
   | 'reopen-tab'
   | 'ai-survey'
@@ -113,6 +115,8 @@ export function CommandPalette({
         : []),
       { id: 'quick-open', label: t('Quick open: tabs and papers'), sub: shortcutFor('quickOpen') },
       { id: 'go-symbol', label: t('Go to section, figure, table or equation'), sub: shortcutFor('goToSymbol') },
+      { id: 'guide', label: t('Reading guide'), sub: t('Key sentences, evidence and symbols') },
+      { id: 'code', label: t('Paper and code'), sub: t('The lines that carry out each equation') },
       { id: 'zen', label: t('Toggle focus mode'), sub: shortcutFor('toggleZen') },
       { id: 'bottom-panel', label: t('Toggle bottom panel (problems, tasks, activity)'), sub: shortcutFor('toggleBottomPanel') },
       { id: 'ai-activity', label: t('AI activity & token usage'), sub: t('Per-paper history and usage by model') },
@@ -297,7 +301,6 @@ export function CommandPalette({
             spellCheck={false}
           />
           {searching && <span className="cmd-spin" aria-hidden="true" />}
-          <kbd>ESC</kbd>
         </div>
         <div className="cmd-list" role="listbox">
           {items.map((item, idx) => {
@@ -317,11 +320,9 @@ export function CommandPalette({
                     onClose()
                   }}
                 >
-                  <div className="cmd-item-top">
-                    <span className="cmd-item-title">{item.title}</span>
-                    {item.badge && <span className="cmd-item-badge">{item.badge}</span>}
-                  </div>
-                  {item.sub && <div className="cmd-item-sub">{item.sub}</div>}
+                  <span className="cmd-item-title">{item.title}</span>
+                  {item.sub && <span className="cmd-item-sub">{item.sub}</span>}
+                  {item.badge && <span className="cmd-item-badge">{item.badge}</span>}
                 </button>
               </div>
             )

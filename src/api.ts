@@ -1,3 +1,4 @@
+import { moveReading } from './moveReading'
 import { tError } from './i18n'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { trackAi } from './activity'
@@ -17,10 +18,10 @@ export type Block =
   | { kind: 'para'; unit: Unit }
   | { kind: 'static'; text: string; code: boolean }
   | { kind: 'figure'; images: string[]; caption: Unit | null }
-  | { kind: 'equation'; tex: string[] }
+  | { kind: 'equation'; tex: string[]; /** The equation as the PDF prints it, when `tex` is only an approximation. */ image?: string; /** `tex` was read from the picture by the AI. */ read?: boolean }
   | { kind: 'table'; caption: Unit | null; rows: string[][] }
 
-export type Doc = { id: string; title: string; source: string; blocks: Block[]; math: string[]; anchors?: Record<string, number> }
+export type Doc = { id: string; title: string; source: string; blocks: Block[]; math: string[]; anchors?: Record<string, number>; reader?: number }
 
 /** `read`: checked as read in the sidebar. */
 export type Meta = { id: string; title: string; source: string; addedAt: number; units: number; read?: boolean }
@@ -248,13 +249,11 @@ export type PaperNote = {
   syncState: SyncState
 }
 
-export type PdfSelection = {
-  text: string
-  pageIndex: number
-  pageLabel: string
-  rects: [number, number, number, number][]
-  nextPageRects?: [number, number, number, number][]
-}
+/** Rectangles of a passage on one page of the PDF: `[left, bottom, right, top]`, from the page's bottom left. */
+export type PdfPageRects = { pageIndex: number; rects: [number, number, number, number][] }
+
+/** A passage of the paper found in its PDF. */
+export type PdfAligned = { key: string; spans: PdfPageRects[] }
 
 export type FullTextHit = {
   docId: string
@@ -320,6 +319,8 @@ export type TextAnchor = {
 
 export type Annotation = {
   id: string
+  /** The id it had before Zotero gave it a key; the app still accepts it. */
+  localId?: string | null
   zoteroKey?: string | null
   zoteroVersion?: number | null
   parentAttachment?: string | null
@@ -363,22 +364,76 @@ export type SyncSummary = {
   pushed: number
   pulled: number
   deleted: number
+  /** Highlights whose text isn't in the PDF; they stay on this computer. */
+  unplaced: number
+  /** Annotations Zotero refused, and why the first one was. */
+  failed: number
+  error?: string | null
   syncedAt: number
 }
+
+/** Changes to annotations are sent one after another: the app handles calls side by side, and two quick
+    edits of the same one must not be saved in the wrong order. */
+let annotationQueue: Promise<unknown> = Promise.resolve()
+const inTurn = <T,>(call: () => Promise<T>): Promise<T> => {
+  const next = annotationQueue.then(call, call)
+  annotationQueue = next.catch(() => {})
+  return next
+}
+
+/** Papers read lately, so going back to a tab doesn't load tens of megabytes again. */
+const keptDocs = new Map<string, { stamp: string; doc: Doc }>()
+const KEPT_DOC_BYTES = 160e6
+
+async function getDoc(id: string): Promise<Doc> {
+  // Taken before the paper: if it changes in between, the next look sees another stamp and reloads.
+  const stamp = await invoke<string>('library_stamp', { id })
+  const kept = keptDocs.get(id)
+  keptDocs.delete(id)
+  if (kept?.stamp === stamp) {
+    keptDocs.set(id, kept)
+    return kept.doc
+  }
+  const doc = await invoke<Doc>('library_get', { id })
+  keptDocs.set(id, { stamp, doc })
+  const size = (x: { stamp: string }) => Number(x.stamp.split('-')[1]) || 0
+  let total = [...keptDocs.values()].reduce((n, x) => n + size(x), 0)
+  for (const [old, x] of keptDocs) {
+    if (total <= KEPT_DOC_BYTES || old === id) break
+    keptDocs.delete(old)
+    total -= size(x)
+  }
+  return doc
+}
+
+/** A paper's text made again: bookmarks and the reading place follow their sentences. */
+async function remade<T extends Doc | null>(id: string, fresh: Promise<T>): Promise<T> {
+  const old = keptDocs.get(id)?.doc
+  const doc = await fresh
+  if (old && doc) moveReading(old, doc)
+  return doc
+}
+
+/** Made from a PDF by an earlier reader that broke words and left out figures. */
+export const isOldPdfReading = (d: Doc) =>
+  !d.reader &&
+  ((d.id.startsWith('pdf-') && !d.source.startsWith('arXiv:')) || d.source.startsWith('zotero/') || d.source.endsWith('(PDF)'))
 
 export const api = {
   languages: () => invoke<Language[]>('languages'),
   list: () => invoke<Meta[]>('library_list'),
-  get: (id: string) => invoke<Doc>('library_get', { id }),
+  get: getDoc,
   remove: (id: string) => invoke<void>('library_remove', { id }),
   setRead: (id: string, read: boolean) => invoke<Meta>('library_set_read', { id, read }),
   folders: () => invoke<Folder[]>('library_folders'),
   setFolders: (folders: Folder[]) => invoke<Folder[]>('library_set_folders', { folders }),
-  openArxiv: (input: string, collection?: string | null, collections?: string[]) =>
+  /** Opens a paper to read. It goes into Zotero only with `addToZotero` (an explicit Add). */
+  openArxiv: (input: string, collection?: string | null, collections?: string[], addToZotero = false) =>
     invoke<Meta>('open_arxiv', {
       input,
       collection: collection || null,
       collections: collections && collections.length ? collections : null,
+      addToZotero,
     }),
   search: (query: string, start: number) => invoke<SearchPage>('arxiv_search', { query, start }),
   llmStatus: () => invoke<LlmStatus>('llm_status'),
@@ -395,6 +450,13 @@ export const api = {
       { kind: 'gloss', doc: null, title: text },
       () => invoke<{ translation: string; note: string }>('gloss_selection', { text, context, lang }),
       r => [r.translation, r.note].filter(Boolean).join('\n\n')
+    ),
+  /** Boils an answer down to a short note to keep with the paper. */
+  answerNote: (docId: string, from: { passage: string; before: string; question: string; answer: string }, lang: Lang) =>
+    trackAi(
+      { kind: 'note', doc: docId, title: from.question },
+      () => invoke<{ title: string; note: string }>('answer_note', { docId, ...from, lang }),
+      r => r.note
     ),
   llmTest: () => invoke<{ reply: string; ms: number }>('llm_test'),
   /** `mode`: the AI search tab; `roadmap` always answers with a roadmap. */
@@ -423,14 +485,16 @@ export const api = {
   /** Runs the installer detached; it quits this app, replaces it and reopens the new version. */
   updateInstall: () => invoke<void>('update_install'),
   /** Explainer post about a saved paper in `lang`: the saved one unless `fresh`, else a new one streamed over `onDelta`. */
-  summarize: (docId: string, fresh: boolean, lang: Lang, onDelta: (text: string) => void) => {
+  /** Stops an answer being written; `request` is the id its question was sent with. */
+  askStop: (request: string) => invoke<void>('ask_stop', { request }),
+  summarize: (docId: string, fresh: boolean, lang: Lang, onDelta: (text: string) => void, request?: string) => {
     const onEvent = new Channel<{ kind: 'delta'; text: string }>()
     onEvent.onmessage = e => {
       if (e.kind === 'delta') onDelta(e.text)
     }
     return trackAi(
       { kind: 'summary', doc: docId, title: 'Paper summary' },
-      () => invoke<{ reply: string; saved: boolean }>('summarize_paper', { docId, fresh, lang, onEvent }),
+      () => invoke<{ reply: string; saved: boolean }>('summarize_paper', { docId, fresh, lang, request: request ?? null, onEvent }),
       r => r.reply
     )
   },
@@ -441,7 +505,11 @@ export const api = {
     docId: string | null,
     history: { role: 'user' | 'assistant'; text: string }[],
     lang: Lang,
-    onDelta: (text: string) => void
+    onDelta: (text: string) => void,
+    /** Figures as data URLs, for models that can see images. */
+    images?: string[],
+    /** Lets `askStop` end the answer. */
+    request?: string
   ) => {
     const onEvent = new Channel<{ kind: 'delta'; text: string }>()
     onEvent.onmessage = e => {
@@ -449,19 +517,29 @@ export const api = {
     }
     return trackAi(
       { kind: 'ask', doc: docId, title: question },
-      () => invoke<{ reply: string }>('ask_claude', { question, quote, docId, history, lang, onEvent }),
+      () =>
+        invoke<{ reply: string }>('ask_claude', {
+          question,
+          quote,
+          docId,
+          history,
+          lang,
+          images: images?.length ? images : null,
+          request: request ?? null,
+          onEvent,
+        }),
       r => r.reply
     )
   },
   /** Opt-in library Q&A: answers from passages across all saved papers, with numbered sources. */
-  libraryAsk: (question: string, history: { role: 'user' | 'assistant'; text: string }[], lang: Lang, onDelta: (text: string) => void) => {
+  libraryAsk: (question: string, history: { role: 'user' | 'assistant'; text: string }[], lang: Lang, onDelta: (text: string) => void, request?: string) => {
     const onEvent = new Channel<{ kind: 'delta'; text: string }>()
     onEvent.onmessage = e => {
       if (e.kind === 'delta') onDelta(e.text)
     }
     return trackAi(
       { kind: 'library', doc: null, title: question },
-      () => invoke<{ reply: string; sources: LibrarySource[] }>('library_ask', { question, history, lang, onEvent }),
+      () => invoke<{ reply: string; sources: LibrarySource[] }>('library_ask', { question, history, lang, request: request ?? null, onEvent }),
       r => r.reply
     )
   },
@@ -530,12 +608,16 @@ export const api = {
   paperZoteroLink: (docId: string) => invoke<ZoteroLink | null>('paper_zotero_link', { docId }),
   // Zotero-compatible annotations
   annotationsList: (docId: string) => invoke<Annotation[]>('annotations_list', { docId }),
+  /** Tags on the annotations of every paper, one list per annotation that has any. */
+  annotationTags: () => invoke<string[][]>('annotation_tags'),
   annotationCreate: (docId: string, input: CreateAnnotationInput) =>
-    invoke<Annotation>('annotation_create', { docId, input }),
+    inTurn(() => invoke<Annotation>('annotation_create', { docId, input })),
   annotationUpdate: (docId: string, id: string, patch: UpdateAnnotationInput) =>
-    invoke<Annotation>('annotation_update', { docId, id, patch }),
-  annotationDelete: (docId: string, id: string) => invoke<void>('annotation_delete', { docId, id }),
+    inTurn(() => invoke<Annotation>('annotation_update', { docId, id, patch })),
+  annotationDelete: (docId: string, id: string) => inTurn(() => invoke<void>('annotation_delete', { docId, id })),
   annotationsSync: (docId: string) => invoke<SyncSummary>('annotations_sync', { docId }),
+  /** Uploads what earlier runs left waiting; resolves with the papers it touched. */
+  annotationsSyncPending: () => invoke<string[]>('annotations_sync_pending'),
   // Storage & cache management
   storageSummary: () => invoke<StorageSummary>('storage_summary'),
   storageClearCache: (target: StorageClearTarget, paperId?: string, keepUnsyncedNotes = true) =>
@@ -545,23 +627,41 @@ export const api = {
       keepUnsyncedNotes,
     }),
   storageRestoreImages: (id: string) => invoke<Doc | null>('storage_restore_images', { id }),
-  reloadComponents: (id: string) => invoke<Doc>('paper_reload_components', { id }),
-  refetchSource: (id: string) => invoke<Doc>('paper_refetch_source', { id }),
+  reloadComponents: (id: string) => remade(id, invoke<Doc>('paper_reload_components', { id })),
+  /** The LaTeX of an equation known only by its picture, read by the AI once and then kept. */
+  equationTex: (docId: string, block: number) => invoke<string[]>('equation_tex', { docId, block }),
+  /** The saved reading guide, with its sentences where they are now. */
+  guideGet: (docId: string, lang: Lang) => invoke<Guide | null>('guide_get', { docId, lang }),
+  guideMake: (docId: string, lang: Lang, request: string) =>
+    trackAi({ kind: 'guide', doc: docId, title: '' }, () => invoke<Guide>('guide_make', { docId, lang, request }), g => g.gist),
+  codeGet: (docId: string, lang: Lang) => invoke<CodeMap | null>('code_get', { docId, lang }),
+  /** Reads a GitHub repository and links it to the paper. `onStep` is told `download`, `pair`, `read` and `settings`. */
+  codeMake: (docId: string, repo: string, lang: Lang, request: string, onStep: (step: string) => void) => {
+    const channel = new Channel<string>()
+    channel.onmessage = onStep
+    return trackAi({ kind: 'code', doc: docId, title: repo }, () => invoke<CodeMap>('code_make', { docId, repo, lang, request, onStep: channel }))
+  },
+  /** Finds the code of one passage (`12:0`, or `b:40` for an equation) and adds it to the links. */
+  codeFind: (docId: string, key: string, lang: Lang, request: string) =>
+    trackAi({ kind: 'code', doc: docId, title: '' }, () => invoke<CodeMap>('code_find', { docId, key, lang, request })),
+  /** Explains the function a link is in, a few lines at a time. */
+  codeWalk: (docId: string, key: string, lang: Lang, request: string) =>
+    trackAi({ kind: 'code', doc: docId, title: '' }, () => invoke<CodeMap>('code_walk', { docId, key, lang, request })),
+  codeTree: (docId: string, lang: Lang) => invoke<CodeTree>('code_tree', { docId, lang }),
+  codeFile: (docId: string, lang: Lang, path: string) => invoke<string>('code_file', { docId, lang, path }),
+  /** `whole` finds only that name, as written. */
+  codeSearch: (docId: string, lang: Lang, query: string, whole: boolean) => invoke<CodeFound[]>('code_search', { docId, lang, query, whole }),
+  /** What a bibliography entry points at; null when nothing matches for sure. */
+  referenceCard: (entry: string) => invoke<RefCard | null>('reference_card', { entry }),
+  /** Null when there was nothing to do, such as when the paper is translated already. */
+  renewText: (id: string) => remade(id, invoke<Doc | null>('paper_renew_text', { id })),
+  refetchSource: (id: string) => remade(id, invoke<Doc>('paper_refetch_source', { id })),
   paperBibtex: (docId: string) => invoke<string>('paper_bibtex', { docId }),
   storageOpenFolder: () => invoke<void>('storage_open_folder'),
-  paperPdfNativeOpen: (docId: string, x: number, y: number, w: number, h: number, dark: boolean) =>
-    invoke<number>('paper_pdf_native_open', { docId, x, y, w, h, dark }),
-  paperPdfNativeFrame: (x: number, y: number, w: number, h: number, hidden: boolean, dark: boolean) =>
-    invoke<void>('paper_pdf_native_frame', { x, y, w, h, hidden, dark }),
-  paperPdfNativeZoom: (action: -1 | 0 | 1) => invoke<void>('paper_pdf_native_zoom', { action }),
-  paperPdfNativeClose: () => invoke<void>('paper_pdf_native_close'),
-  /** Scrolls the native PDF view to the first phrase found; resolves with its 1-based page, or 0. */
-  paperPdfNativeFind: (needles: string[]) => invoke<number>('paper_pdf_native_find', { needles }),
-  paperPdfNativeVisibleText: () => invoke<{ pageIndex: number; text: string } | null>('paper_pdf_native_visible_text'),
-  paperPdfNativeSelection: (clearAfter = false) =>
-    invoke<PdfSelection | null>('paper_pdf_native_selection', { clearAfter }),
-  paperPdfNativeSetAnnotations: (docId: string) =>
-    invoke<void>('paper_pdf_native_set_annotations', { docId }),
+  paperPdfBytes: (docId: string) => invoke<ArrayBuffer>('paper_pdf_bytes', { docId }),
+  /** Finds passages (in reading order) in the PDF; those that aren't there are left out. */
+  paperPdfAlign: (docId: string, items: { key: string; text: string }[]) =>
+    invoke<PdfAligned[]>('paper_pdf_align', { docId, items }),
   paperPdfOpenExternal: (docId: string) => invoke<void>('paper_pdf_open_external', { docId }),
   // Zotero Rich Child Notes (Markdown <-> HTML)
   paperNotesList: (docId: string) => invoke<PaperNote[]>('paper_notes_list', { docId }),
@@ -580,7 +680,8 @@ export const api = {
     question: string,
     history: { role: 'user' | 'assistant'; text: string }[],
     lang: Lang,
-    onDelta: (text: string) => void
+    onDelta: (text: string) => void,
+    request?: string
   ) => {
     const onEvent = new Channel<{ kind: 'delta'; text: string }>()
     onEvent.onmessage = e => {
@@ -588,7 +689,7 @@ export const api = {
     }
     return trackAi(
       { kind: 'compare', doc: null, title: question },
-      () => invoke<{ reply: string }>('ai_compare_papers', { papers, question, history, lang, onEvent }),
+      () => invoke<{ reply: string }>('ai_compare_papers', { papers, question, history, lang, request: request ?? null, onEvent }),
       r => r.reply
     )
   },
@@ -665,29 +766,6 @@ export const api = {
     }),
   synthesisVerify: (markdown: string, paperIds: string[], lang: Lang) =>
     invoke<ClaimCheck[]>('synthesis_verify', { markdown, paperIds, lang }),
-  artifactLoad: (docId: string, lang: Lang) =>
-    invoke<PaperArtifact | null>('artifact_load', { docId, lang }),
-  artifactGenerate: (
-    docId: string,
-    lang: Lang,
-    opts?: { instruction?: string; theme?: 'light' | 'dark'; fresh?: boolean }
-  ) =>
-    trackAi(
-      { kind: 'artifact', doc: docId, title: opts?.instruction?.trim() || 'Interactive artifact' },
-      () =>
-        invoke<PaperArtifact>('artifact_generate', {
-          docId,
-          lang,
-          instruction: opts?.instruction ?? null,
-          theme: opts?.theme ?? null,
-          fresh: opts?.fresh ?? false,
-        }),
-      () => ''
-    ),
-  artifactUndo: (docId: string, lang: Lang) =>
-    invoke<PaperArtifact | null>('artifact_undo', { docId, lang }),
-  artifactDelete: (docId: string, lang: Lang) =>
-    invoke<void>('artifact_delete', { docId, lang }),
   experimentList: () => invoke<ExperimentPlan[]>('experiment_list'),
   experimentSave: (plan: ExperimentPlan) => invoke<ExperimentPlan>('experiment_save', { plan }),
   experimentDelete: (id: string) => invoke<void>('experiment_delete', { id }),
@@ -749,6 +827,59 @@ export type HybridHit = {
   snippet: string
   unitId: number | null
   sentenceIndex: number | null
+}
+
+/** A sentence (`12:0`) or an equation (`b:40`, its block), and its words. */
+export type AidSpot = { key: string; text: string }
+export type GuideKind = 'problem' | 'idea' | 'method' | 'result' | 'limit'
+export type Guide = {
+  gist: string
+  points: { kind: GuideKind; note: string; at: AidSpot; evidence?: string }[]
+  terms: { term: string; meaning: string; at: AidSpot | null }[]
+}
+export type CodeLink = {
+  at: AidSpot
+  what: string
+  path: string
+  name: string
+  from: number
+  to: number
+  note: string
+  differs?: string
+  /** The difference could change results. */
+  major?: boolean
+  /** Symbols of the paper and what the code calls them. */
+  terms?: { sym: string; code: string }[]
+  /** The function explained piece by piece, once it was asked for. */
+  walk?: { from: number; to: number; text: string }[]
+  /** Looked up because the reader asked for this passage. */
+  asked?: boolean
+}
+export type CodeStop = { what: string; path: string; name: string; from: number; to: number }
+export type CodeSetting = { name: string; paper: string; code: string; same: boolean; note?: string; at: AidSpot | null; path: string; line: number }
+export type CodeMap = {
+  repo: string
+  commit: string
+  links: CodeLink[]
+  files: Record<string, string>
+  /** The functions a run passes through, in order. */
+  flow: CodeStop[]
+  settings: CodeSetting[]
+  /** Passages no code was found for. */
+  missing: AidSpot[]
+}
+export type CodePart = { path: string; name: string; head: string; from: number; to: number }
+export type CodeTree = { files: [path: string, lines: number][]; parts: CodePart[] }
+export type CodeFound = { path: string; line: number; text: string }
+export type RefCard = {
+  title: string
+  authors: string[]
+  year: number | null
+  venue: string
+  citedBy: number
+  summary: string
+  arxivId: string | null
+  url: string | null
 }
 
 export type PaperResource = {
@@ -822,15 +953,6 @@ export type ExperimentPlan = {
   markdown: string
   paperIds: string[]
   checks: ClaimCheck[]
-  updatedAt: number
-}
-
-export type PaperArtifact = {
-  docId: string
-  lang: string
-  title: string
-  html: string
-  prevHtml?: string | null
   updatedAt: number
 }
 
@@ -980,7 +1102,6 @@ export type PromptId =
   | 'compare'
   | 'matrix_extract'
   | 'synthesis'
-  | 'artifact'
   | 'experiment_plan'
 
 export type PromptDoc = {

@@ -101,10 +101,50 @@ pub const PRESETS: &[Preset] = &[
 ];
 
 const ANTHROPIC_BASE: &str = "https://api.anthropic.com";
-const ANTHROPIC_MODEL: &str = "claude-sonnet-5-5";
+const ANTHROPIC_MODEL: &str = "claude-sonnet-5-6";
 const ANTHROPIC_KEYS: &str = "https://console.anthropic.com/settings/keys";
 /// Output budget for one Anthropic reply; a translation batch needs a few thousand tokens.
 const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
+
+/// Sets how hard an Anthropic model thinks, in the form that model takes. Claude 4.6 and later decide
+/// how much to think and take an effort level (a fixed budget is an error from 4.7 on); earlier ones take a
+/// budget. Thinking counts as output, so the newer models also get more room.
+fn set_anthropic_effort(body: &mut serde_json::Value, model: &str, effort: &str) {
+    let model = model.to_ascii_lowercase();
+    let numbers: Vec<u32> = model
+        .split('-')
+        .filter(|p| p.len() <= 2)
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    let version = (
+        numbers.first().copied().unwrap_or(0),
+        numbers.get(1).copied().unwrap_or(0),
+    );
+    if version >= (4, 6) {
+        let level = match effort {
+            // These models can't be told not to think; the lowest level comes closest.
+            "none" => "low",
+            "xhigh" if version == (4, 6) => "high",
+            other => other,
+        };
+        body["max_tokens"] = match level {
+            "xhigh" | "max" => 64_000.into(),
+            _ => 32_000.into(),
+        };
+        if !level.is_empty() {
+            body["output_config"] = serde_json::json!({ "effort": level });
+        }
+    } else if model.contains("sonnet") || model.contains("opus") {
+        let budget = match effort {
+            "low" => 1024,
+            "medium" => 4096,
+            "high" => 8192,
+            "xhigh" | "max" => 12000,
+            _ => return,
+        };
+        body["thinking"] = serde_json::json!({ "type": "enabled", "budget_tokens": budget });
+    }
+}
 
 const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com";
 const GEMINI_MODEL: &str = "gemini-2.5-flash";
@@ -428,6 +468,56 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.write_all(bytes)?;
     f.sync_all()?;
     std::fs::rename(&tmp, path)
+}
+
+/// An image sent with a question (a figure from the paper): base64 data and its MIME type.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageInput {
+    pub media_type: String,
+    pub data: String,
+}
+
+impl ImageInput {
+    /// Parses a `data:image/...;base64,...` URL. Only the raster formats the model APIs accept.
+    pub fn from_data_url(url: &str) -> Option<Self> {
+        let rest = url.strip_prefix("data:")?;
+        let (head, data) = rest.split_once(',')?;
+        let media_type = head.strip_suffix(";base64")?.to_ascii_lowercase();
+        if !matches!(media_type.as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif") {
+            return None;
+        }
+        let data = data.trim();
+        (!data.is_empty()).then(|| ImageInput { media_type, data: data.to_string() })
+    }
+
+    fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.data)
+    }
+}
+
+/// Writes `images` into a call's private working folder as `figure-<n>.<ext>` and returns their
+/// paths, for CLIs that take images as files rather than in the prompt.
+fn write_image_files(dir: &Path, images: &[ImageInput]) -> Result<Vec<PathBuf>, String> {
+    use base64::Engine;
+    images
+        .iter()
+        .enumerate()
+        .map(|(i, im)| {
+            let ext = match im.media_type.as_str() {
+                "image/jpeg" => "jpg",
+                "image/webp" => "webp",
+                "image/gif" => "gif",
+                _ => "png",
+            };
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(im.data.as_bytes())
+                .map_err(|_| "Couldn't read the image".to_string())?;
+            let file = dir.join(format!("figure-{}.{ext}", i + 1));
+            std::fs::write(&file, bytes).map_err(|_| "Couldn't prepare the image".to_string())?;
+            Ok(file)
+        })
+        .collect()
 }
 
 /// A resolved model backend, ready to call. `Debug` leaves the key out.
@@ -880,6 +970,7 @@ impl Backend {
                         effort,
                         system,
                         input,
+                        &[],
                         fast_json,
                         cancel,
                         |_| {},
@@ -898,6 +989,7 @@ impl Backend {
                 effort,
                 system,
                 input,
+                &[],
                 fast_json,
                 cancel,
                 |_| {},
@@ -929,11 +1021,24 @@ impl Backend {
         cancel: &AtomicBool,
         on_delta: impl FnMut(&str),
     ) -> Result<String, String> {
+        self.stream_with_images(system, input, &[], cancel, on_delta)
+    }
+
+    /// [`Backend::stream`] with images sent alongside `input`. A model that can't take images
+    /// fails with the provider's error before sending any text; the caller then asks without them.
+    pub fn stream_with_images(
+        &self,
+        system: &str,
+        input: &str,
+        images: &[ImageInput],
+        cancel: &AtomicBool,
+        on_delta: impl FnMut(&str),
+    ) -> Result<String, String> {
         if matches!(self, Backend::Chain { .. }) {
-            return self.stream_raw(system, input, cancel, on_delta);
+            return self.stream_raw(system, input, images, cancel, on_delta);
         }
         crate::usage::metered(&self.usage_label(), system, input, || {
-            self.stream_raw(system, input, cancel, on_delta)
+            self.stream_raw(system, input, images, cancel, on_delta)
         })
     }
 
@@ -941,6 +1046,7 @@ impl Backend {
         &self,
         system: &str,
         input: &str,
+        images: &[ImageInput],
         cancel: &AtomicBool,
         mut on_delta: impl FnMut(&str),
     ) -> Result<String, String> {
@@ -956,7 +1062,7 @@ impl Backend {
                 links,
                 switch,
                 cancel,
-                &mut |b, f| b.stream(system, input, cancel, f),
+                &mut |b, f| b.stream_with_images(system, input, images, cancel, f),
                 &mut on_delta,
             ),
             Backend::ClaudeCode {
@@ -965,50 +1071,47 @@ impl Backend {
                 effort,
             } => {
                 let eff = if effort == "xhigh" { "max" } else { effort.as_str() };
-                translate::run_claude_stream(path, model, eff, system, input, cancel, on_delta)
+                translate::run_claude_stream(path, model, eff, system, input, images, cancel, on_delta)
             }
             Backend::Codex {
                 path,
                 model,
                 effort,
-            } => run_codex(path, model, effort, system, input, cancel, on_delta),
+            } => run_codex(path, model, effort, system, input, images, cancel, on_delta),
             Backend::Antigravity {
                 path,
                 model,
                 effort,
-            } => run_antigravity(path, model, effort, system, input, false, cancel, on_delta),
+            } => run_antigravity(path, model, effort, system, input, images, false, cancel, on_delta),
             Backend::Anthropic {
                 base,
                 key,
                 model,
                 effort,
             } => {
+                let content = if images.is_empty() {
+                    serde_json::Value::String(input.to_string())
+                } else {
+                    let mut parts: Vec<serde_json::Value> = images
+                        .iter()
+                        .map(|im| {
+                            serde_json::json!({
+                                "type": "image",
+                                "source": { "type": "base64", "media_type": im.media_type, "data": im.data },
+                            })
+                        })
+                        .collect();
+                    parts.push(serde_json::json!({ "type": "text", "text": input }));
+                    serde_json::Value::Array(parts)
+                };
                 let mut body = serde_json::json!({
                     "model": model,
                     "max_tokens": ANTHROPIC_MAX_TOKENS,
                     "system": system,
-                    "messages": [{ "role": "user", "content": input }],
+                    "messages": [{ "role": "user", "content": content }],
                     "stream": true,
                 });
-                let lower = model.to_ascii_lowercase();
-                if !effort.is_empty()
-                    && effort != "none"
-                    && (lower.contains("sonnet") || lower.contains("opus"))
-                {
-                    let budget = match effort.as_str() {
-                        "low" => 1024,
-                        "medium" => 4096,
-                        "high" => 8192,
-                        "xhigh" | "max" => 12000,
-                        _ => 0,
-                    };
-                    if budget > 0 {
-                        body["thinking"] = serde_json::json!({
-                            "type": "enabled",
-                            "budget_tokens": budget,
-                        });
-                    }
-                }
+                set_anthropic_effort(&mut body, model, effort);
                 let req = |http: &reqwest::blocking::Client| {
                     http.post(format!("{base}/v1/messages"))
                         .header("x-api-key", key)
@@ -1024,7 +1127,7 @@ impl Backend {
                 model,
                 effort,
             } => run_gemini(
-                base, key, model, effort, system, input, false, cancel, on_delta,
+                base, key, model, effort, system, input, images, false, cancel, on_delta,
             ),
             Backend::Openai {
                 base,
@@ -1032,11 +1135,21 @@ impl Backend {
                 model,
                 effort,
             } => {
+                let user_content = if images.is_empty() {
+                    serde_json::Value::String(input.to_string())
+                } else {
+                    let mut parts: Vec<serde_json::Value> = images
+                        .iter()
+                        .map(|im| serde_json::json!({ "type": "image_url", "image_url": { "url": im.data_url() } }))
+                        .collect();
+                    parts.push(serde_json::json!({ "type": "text", "text": input }));
+                    serde_json::Value::Array(parts)
+                };
                 let mut body = serde_json::json!({
                     "model": model,
                     "messages": [
                         { "role": "system", "content": system },
-                        { "role": "user", "content": input },
+                        { "role": "user", "content": user_content },
                     ],
                     "stream": true,
                 });
@@ -1114,16 +1227,22 @@ fn run_gemini(
     effort: &str,
     system: &str,
     input: &str,
+    images: &[ImageInput],
     fast_json: bool,
     cancel: &AtomicBool,
     on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
+    let mut parts: Vec<serde_json::Value> = images
+        .iter()
+        .map(|im| serde_json::json!({ "inline_data": { "mime_type": im.media_type, "data": im.data } }))
+        .collect();
+    parts.push(serde_json::json!({ "text": input }));
     let mut body = serde_json::json!({
         "systemInstruction": {
             "parts": [{ "text": system }]
         },
         "contents": [
-            { "role": "user", "parts": [{ "text": input }] }
+            { "role": "user", "parts": parts }
         ]
     });
     let lower = model.to_ascii_lowercase();
@@ -1748,6 +1867,7 @@ fn run_codex(
     effort: &str,
     system: &str,
     input: &str,
+    images: &[ImageInput],
     cancel: &AtomicBool,
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
@@ -1784,6 +1904,10 @@ fn run_codex(
     cmd.arg("--cd").arg(&dir);
     if !model.is_empty() {
         cmd.args(["--model", model]);
+    }
+    // Figures go in as files in the private working directory (`codex exec --image`).
+    for file in write_image_files(&dir, images)? {
+        cmd.arg("--image").arg(file);
     }
     cmd.arg("-")
         .stdin(Stdio::piped())
@@ -2327,11 +2451,18 @@ fn run_antigravity(
     effort: &str,
     system: &str,
     input: &str,
+    images: &[ImageInput],
     fast: bool,
     cancel: &AtomicBool,
     mut on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
     let dir = translate::private_dir()?;
+    // Its stream input takes text only, but the agent can open image files in its own working
+    // folder: save the figures there and point it at them.
+    let image_names: Vec<String> = write_image_files(&dir, images)?
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
     let mut cmd = agy_command(agy, Some(&dir));
     cmd.current_dir(&dir).args([
         "--disable-slash-commands",
@@ -2356,7 +2487,14 @@ fn run_antigravity(
             .spawn()
             .map_err(|_| "Couldn't run Antigravity CLI".to_string())?;
         let mut stdin = child.stdin.take().expect("piped stdin");
-        let content = codex_prompt(system, input);
+        let mut content = codex_prompt(system, input);
+        if !image_names.is_empty() {
+            content.push_str(&format!(
+                "\n\nThe figure the question is about is saved in the current directory as {}. \
+                 Open it with your file viewer and look at it before answering.",
+                image_names.join(", ")
+            ));
+        }
         let mut payload = serde_json::json!({
             "event": "user",
             "message": { "content": content }
@@ -2439,6 +2577,36 @@ fn run_antigravity(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn reads_raster_data_urls_and_skips_the_rest() {
+        let png = ImageInput::from_data_url("data:image/png;base64,iVBORw0KGgo=").unwrap();
+        assert_eq!(png.media_type, "image/png");
+        assert_eq!(png.data, "iVBORw0KGgo=");
+        assert_eq!(png.data_url(), "data:image/png;base64,iVBORw0KGgo=");
+        assert_eq!(ImageInput::from_data_url("data:IMAGE/JPEG;base64,/9j/").unwrap().media_type, "image/jpeg");
+        // SVG, non-base64, web URLs and empty data are not sent to the model.
+        assert!(ImageInput::from_data_url("data:image/svg+xml;base64,PHN2Zz4=").is_none());
+        assert!(ImageInput::from_data_url("data:image/png,rawbytes").is_none());
+        assert!(ImageInput::from_data_url("https://arxiv.org/html/x1.png").is_none());
+        assert!(ImageInput::from_data_url("data:image/png;base64,").is_none());
+    }
+
+    #[test]
+    fn writes_figures_as_files_for_the_clis() {
+        let dir = translate::private_dir().unwrap();
+        let imgs = [
+            ImageInput { media_type: "image/jpeg".into(), data: "/9j/4A==".into() },
+            ImageInput { media_type: "image/png".into(), data: "iVBORw0KGgo=".into() },
+        ];
+        let files = write_image_files(&dir, &imgs).unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["figure-1.jpg", "figure-2.png"]);
+        assert_eq!(std::fs::read(&files[1]).unwrap(), b"\x89PNG\r\n\x1a\n");
+        let bad = [ImageInput { media_type: "image/png".into(), data: "not base64!".into() }];
+        assert!(write_image_files(&dir, &bad).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
     #[test]
     fn codex_cache_lists_only_visible_models() {
         let body = r#"{"models":[
@@ -3002,4 +3170,28 @@ mod tests {
             (Some("gemini-pro-orchestrator".into()), Some("high".into()))
         );
     }
+
+    #[test]
+    fn anthropic_effort_in_the_form_each_model_takes() {
+        let set = |model: &str, effort: &str| {
+            let mut b = serde_json::json!({ "max_tokens": ANTHROPIC_MAX_TOKENS });
+            set_anthropic_effort(&mut b, model, effort);
+            b
+        };
+        for m in ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-sonnet-5"] {
+            let b = set(m, "high");
+            assert_eq!(b["output_config"]["effort"], "high", "{m}");
+            assert!(b.get("thinking").is_none(), "{m}");
+        }
+        assert_eq!(set("claude-sonnet-5-6", "none")["output_config"]["effort"], "low");
+        assert_eq!(set("claude-sonnet-4-6", "xhigh")["output_config"]["effort"], "high");
+        assert!(set("claude-opus-5-6", "").get("output_config").is_none());
+        assert_eq!(set("claude-opus-5-6", "max")["max_tokens"], 64_000);
+        let old = set("claude-sonnet-4-5-20250929", "medium");
+        assert_eq!(old["thinking"]["budget_tokens"], 4096);
+        assert!(old.get("output_config").is_none());
+        assert_eq!(set("claude-haiku-4-5-20251001", "high")["max_tokens"], ANTHROPIC_MAX_TOKENS);
+        assert!(set("claude-3-5-sonnet-20241022", "").get("thinking").is_none());
+    }
+
 }

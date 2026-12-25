@@ -2,7 +2,7 @@
 
 use crate::annotations::SyncState;
 use crate::lang::Lang;
-use crate::library::{Library, Meta, roadmap_suffix, summary_suffix, translation_suffix};
+use crate::library::{Library, Meta, code_suffix, guide_suffix, roadmap_suffix, summary_suffix, translation_suffix};
 use crate::model::{Block, Doc};
 use crate::translate::Mode;
 use serde::Serialize;
@@ -67,11 +67,15 @@ fn known_suffixes() -> (HashSet<String>, HashSet<String>) {
     let mut tr = HashSet::new();
     let mut ai = HashSet::new();
     tr.insert("style".to_string());
+    // Downloaded again when it is needed.
+    ai.insert("repo".to_string());
     for lang in Lang::ALL {
         tr.insert(translation_suffix(Mode::Plain, lang));
         tr.insert(translation_suffix(Mode::Easy, lang));
         ai.insert(summary_suffix(lang));
         ai.insert(roadmap_suffix(lang));
+        ai.insert(guide_suffix(lang));
+        ai.insert(code_suffix(lang));
     }
     (tr, ai)
 }
@@ -102,7 +106,7 @@ fn classify_paper_file<'a>(
         return None;
     }
     let kind = match suffix {
-        "doc" | "meta" | "pdfmap" | "zotero" => FileKind::Doc,
+        "doc" | "meta" | "pdfmap" | "align" | "zotero" => FileKind::Doc,
         "annotations" => FileKind::Annotation,
         s if tr_suffixes.contains(s) => FileKind::Translation,
         s if ai_suffixes.contains(s) => FileKind::AiCache,
@@ -561,7 +565,7 @@ pub fn restore_images(
     zotero_store: &crate::zotero::Store,
     id: &str,
 ) -> Result<Option<Doc>, String> {
-    let mut doc = library.doc(id)?;
+    let mut doc = library.doc(id)?.as_ref().clone();
     let has_empty_fig = doc.blocks.iter().any(|b| match b {
         Block::Figure { images, .. } => images.is_empty(),
         Block::Table { rows, .. } => rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:⟧"))),
@@ -633,6 +637,71 @@ pub fn restore_images(
     Ok(Some(doc))
 }
 
+type Place = (u32, usize);
+
+/// Where the sentences of `old` are in `new`, for marks that point at a sentence. A sentence that was
+/// split or joined differently goes to the one that holds most of its text.
+fn moved_sentences(old: &Doc, new: &Doc) -> HashMap<Place, Place> {
+    let key = |s: &str| -> String {
+        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    };
+    let list = |d: &Doc| -> Vec<(Place, String)> {
+        d.units()
+            .iter()
+            .flat_map(|u| u.sentences.iter().enumerate().map(|(i, s)| ((u.id, i), key(s))))
+            .filter(|(_, k)| !k.is_empty())
+            .collect()
+    };
+    let (from, to) = (list(old), list(new));
+    let mut exact: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, (_, k)) in to.iter().enumerate() {
+        exact.entry(k).or_default().push(i);
+    }
+    let mut out = HashMap::with_capacity(from.len());
+    let mut at = 0usize;
+    for (place, k) in &from {
+        // Of equal sentences ("Results."), the first one after the last that was found.
+        let hit = exact.get(k.as_str()).map(|v| *v.iter().find(|i| **i >= at).unwrap_or(&v[0]));
+        let hit = hit.or_else(|| {
+            (k.len() >= 24).then(|| {
+                let near = |r: std::ops::Range<usize>| {
+                    r.into_iter().find(|i| {
+                        let t = &to[*i].1;
+                        t.contains(k.as_str()) || (t.len() >= 24 && t.len() * 2 >= k.len() && k.contains(t.as_str()))
+                    })
+                };
+                near(at..to.len()).or_else(|| near(0..at.min(to.len())))
+            })?
+        });
+        if let Some(i) = hit {
+            out.insert(*place, to[i].0);
+            at = i;
+        }
+    }
+    out
+}
+
+/// Points saved marks at the same sentences in the paper's new text. A mark whose sentence is gone
+/// loses its pointer and is placed by its own words, like one that came from Zotero.
+fn move_marks(library: &Library, id: &str, old: &Doc, new: &Doc) {
+    if library.annotations(id).iter().all(|a| a.anchor.is_none()) {
+        return;
+    }
+    let moved = moved_sentences(old, new);
+    let _ = library.update_annotations(id, |all| {
+        for a in all {
+            let Some(anchor) = a.anchor.as_mut() else { continue };
+            match moved.get(&(anchor.unit_id, anchor.sentence_index)) {
+                Some((unit, sentence)) => {
+                    anchor.unit_id = *unit;
+                    anchor.sentence_index = *sentence;
+                }
+                None => a.anchor = None,
+            }
+        }
+    });
+}
+
 /// Re-parses the paper's full structure, figures, math, and HTML formatting from source while
 /// preserving existing translations across all languages/modes by remapping matching units.
 pub fn reload_components(
@@ -641,16 +710,53 @@ pub fn reload_components(
     id: &str,
 ) -> Result<Doc, String> {
     let old_doc = library.doc(id)?;
-    let mut new_doc = fetch_fresh_source_doc(library, zotero_store, id, &old_doc)
+    let new_doc = fetch_fresh_source_doc(library, zotero_store, id, &old_doc)
         .ok_or_else(|| "Couldn't reload paper components from source".to_string())?;
+    replace_text(library, id, &old_doc, new_doc)
+}
 
+/// Whether the paper has a translation in any language or style.
+fn translated(library: &Library, id: &str) -> bool {
+    Lang::ALL
+        .iter()
+        .any(|l| [Mode::Plain, Mode::Easy].iter().any(|m| !library.translations(id, *m, *l).is_empty()))
+}
+
+/// Makes a paper again that an older version of the app read from its PDF, if nothing was translated
+/// yet. `idle` says that no translation is being made; it is asked again right before saving.
+pub fn renew_pdf_text(
+    library: &Library,
+    zotero_store: &crate::zotero::Store,
+    id: &str,
+    idle: impl Fn() -> bool,
+) -> Result<Option<Doc>, String> {
+    let old_doc = library.doc(id)?;
+    if old_doc.reader >= crate::pdf::READER || translated(library, id) || !idle() {
+        return Ok(None);
+    }
+    let Some(new_doc) = fetch_fresh_source_doc(library, zotero_store, id, &old_doc) else {
+        return Ok(None);
+    };
+    if translated(library, id) || !idle() {
+        return Ok(None);
+    }
+    replace_text(library, id, &old_doc, new_doc).map(Some)
+}
+
+/// A PDF doesn't know the paper's name as well as Zotero or the reader does.
+fn keep_name(old: &Doc, new: &mut Doc) {
+    if new.title.trim().is_empty() || (new.reader > 0 && !old.title.trim().is_empty()) {
+        new.title = old.title.clone();
+    }
+    if new.source.trim().is_empty() || new.source == crate::zotero::RESTORED {
+        new.source = old.source.clone();
+    }
+}
+
+/// Saves `new_doc` in place of `old_doc`, keeping the translations and marks that still fit.
+fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_doc: Doc) -> Result<Doc, String> {
     new_doc.id = old_doc.id.clone();
-    if new_doc.title.trim().is_empty() {
-        new_doc.title = old_doc.title.clone();
-    }
-    if new_doc.source.trim().is_empty() {
-        new_doc.source = old_doc.source.clone();
-    }
+    keep_name(old_doc, &mut new_doc);
 
     // Build lookup from normalized plain unit text + sentence count -> old unit ID.
     let old_units = old_doc.units();
@@ -662,6 +768,13 @@ pub fn reload_components(
         let len = u.sentences.len();
         old_by_id.insert(u.id, (norm.clone(), len));
         old_by_norm.entry((norm, len)).or_default().push(u.id);
+    }
+
+    let mut by_sentence: HashMap<String, Place> = HashMap::new();
+    for u in &old_units {
+        for (i, s) in u.sentences.iter().enumerate() {
+            by_sentence.entry(normalize_unit_key(std::slice::from_ref(s))).or_insert((u.id, i));
+        }
     }
 
     // Remap every saved translation file so existing translations survive component reloads.
@@ -697,7 +810,20 @@ pub fn reload_components(
                             .is_some_and(|(old_norm, old_len)| *old_len == len && *old_norm == norm)
                     {
                         new_tr.insert(u.id, sents.clone());
+                        continue;
                     }
+                }
+                // The paragraph is put together differently now: its sentences may still all be there.
+                let known: Option<Vec<String>> = u
+                    .sentences
+                    .iter()
+                    .map(|s| {
+                        let (id, i) = by_sentence.get(&normalize_unit_key(std::slice::from_ref(s)))?;
+                        old_tr.get(id)?.get(*i).cloned()
+                    })
+                    .collect();
+                if let Some(sents) = known.filter(|s| !s.is_empty()) {
+                    new_tr.insert(u.id, sents);
                 }
             }
             let _ = library.set_translations(id, mode, lang, &new_tr);
@@ -705,6 +831,7 @@ pub fn reload_components(
     }
 
     library.save(&new_doc)?;
+    move_marks(library, id, old_doc, &new_doc);
     Ok(new_doc)
 }
 
@@ -721,18 +848,14 @@ pub fn refetch_source(
         .ok_or_else(|| "Couldn't re-fetch the original paper from source".to_string())?;
 
     new_doc.id = old_doc.id.clone();
-    if new_doc.title.trim().is_empty() {
-        new_doc.title = old_doc.title.clone();
-    }
-    if new_doc.source.trim().is_empty() {
-        new_doc.source = old_doc.source.clone();
-    }
+    keep_name(&old_doc, &mut new_doc);
 
     // Clear stale translations and AI summaries so they match the freshly parsed unit IDs/text,
     // while keeping annotations, child notes, glossary, and Zotero link files intact.
     let _ = clear_translations(library, Some(id));
     let _ = clear_ai_cache(library, Some(id));
     library.save(&new_doc)?;
+    move_marks(library, id, &old_doc, &new_doc);
     Ok(new_doc)
 }
 
@@ -1013,6 +1136,7 @@ mod tests {
             ],
             math: vec![],
             anchors: Default::default(),
+            reader: 0,
         };
         lib.save(&doc).unwrap();
         lib.add_translations(
@@ -1062,4 +1186,39 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn sentences_are_found_again_in_a_new_reading_of_the_paper() {
+        let doc = |units: &[(u32, &[&str])]| Doc {
+            id: "p".into(),
+            title: String::new(),
+            source: String::new(),
+            blocks: units
+                .iter()
+                .map(|(id, s)| Block::Para {
+                    unit: crate::model::Unit { id: *id, sentences: s.iter().map(|x| x.to_string()).collect() },
+                })
+                .collect(),
+            math: vec![],
+            anchors: Default::default(),
+            reader: 0,
+        };
+        let old = doc(&[
+            (0, &["We train on data."]),
+            (1, &["It works.", "The encoder is ini-", "tialized with weights from ImageNet."]),
+            (2, &["It works.", "This one is gone entirely now."]),
+        ]);
+        let new = doc(&[
+            (0, &["A Title"]),
+            (1, &["We train on data.", "It works."]),
+            (2, &["The encoder is initialized with weights from ImageNet.", "It works."]),
+        ]);
+        let m = moved_sentences(&old, &new);
+        assert_eq!(m.get(&(0, 0)), Some(&(1, 0)));
+        assert_eq!(m.get(&(1, 0)), Some(&(1, 1)));
+        assert_eq!(m.get(&(1, 2)), Some(&(2, 0)));
+        assert_eq!(m.get(&(2, 0)), Some(&(2, 1)));
+        assert_eq!(m.get(&(2, 1)), None);
+    }
+
 }

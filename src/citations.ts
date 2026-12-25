@@ -121,6 +121,7 @@ function bibEntryType(item: CitationInput): string {
     case 'thesis':
       return 'phdthesis'
     case 'preprint':
+    case 'attachment': // a PDF saved in Zotero on its own
       return 'misc'
     case 'journalArticle':
       return 'article'

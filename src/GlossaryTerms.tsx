@@ -33,7 +33,20 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * translation on hover. Uses the CSS Custom Highlight API, so the paper's DOM (and the
  * offsets annotations rely on) is never touched.
  */
-export function GlossaryTerms({ root, docId, lang, layoutKey }: { root: React.RefObject<HTMLDivElement | null>; docId: string; lang: Lang; layoutKey: unknown }) {
+export function GlossaryTerms({
+  root,
+  docId,
+  lang,
+  layoutKey,
+  scope = '.en',
+}: {
+  root: React.RefObject<HTMLDivElement | null>
+  docId: string
+  lang: Lang
+  layoutKey: unknown
+  /** What holds the original text inside `root`. */
+  scope?: string
+}) {
   const [entries, setEntries] = useState<GlossaryEntry[]>([])
   const [on, setOn] = useState(glossaryTermsOn)
   const [tip, setTip] = useState<{ term: string; translation: string; x: number; y: number } | null>(null)
@@ -83,7 +96,7 @@ export function GlossaryTerms({ root, docId, lang, layoutKey }: { root: React.Re
       const h = reg.get('rd-glossary')
       if (!h) return
       const found: { range: Range; entry: GlossaryEntry }[] = []
-      for (const col of el.querySelectorAll<HTMLElement>('.en')) {
+      for (const col of el.querySelectorAll<HTMLElement>(scope)) {
         const walker = document.createTreeWalker(col, NodeFilter.SHOW_TEXT)
         for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
           const text = node.data
@@ -114,7 +127,7 @@ export function GlossaryTerms({ root, docId, lang, layoutKey }: { root: React.Re
       if (timer) window.clearTimeout(timer)
       clear()
     }
-  }, [root, entries, on, layoutKey])
+  }, [root, entries, on, layoutKey, scope])
 
   // Hover: find the term under the pointer.
   useEffect(() => {
@@ -140,7 +153,7 @@ export function GlossaryTerms({ root, docId, lang, layoutKey }: { root: React.Re
     const leave = () => setTip(null)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerleave', leave)
-    const main = el.closest('.split-scroll-pane, .main')
+    const main = el.closest('.pdf-scroll, .split-scroll-pane, .main')
     main?.addEventListener('scroll', leave, { passive: true })
     return () => {
       if (raf) cancelAnimationFrame(raf)
