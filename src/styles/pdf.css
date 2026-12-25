@@ -120,9 +120,9 @@
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell:not(.on-translation) { background: var(--side); }
 .tr-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tr-panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; height: calc(38px + 14px * var(--fz, 1)); padding: 0 8px 0 12px; }
+.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; height: calc(30px + 14px * var(--fz, 1)); padding: 0 8px 0 10px; }
 .tr-bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 12px 0 18px; font-size: var(--fs-2); color: var(--muted); }
-.tr-easy { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.tr-easy { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .tr-more { margin-left: auto; margin-right: 6px; }
 .tr-easy { transition: background .14s ease, color .14s ease; }
 .tr-easy:hover { color: var(--text); }
@@ -130,8 +130,8 @@
 .panel-tabs { flex: 0 1 auto; min-width: 0; margin: 0; border-radius: 999px; }
 /* The plate under the open tab, where PanelTabs measured it: --x and --w. */
 .panel-tabs::before { left: 0; width: var(--w, 0); border-radius: 999px; transform: translateX(var(--x, 0)); transition: transform .24s var(--ease-out), width .24s var(--ease-out); }
-.panel-tabs button { flex: none; gap: 6px; min-width: calc(42px * var(--fz, 1)); height: calc(28px * var(--fz, 1)); padding: 0 12px; border-radius: 999px; }
-.panel-tabs button.on { padding: 0 15px 0 12px; }
+.panel-tabs button { flex: none; gap: 6px; min-width: calc(38px * var(--fz, 1)); height: calc(26px * var(--fz, 1)); padding: 0 10px; border-radius: 999px; }
+.panel-tabs button.on { padding: 0 13px 0 10px; }
 .panel-tabs svg { flex: none; }
 .panel-tabs button.on svg { color: var(--accent); }
 .panel-tabs span { animation: pane-in .2s ease; }

@@ -1,6 +1,6 @@
 [package]
 name = "openpaper"
-version = "1.3.8"
+version = "1.3.8+1"
 description = "Side-by-side research paper reader with translation"
 edition = "2024"
 rust-version = "1.85"

@@ -17,6 +17,7 @@ import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from '
 import { applyAppearance } from './appearance'
 import { isMac } from './platform'
 import { showTitles } from './tips'
+import { selectByDragging } from './dragSelect'
 import { dragWindowByFrame } from './dragWindow'
 import { setUiLang } from './i18n'
 
@@ -72,6 +73,7 @@ applyReaderLight(initialReaderLight())
 applyAppearance()
 showTitles()
 dragWindowByFrame()
+selectByDragging()
 // macOS draws the window buttons over the app; styles/shell.css leaves room for them only there.
 document.documentElement.classList.toggle('mac', isMac)
 // The interface follows the translation language picked in the sidebar (Korean by default).

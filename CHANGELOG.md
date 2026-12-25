@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.8.1
+- **A More Compact Layout**: rows that did one job together now share a line, and boxes that only added frames are gone. The look and the text sizes are unchanged.
+- **Library**: the title, search, filters and buttons are on one line, *Continue reading* is one slim card per paper, and more papers fit on the screen. In a long library, rows now grow with the text size instead of cutting it off.
+- **Hot Papers**: saving and links sit beside the authors and date. Click a title to open the paper.
+- **Guide**: each point is one line with its kind in colour. The coloured dots above the list show or hide a kind, and the marker button turns the marks in the paper on or off.
+- **Everywhere Else**: the top bar, sidebars, dock, settings, highlights and command palette take less room, and so do the AI tab's suggestions.
+- **Fixed, Selecting Text**: a drag that left the paper could select the whole translation panel or the rest of the paper. A selection now stays in the pane and column it started in, and the pane scrolls along when you drag past its top or bottom.
+- **Fixed, Letters in PDFs**: the selection now follows the printed letters. Before, it could be off by a letter or so. You can also start a selection on a link, and a selection no longer gets picked up and carried when you press and hold.
+
 ## 1.3.8
 - **A Model for Each Kind of Work**: questions, translation, guide and roadmap, code and research can each have a model and reasoning effort of their own in Settings → Model. Whatever you leave alone follows the default.
 - **The Model Menu Follows the AI You Are Using**: the menu in the top bar shows the model of the open tab (Translation, AI, Guide or Code), and its row of icons switches between the kinds of work.

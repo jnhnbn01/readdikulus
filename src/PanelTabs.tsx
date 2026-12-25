@@ -23,7 +23,7 @@ export function PanelTabs<T extends string>({ label, tabs, open, onOpen, onWidth
       const type = getComputedStyle(name)
       ctx.font = `${type.fontWeight} ${type.fontSize} ${type.fontFamily}`
       const longest = Math.max(...names.split('|').map(n => ctx.measureText(n).width))
-      onWidth(Math.ceil(last.offsetLeft + last.offsetWidth + 3 + Math.max(0, longest - name.offsetWidth)))
+      onWidth(Math.ceil(last.offsetLeft + last.offsetWidth + 2 + Math.max(0, longest - name.offsetWidth)))
     }
     fit()
     // The tabs grow with the text size.

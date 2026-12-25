@@ -41,6 +41,7 @@ import {
   type ReadFilter,
   type SavedSearch,
 } from './zoteroSmart'
+import { useAppearance } from './appearance'
 import { t, tx, useT } from './i18n'
 
 export { ZOTERO_DUPLICATES_COL, ZOTERO_LOCAL_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL }
@@ -1491,9 +1492,8 @@ export function ZoteroCollectionsNav({
   )
 }
 
-/** Heights of a list row; `.zotero-items.virtual` in styles/library.css sets the same numbers. */
-const ROW_H = 68
-const ROW_H_COMPACT = 40
+/** Height of a list row at a text size; `.zotero-items.virtual` in styles/library.css sets the same. */
+const rowHeight = (compact: boolean, fz: number) => (compact ? 13 + 21 * fz : 15 + 43 * fz)
 
 type CachedPage = { items: ZoteroItem[]; total: number; fetchedAt: number }
 
@@ -2024,6 +2024,7 @@ export function ZoteroLibrary({
   const [readFilter, setReadFilter] = useState<ReadFilter>('all')
   const [savingSearchOpen, setSavingSearchOpen] = useState(false)
   const [saveSearchName, setSaveSearchName] = useState('')
+  const { uiFont } = useAppearance()
   const [compact, setCompact] = useState<boolean>(() => {
     try {
       return localStorage.getItem(ZOTERO_COMPACT_KEY) === '1'
@@ -2031,6 +2032,7 @@ export function ZoteroLibrary({
       return false
     }
   })
+  const virtRowH = rowHeight(compact, uiFont)
   const toggleCompact = (next: boolean) => {
     setCompact(next)
     try {
@@ -2293,7 +2295,7 @@ export function ZoteroLibrary({
     const listEl = listRef.current
     const scroller = listEl?.closest('.main') as HTMLElement | null
     if (!listEl || !scroller) return
-    const rowH = compact ? ROW_H_COMPACT : ROW_H
+    const rowH = virtRowH
     const overscan = 16
     let raf = 0
     const compute = () => {
@@ -2318,7 +2320,7 @@ export function ZoteroLibrary({
       window.removeEventListener('resize', schedule)
       if (raf) window.cancelAnimationFrame(raf)
     }
-  }, [displayItems.length, compact, isDuplicates])
+  }, [displayItems.length, virtRowH, isDuplicates])
 
   const loadItems = useCallback(
     async (col: string | null, q: string, start: number, silent = false) => {
@@ -2707,6 +2709,91 @@ export function ZoteroLibrary({
                 : shownCount.toLocaleString()}
           </span>
         </div>
+        {!isDuplicates && (
+          <div className="zotero-toolbar">
+            <form
+              className="zotero-search"
+              onSubmit={e => {
+                e.preventDefault()
+                setActiveQuery(query.trim())
+              }}
+            >
+              <SearchSvg />
+              <input
+                value={query}
+                onChange={e => {
+                  setQuery(e.target.value)
+                  if (!e.target.value.trim() && activeQuery) setActiveQuery('')
+                }}
+                placeholder={t('Filter by title, author or year')}
+                spellCheck={false}
+                aria-label={t('Search Zotero library')}
+              />
+              {activeQuery && (
+                <button
+                  type="button"
+                  className="zotero-search-clear"
+                  onClick={() => {
+                    setQuery('')
+                    setActiveQuery('')
+                  }}
+                  title={t('Clear')}
+                  aria-label={t('Clear')}
+                >
+                  <CloseIcon size={11} />
+                </button>
+              )}
+            </form>
+            {!isTrash && (
+              <button
+                type="button"
+                className={`zotero-filter-toggle zotero-icon-btn${filtersOpen || hasLocalFilters ? ' on' : ''}`}
+                aria-pressed={filtersOpen}
+                onClick={() => setFiltersOpen(o => !o)}
+                title={t('Filter by year, read status, or save search')}
+                aria-label={t('Filters')}
+              >
+                <FilterSvg />
+                {hasLocalFilters && <span className="zotero-filter-dot" aria-hidden="true" />}
+              </button>
+            )}
+            <div className="seg-control zotero-view-toggle" role="group" aria-label={t('View density')}>
+              <button
+                type="button"
+                className={`icon-seg${!compact ? ' on' : ''}`}
+                aria-pressed={!compact}
+                onClick={() => toggleCompact(false)}
+                title={t('Detailed')}
+                aria-label={t('Detailed')}
+              >
+                <DetailedViewSvg />
+              </button>
+              <button
+                type="button"
+                className={`icon-seg${compact ? ' on' : ''}`}
+                aria-pressed={compact}
+                onClick={() => toggleCompact(true)}
+                title={t('Compact')}
+                aria-label={t('Compact')}
+              >
+                <CompactViewSvg />
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`zotero-refresh zotero-icon-btn${loading ? ' spinning' : ''}`}
+              onClick={() => {
+                if (isSmart) onBatchMutated?.()
+                else void loadItems(selectedCol, activeQuery, 0)
+              }}
+              disabled={loading}
+              title={t('Refresh')}
+              aria-label={t('Refresh')}
+            >
+              <RefreshSvg />
+            </button>
+          </div>
+        )}
         <div className="zotero-head-actions">
           {isDuplicates && onForceRefreshAll && (
             <button
@@ -2723,12 +2810,12 @@ export function ZoteroLibrary({
           {!isTrash && !isDuplicates && exportTargetItems.length > 0 && (
             <button
               type="button"
-              className="zotero-export-bib-btn"
+              className="zotero-export-bib-btn zotero-icon-btn"
               onClick={() => void handleExportBib(exportTargetItems, viewTitle)}
               title={t('Export visible papers as BibTeX (.bib)')}
+              aria-label={t('Export visible papers as BibTeX (.bib)')}
             >
-              <DownloadSvg size={13} />
-              <span>.bib</span>
+              <DownloadSvg size={14} />
             </button>
           )}
           {activeSavedSearch && (
@@ -2765,92 +2852,6 @@ export function ZoteroLibrary({
           )}
         </div>
       </div>
-
-      {!isDuplicates && (
-        <div className="zotero-toolbar">
-          <form
-            className="zotero-search"
-            onSubmit={e => {
-              e.preventDefault()
-              setActiveQuery(query.trim())
-            }}
-          >
-            <SearchSvg />
-            <input
-              value={query}
-              onChange={e => {
-                setQuery(e.target.value)
-                if (!e.target.value.trim() && activeQuery) setActiveQuery('')
-              }}
-              placeholder={t('Filter by title, author or year')}
-              spellCheck={false}
-              aria-label={t('Search Zotero library')}
-            />
-            {activeQuery && (
-              <button
-                type="button"
-                className="zotero-search-clear"
-                onClick={() => {
-                  setQuery('')
-                  setActiveQuery('')
-                }}
-                title={t('Clear')}
-                aria-label={t('Clear')}
-              >
-                <CloseIcon size={11} />
-              </button>
-            )}
-          </form>
-          {!isTrash && (
-            <button
-              type="button"
-              className={`zotero-filter-toggle zotero-icon-btn${filtersOpen || hasLocalFilters ? ' on' : ''}`}
-              aria-pressed={filtersOpen}
-              onClick={() => setFiltersOpen(o => !o)}
-              title={t('Filter by year, read status, or save search')}
-              aria-label={t('Filters')}
-            >
-              <FilterSvg />
-              {hasLocalFilters && <span className="zotero-filter-dot" aria-hidden="true" />}
-            </button>
-          )}
-          <div className="seg-control zotero-view-toggle" role="group" aria-label={t('View density')}>
-            <button
-              type="button"
-              className={`icon-seg${!compact ? ' on' : ''}`}
-              aria-pressed={!compact}
-              onClick={() => toggleCompact(false)}
-              title={t('Detailed')}
-              aria-label={t('Detailed')}
-            >
-              <DetailedViewSvg />
-            </button>
-            <button
-              type="button"
-              className={`icon-seg${compact ? ' on' : ''}`}
-              aria-pressed={compact}
-              onClick={() => toggleCompact(true)}
-              title={t('Compact')}
-              aria-label={t('Compact')}
-            >
-              <CompactViewSvg />
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`zotero-refresh zotero-icon-btn${loading ? ' spinning' : ''}`}
-            onClick={() => {
-              if (isSmart) onBatchMutated?.()
-              else void loadItems(selectedCol, activeQuery, 0)
-            }}
-            disabled={loading}
-            title={t('Refresh')}
-            aria-label={t('Refresh')}
-          >
-            <RefreshSvg />
-          </button>
-        </div>
-      )}
 
       {!isTrash && !isDuplicates && (filtersOpen || activeTags.length > 0) && (
         <div className="zotero-filter-bar">
@@ -3018,7 +3019,6 @@ export function ZoteroLibrary({
       ) : (
         <>
           {(() => {
-            const virtRowH = compact ? ROW_H_COMPACT : ROW_H
             const virtualized = displayItems.length > 80
             const startIdx = virtualized ? Math.min(visRange[0], displayItems.length) : 0
             const endIdx = virtualized ? Math.min(visRange[1], displayItems.length) : displayItems.length
@@ -3151,7 +3151,7 @@ export function ZoteroLibrary({
                       <>
                         <button
                           type="button"
-                          className="primary ico"
+                          className="ico"
                           disabled={!!trashBusy}
                           onClick={() => void restoreTrashed(item.key)} title={trashBusy === `restore:${item.key}` ? t('Restoring…') : t('Restore')} aria-label={trashBusy === `restore:${item.key}` ? t('Restoring…') : t('Restore')}><Glyph name="undo" busy={trashBusy === `restore:${item.key}`} /></button>
                         {confirmPermKey === item.key ? (

@@ -157,7 +157,7 @@ const nothing = () => {}
 const TR_SIDE_W = 400
 const TR_SIDE_MIN = 260
 /** Around the tabs in its head: the padding, the gap and the close button. */
-const TR_HEAD_REST = 12 + 6 + 26 + 8
+const TR_HEAD_REST = 10 + 6 + 26 + 8
 /** It can take half the window, as long as the paper keeps this much. */
 const TR_SIDE_MAX = 4000
 const PAPER_BESIDE_MIN_W = 340
@@ -1081,7 +1081,7 @@ export function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
-  const RAIL_W = 44
+  const RAIL_W = 46
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return

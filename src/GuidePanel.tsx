@@ -73,17 +73,31 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
   return (
     <div className="gd-panel">
       {guide.gist && (
-        <section className="pn-card gd-gist">
-          <h3>{t('In short')}</h3>
-          <p>
-            <Note text={guide.gist} />
-          </p>
-        </section>
+        <p className="gd-gist" title={t('In short')}>
+          <Note text={guide.gist} />
+        </p>
       )}
       <div className="gd-bar">
-        <button type="button" className={`tr-easy${marks ? ' on' : ''}`} aria-pressed={marks} onClick={() => setGuideMarks(!marks)}>
-          {t('Mark in the paper')}
-        </button>
+        <div className="gd-kinds" role="group" aria-label={t('Key sentences')}>
+          {GUIDE_KINDS.map(k => ({ ...k, n: guide.points.filter(p => p.kind === k.id).length }))
+            .filter(k => k.n)
+            .map(k => (
+              <button
+                key={k.id}
+                type="button"
+                className={`gd-kind k-${k.id}${hidden.has(k.id) ? ' off' : ''}`}
+                aria-pressed={!hidden.has(k.id)}
+                title={t(k.label)}
+                aria-label={`${t(k.label)} ${k.n}`}
+                onClick={() => {
+                  guides.patch(doc.id, lang, { at: null })
+                  toggleKind(k.id)
+                }}
+              >
+                {k.n}
+              </button>
+            ))}
+        </div>
         <span className="gd-steps">
           <button type="button" className="ann-card-icon-btn gd-up" disabled={!points.length || at === 0} onClick={() => step(-1)} title={t('Previous key sentence')} aria-label={t('Previous key sentence')}>
             <ChevronDownIcon size={13} />
@@ -93,31 +107,15 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
             <ChevronDownIcon size={13} />
           </button>
         </span>
+        <button type="button" className={`ann-card-icon-btn${marks ? ' on' : ''}`} aria-pressed={marks} onClick={() => setGuideMarks(!marks)} title={t('Mark in the paper')} aria-label={t('Mark in the paper')}>
+          <Glyph name="marker" size={14} />
+        </button>
         <button type="button" className="ann-card-icon-btn" disabled={!!making} onClick={make} title={t('Make the guide again')} aria-label={t('Make the guide again')}>
           <RefreshMiniIcon size={13} />
         </button>
       </div>
       {making && <Making text={t('Reading the paper…')} onStop={stop} />}
       {error && <p className="gd-error">{error}</p>}
-      <div className="gd-kinds" role="group" aria-label={t('Key sentences')}>
-        {GUIDE_KINDS.map(k => ({ ...k, n: guide.points.filter(p => p.kind === k.id).length }))
-          .filter(k => k.n)
-          .map(k => (
-            <button
-              key={k.id}
-              type="button"
-              className={`gd-kind k-${k.id}${hidden.has(k.id) ? ' off' : ''}`}
-              aria-pressed={!hidden.has(k.id)}
-              onClick={() => {
-                guides.patch(doc.id, lang, { at: null })
-                toggleKind(k.id)
-              }}
-            >
-              {t(k.label)}
-              <small>{k.n}</small>
-            </button>
-          ))}
-      </div>
       <ol className="pn-card gd-points" ref={list}>
         {points.map((p, n) => (
           <li key={p.at.key} className={`k-${p.kind}${at === n ? ' on' : ''}`}>
@@ -145,7 +143,7 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
       {guide.terms.length > 0 && (
         <section>
           <h3>{t('Symbols and abbreviations')}</h3>
-          <dl className="pn-card gd-terms">
+          <dl className="gd-terms">
             {guide.terms.map((x, i) => (
               <div key={i}>
                 <dt>

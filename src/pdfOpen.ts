@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api } from './api'
 import type { PageBox, Rect } from './pdfGeometry'
+import { dropLetters } from './pdfLetters'
 import { documentOptions, loadPdfjs, takeWorker } from './pdfjs'
 
 export type OpenPdf = {
@@ -50,6 +51,7 @@ function open(docId: string): Kept {
     users: 0,
     close: () => {
       closed = true
+      void opened.then(o => dropLetters(o.pdf)).catch(() => {})
       void task?.destroy()
     },
   }

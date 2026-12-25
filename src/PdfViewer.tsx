@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { EventBus, PDFViewer as PdfJsViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
 import { api, errorText, type Annotation, type Block, type CreateAnnotationInput, type Doc, type Lang, type PdfPageRects, type UpdateAnnotationInput } from './api'
 import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
@@ -35,6 +35,7 @@ import {
   type Region,
 } from './pdfGeometry'
 import { loadPdfjs } from './pdfjs'
+import { alignLetters } from './pdfLetters'
 import { acquirePdf } from './pdfOpen'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
@@ -722,6 +723,11 @@ export function PdfViewer({
         }
         bus.on('pagerender', drawn)
         bus.on('pagerendered', drawn)
+        bus.on('textlayerrendered', (e: { pageNumber: number; error?: unknown }) => {
+          const page = view.getPageView(e.pageNumber - 1) as { pdfPage?: PDFPageProxy; textLayer?: { div: HTMLElement } } | undefined
+          if (e.error || !page?.pdfPage || !page.textLayer) return
+          void alignLetters(core, pdf, page.pdfPage, page.textLayer.div).catch(() => {})
+        })
         view.setDocument(pdf)
         links.setDocument(pdf, null)
         const before = destroy

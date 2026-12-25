@@ -202,6 +202,35 @@ export function HotPapersView({
                       )}
                       {item.organizations[0] && <span lang="en">{item.organizations[0]}</span>}
                       {item.published && <span>{shortDate(item.published)}</span>}
+                      <div className="hot-card-actions">
+                        {isWorking && <span>{t('Opening…')}</span>}
+                        {item.arxivId && (
+                          <button
+                            type="button"
+                            className={`ui-btn${isSaved ? ' is-saved' : ''}`}
+                            disabled={isSaved || isAdding}
+                            onClick={() => {
+                              setActionErr(null)
+                              onAddZotero(item)
+                            }}
+                          >
+                            {isSaved && <CheckIcon size={13} />}
+                            {isSaved ? t('Saved') : isAdding ? t('Adding…') : t('Add to Zotero')}
+                          </button>
+                        )}
+                        {externalUrl && (
+                          <button type="button" className="ui-btn" onClick={() => onOpenWeb(externalUrl)} title={externalLabel}>
+                            {item.arxivUrl ? 'arXiv' : item.alphaxivUrl ? 'alphaXiv' : 'Hugging Face'}
+                            <ExternalIcon />
+                          </button>
+                        )}
+                        {item.githubUrl && (
+                          <button type="button" className="ui-btn" onClick={() => onOpenWeb(item.githubUrl!)} title={item.githubUrl}>
+                            GitHub{item.githubStars ? ` ${formatCompact(item.githubStars)}` : ''}
+                            <ExternalIcon />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {item.summary && (
@@ -209,46 +238,6 @@ export function HotPapersView({
                         {item.summary}
                       </p>
                     )}
-
-                    <div className="hot-card-actions">
-                      <button
-                        type="button"
-                        className="ui-btn primary"
-                        disabled={isWorking}
-                        onClick={() => {
-                          setActionErr(null)
-                          onOpen(item)
-                        }}
-                      >
-                        {isWorking ? t('Opening…') : t('Open')}
-                      </button>
-                      {item.arxivId && (
-                        <button
-                          type="button"
-                          className={`ui-btn${isSaved ? ' is-saved' : ''}`}
-                          disabled={isSaved || isAdding}
-                          onClick={() => {
-                            setActionErr(null)
-                            onAddZotero(item)
-                          }}
-                        >
-                          {isSaved && <CheckIcon size={13} />}
-                          {isSaved ? t('Saved') : isAdding ? t('Adding…') : t('Add to Zotero')}
-                        </button>
-                      )}
-                      {externalUrl && (
-                        <button type="button" className="ui-btn" onClick={() => onOpenWeb(externalUrl)} title={externalLabel}>
-                          {item.arxivUrl ? 'arXiv' : item.alphaxivUrl ? 'alphaXiv' : 'Hugging Face'}
-                          <ExternalIcon />
-                        </button>
-                      )}
-                      {item.githubUrl && (
-                        <button type="button" className="ui-btn" onClick={() => onOpenWeb(item.githubUrl!)} title={item.githubUrl}>
-                          GitHub{item.githubStars ? ` ${formatCompact(item.githubStars)}` : ''}
-                          <ExternalIcon />
-                        </button>
-                      )}
-                    </div>
                   </div>
                   <div className="hot-votes">
                     {item.hfUpvotes !== null && (

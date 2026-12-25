@@ -455,8 +455,8 @@ table.img-grid-table td.has-img { padding: 4px; }
 
 /* Zotero-first sidebar library */
 .zotero-add-pdf-btn {
-  flex: none; height: 32px; padding: 0 13px; border: 1px solid var(--ink); border-radius: var(--r-1);
-  background: var(--ink); color: var(--on-ink); font-size: var(--fs-3); font-weight: 500; white-space: nowrap;
+  flex: none; height: 28px; padding: 0 11px; border: 1px solid var(--ink); border-radius: var(--r-2);
+  background: var(--ink); color: var(--on-ink); font-size: var(--fs-2); font-weight: 500; white-space: nowrap;
 }
 .zotero-add-pdf-btn:hover:not(:disabled) { filter: brightness(.95); }
 .zotero-cached-dot {
@@ -611,7 +611,7 @@ table.img-grid-table td.has-img { padding: 4px; }
 .effort-pills.compact .effort-pill { border-radius: var(--r-1); }
 .ze-delete-choices { flex-wrap: wrap; gap: 6px; }
 .zotero-empty-trash-btn {
-  height: 32px; padding: 0 12px; border-radius: var(--r-2); font-size: var(--fs-3); font-weight: 500;
+  height: 28px; padding: 0 11px; border-radius: var(--r-2); font-size: var(--fs-2); font-weight: 500;
   border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
   background: var(--paper); color: var(--danger);
 }
@@ -662,7 +662,7 @@ table.img-grid-table td.has-img { padding: 4px; }
 }
 .ze-foot-right { display: flex; align-items: center; gap: 8px; }
 .ze-foot button {
-  height: 32px; padding: 0 13px; border-radius: var(--r-2);
+  height: 28px; padding: 0 11px; border-radius: var(--r-2);
   border: 1px solid var(--line); background: var(--paper);
   font-size: var(--fs-3); font-weight: 500; color: var(--text); white-space: nowrap;
 }
@@ -3044,7 +3044,6 @@ button.bp-task-title:hover { color: var(--accent); }
 
 /* ---- Focus (zen) mode ---- */
 /* ---- Continue reading ---- */
-.continue-ago { margin-left: auto; }
 
 /* ---- Reading board ---- */
 

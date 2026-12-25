@@ -22,7 +22,7 @@ button:is(.ico, .ico-menu).ui-btn.on { background: var(--press); box-shadow: non
 :is(.seg-control, .ann-type-switch, .note-editor-mode) button.ico.ico.ico:hover:not(.on) { background: none; }
 
 /* Beside a field: as tall as the field. */
-:is(.key-row, .test-row) button.ico.ico.ico { width: 36px; height: 36px; border-radius: var(--r-2); }
+:is(.key-row, .test-row) button.ico.ico.ico { width: 30px; height: 30px; border-radius: var(--r-2); }
 .ws-inline-form button.ico.ico.ico { width: 32px; height: 32px; border-radius: var(--r-2); }
 
 /* Small rows */

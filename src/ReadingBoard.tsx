@@ -28,20 +28,18 @@ export function ContinueReading({ papers, onOpen }: { papers: Meta[]; onOpen: (i
   if (!list.length) return null
   return (
     <section className="continue-strip" aria-label={t('Continue reading')}>
-      <div className="continue-title">{t('Continue reading')}</div>
       <div className="continue-cards">
         {list.map(({ id, info }) => {
           const title = known.get(id)?.title ?? info.title ?? id
           const pct = Math.round((info.progress ?? 0) * 100)
           return (
-            <button key={id} type="button" className="continue-card" onClick={() => onOpen(id, title)} title={title}>
+            <button key={id} type="button" className="continue-card" onClick={() => onOpen(id, title)} title={`${title} · ${ago(info.openedAt)}`}>
               <span className="continue-card-title">{title}</span>
               <span className="continue-meta">
                 <span className="continue-bar" aria-hidden="true">
                   <span style={{ width: `${pct}%` }} />
                 </span>
                 <span>{pct}%</span>
-                <span className="continue-ago">{ago(info.openedAt)}</span>
               </span>
             </button>
           )

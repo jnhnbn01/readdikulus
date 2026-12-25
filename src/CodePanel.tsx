@@ -287,7 +287,7 @@ export function CodePanel({ doc, lang, resources, onJump }: { doc: Doc; lang: La
   const count: Record<CodeTab, number> = { links: 0, settings: off, files: 0 }
   return (
     <div className={`gd-panel cl-panel${tab === 'files' ? ' wide' : ''}`}>
-      <div className="pn-card cl-head">
+      <div className="cl-head">
         <button type="button" className="cl-repo" onClick={() => void api.openExternalUrl(repoUrl(map)).catch(() => {})} title={t('Open in the browser')}>
           <RepoIcon repo={map.repo} />
           <span>{map.repo.replace('huggingface.co/', '')}</span>

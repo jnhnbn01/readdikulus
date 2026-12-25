@@ -54,41 +54,41 @@
 
 /* Split view: two sheets, one hairline */
 .split-stage { display: flex; flex: 1 1 auto; min-width: 0; height: 100%; overflow: hidden; }
-.split-sec-head { display: flex; align-items: center; gap: 6px; flex: none; height: 40px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.split-sec-head { display: flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .split-paper-select { flex: 1 1 auto; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); font-weight: 500; color: var(--text); outline: none; text-overflow: ellipsis; }
 .split-paper-select:hover, .split-paper-select:focus { border: 0; background: var(--hover); }
 .split-empty-state { display: grid; place-items: center; height: 100%; padding: 24px; font-size: var(--fs-3); color: var(--muted); text-align: center; text-wrap: balance; }
 
 /* Reading roadmap */
-.roadmap { max-width: 760px; margin: 0 auto; padding: 36px 40px 120px; }
+.roadmap { max-width: 760px; margin: 0 auto; padding: 22px 32px 90px; }
 .rm-top h1 { margin: 0 0 6px; font-size: calc(26px * var(--fz, 1)); font-weight: 600; letter-spacing: -.022em; line-height: 1.28; text-wrap: balance; }
-.rm-stage { position: relative; padding: 0 0 28px 40px; }
+.rm-stage { position: relative; padding: 0 0 18px 34px; }
 .rm-stage::before { content: ''; position: absolute; left: 11px; top: 30px; bottom: 4px; width: 1px; background: var(--line-2); }
-.rm-stage-head { display: flex; gap: 16px; margin-left: -40px; margin-bottom: 4px; }
+.rm-stage-head { display: flex; gap: 10px; margin-left: -34px; margin-bottom: 4px; }
 .rm-num { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .rm-seed-stage .rm-num { background: var(--ink); color: var(--on-ink); }
 .rm-stage ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.rm-card { padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+.rm-card { padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
 .rm-card:last-child { border-bottom: 0; }
 .rm-card-head b { font-family: var(--serif); font-size: var(--fs-4); font-weight: 500; line-height: 1.4; color: var(--text); }
-.rm-actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.rm-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 
 /* ---- Notes, info, AI (in the sidebar) ---- */
 .ann-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; margin: 0 -8px 0 -4px; }
-.ann-ide-head { display: flex; align-items: center; gap: 6px; flex: none; height: auto; padding: 10px 10px 8px 12px; border: 0; background: none; }
-.ann-ide-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 10px 0 14px; border: 0; background: none; }
+.ann-ide-head { display: flex; align-items: center; gap: 6px; flex: none; height: auto; padding: 0 8px 4px 4px; border: 0; background: none; }
+.ann-ide-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 28px; padding: 0 8px 0 10px; border: 0; background: none; }
 .ann-filter-select { height: 26px; margin-left: -5px; padding: 0 4px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); color: var(--text-2); outline: none; }
 .ann-filter-select:hover { background: var(--hover); }
-.ann-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding: 4px 16px 40px; }
-.ann-card { position: relative; padding: 14px 0 14px 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
-.ann-card::before { content: ''; position: absolute; left: 0; top: 17px; bottom: 17px; width: 3px; border-radius: 3px; background: var(--ann-color, #ffd400); }
+.ann-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding: 2px 14px 32px 8px; }
+.ann-card { position: relative; padding: 9px 0 10px 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+.ann-card::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--ann-color, #ffd400); }
 .ann-card:last-child { border-bottom: 0; }
 .ann-card.selected { border-color: var(--line); background: linear-gradient(to right, transparent 3px, var(--accent-soft) 3px); }
 .ann-kind { font-weight: 500; color: var(--text-3); }
 .ann-card-tools { display: flex; gap: 0; margin: -4px -4px -4px auto; opacity: 0; transition: opacity .12s ease; }
 .ann-card:hover .ann-card-tools, .ann-card:focus-within .ann-card-tools, .note-card:hover .ann-card-tools, .note-card:focus-within .ann-card-tools, .ann-card.selected .ann-card-tools { opacity: 1; }
-.ann-quote { margin: 5px 0 0; padding: 0; border-radius: 0; background: none; font-family: var(--serif); font-size: calc(14px * var(--fz, 1)); line-height: 1.55; color: var(--text); cursor: pointer; }
-.ann-comment { margin: 7px 0 0; font-size: var(--fs-3); line-height: 1.55; color: var(--text-2); white-space: pre-wrap; }
+.ann-quote { margin: 2px 0 0; padding: 0; border-radius: 0; background: none; font-family: var(--serif); font-size: calc(14px * var(--fz, 1)); line-height: 1.55; color: var(--text); cursor: pointer; }
+.ann-comment { margin: 4px 0 0; font-size: var(--fs-3); line-height: 1.55; color: var(--text-2); white-space: pre-wrap; }
 .ann-area-note { margin-top: 6px; font-size: var(--fs-2); font-style: normal; color: var(--muted); }
 .ann-add-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); white-space: nowrap; }
 .ann-add-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }

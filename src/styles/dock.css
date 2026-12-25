@@ -3,12 +3,12 @@
  * shows it is on with a quiet fill, and groups are told apart by space.
  */
 .reader-dock-wrap, .ws-dock-wrap {
-  position: absolute; bottom: 16px; transform: translateX(-50%); z-index: 15;
+  position: absolute; bottom: 12px; transform: translateX(-50%); z-index: 15;
   display: flex; flex-direction: column; align-items: center; gap: 8px; overflow: visible; pointer-events: none;
 }
 .reader-dock-wrap {
   left: calc((100% - var(--right-panels-w, 0px)) / 2);
-  bottom: calc(16px + var(--bottom-h, 0px));
+  bottom: calc(12px + var(--bottom-h, 0px));
   max-width: calc(100% - var(--right-panels-w, 0px) - 20px);
   transition: left .16s ease, max-width .16s ease;
 }
@@ -16,7 +16,7 @@
 .reader-dock-wrap > *, .ws-dock-wrap > * { pointer-events: auto; }
 
 .reader-dock {
-  position: relative; display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 5px;
+  position: relative; display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 4px;
   border-radius: 999px; background: var(--paper); box-shadow: var(--shadow);
   transition: width .28s cubic-bezier(.22, 1, .36, 1), padding .24s ease, border-radius .24s ease;
   animation: dock-in .18s ease-out;
@@ -24,9 +24,9 @@
 /* See-through like the rest of the frame, but never so much that the paper's words mix with its own:
    what is behind is blurred, and the dock keeps at least half its colour. */
 :root.glass .reader-dock { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
-.reader-dock.is-ask { padding: 5px 6px 5px 14px; min-height: 42px; }
-.dock-tools { display: flex; align-items: center; gap: 4px; min-width: 0; animation: dock-tools-restore .3s cubic-bezier(.22, 1, .36, 1); }
-.reader-dock-scroll { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.reader-dock.is-ask { padding: 4px 5px 4px 13px; min-height: 36px; }
+.dock-tools { display: flex; align-items: center; gap: 2px; min-width: 0; animation: dock-tools-restore .3s cubic-bezier(.22, 1, .36, 1); }
+.reader-dock-scroll { display: flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .reader-dock-scroll::-webkit-scrollbar { display: none; }
 .reader-dock-scroll > * { flex: none; }
 .reader-dock-scroll.fade-left { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px); mask-image: linear-gradient(to right, transparent 0, #000 22px); }
@@ -44,7 +44,7 @@
 .reader-dock .progress > button, .reader-dock .progress > .start > button, .reader-dock .dock-btn,
 .reader-dock .dock-easy-toggle, .dock-ai-trigger, .prompt-fb-trigger.in-dock {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  min-width: 0; height: 32px; padding: 0 11px; border: 0; border-radius: 999px; background: none;
+  min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: none;
   font-size: var(--fs-2); font-weight: 500; color: var(--text-2); white-space: nowrap;
   transition: background .14s ease, color .14s ease, opacity .14s ease;
 }
@@ -60,7 +60,7 @@
 .reader-dock .progress > button:disabled, .reader-dock .dock-btn:disabled, .reader-dock .dock-easy-toggle:disabled,
 .dock-ai-trigger:disabled, .reader-dock .mode-switch.disabled { opacity: .32; cursor: default; pointer-events: none; }
 .reader-dock .view-switch-icons button.icon, .reader-dock .cols-switch button.icon, .dock-icon-seg button.icon,
-.reader-dock .dock-icon-btn, .dock-ai-trigger, .prompt-fb-trigger.in-dock { width: 32px; padding: 0; }
+.reader-dock .dock-icon-btn, .dock-ai-trigger, .prompt-fb-trigger.in-dock { width: 30px; padding: 0; }
 .reader-dock .dock-btn.dock-icon-btn { padding: 0; }
 .reader-dock .dock-icon-btn svg { flex: none; }
 .reader-dock .view-switch-icons button.icon svg { display: block; }
@@ -82,17 +82,17 @@
 .reader-dock.is-tight .dock-icon-btn, .reader-dock.is-tight .dock-ai-trigger { width: 29px; }
 
 /* How the paper is shown: a tray whose plate slides to the chosen view, --i of three. */
-.reader-dock .dock-seg { position: relative; gap: 0; padding: 3px; background: var(--hover); }
+.reader-dock .dock-seg { position: relative; gap: 0; padding: 2px; background: var(--hover); }
 .dock-seg::before {
-  content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 999px;
+  content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3); border-radius: 999px;
   background: var(--paper); box-shadow: var(--shadow-1); transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .26s var(--ease-out);
 }
-.reader-dock .dock-seg button.icon { position: relative; width: 36px; height: 26px; color: var(--text-3); }
+.reader-dock .dock-seg button.icon { position: relative; width: 34px; height: 24px; color: var(--text-3); }
 .reader-dock .dock-seg button.icon:hover:not(.on):not(:disabled), .reader-dock .dock-seg button.icon.on { background: none; color: var(--text); }
 
 /* Text fields inside a dock */
 .dock-search-box {
-  position: relative; display: inline-flex; align-items: center; gap: 6px; width: 150px; height: 32px; padding: 0 10px;
+  position: relative; display: inline-flex; align-items: center; gap: 6px; width: 150px; height: 28px; padding: 0 10px;
   border-radius: 999px; background: var(--hover); color: var(--muted); transition: width .16s ease;
 }
 .dock-search-box:focus-within { width: 196px; color: var(--text); }
@@ -102,16 +102,16 @@
 .dock-search-box input { font-size: var(--fs-2); }
 .dock-search-box input::placeholder, .dock-ask-bar input::placeholder, .ai-dock-composer textarea::placeholder { color: var(--placeholder); }
 .dock-search-clear, .dock-ask-close { flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
-.dock-ask-close { width: 28px; height: 28px; }
+.dock-ask-close { width: 26px; height: 26px; }
 .dock-search-clear:hover, .dock-ask-close:hover { background: var(--press); color: var(--text); }
 
 /* The dock turned into a question box, and the thread above it */
-.dock-ask-bar { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; min-width: 0; animation: dock-morph-expand .32s cubic-bezier(.22, 1, .36, 1); will-change: clip-path, transform, opacity; }
+.dock-ask-bar { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; min-width: 0; animation: dock-morph-expand .32s cubic-bezier(.22, 1, .36, 1); will-change: clip-path, transform, opacity; }
 .dock-ask-logo { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
 .dock-ask-bar input { height: 28px; padding: 0 2px; }
-.dock-ask-send { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); transition: opacity .12s ease; }
+.dock-ask-send { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); transition: opacity .12s ease; }
 .dock-ask-send:disabled { opacity: .25; }
-.dock-ask-chip { flex: none; height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text-2); font-size: var(--fs-2); font-weight: 500; white-space: nowrap; }
+.dock-ask-chip { flex: none; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--hover); color: var(--text-2); font-size: var(--fs-2); font-weight: 500; white-space: nowrap; }
 .dock-ask-chip:hover:not(:disabled) { background: var(--press); color: var(--text); }
 .dock-chat {
   width: min(560px, calc(100vw - 80px)); max-height: min(520px, calc(100vh - 150px)); display: flex; flex-direction: column; overflow: hidden;
@@ -185,8 +185,8 @@
 .edge-toc-bm-x:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
 /* ---- Translation progress, top right ---- */
-.tr-dock { position: fixed; right: 24px; top: 62px; z-index: 25; width: 304px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); transition: right .18s ease; }
-.tr-dock.shifted { right: calc(var(--right-panels-w) + 24px); }
+.tr-dock { position: fixed; right: 20px; top: 52px; z-index: 25; width: 304px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); transition: right .18s ease; }
+.tr-dock.shifted { right: calc(var(--right-panels-w) + 20px); }
 .tr-dock-pill { width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 999px; font-size: var(--fs-2); font-weight: 500; color: var(--text); }
 .tr-dock-pill-text { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tr-dock-head, .tr-dock-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
