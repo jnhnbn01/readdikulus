@@ -17,16 +17,16 @@ button:is(.ico, .ico-menu) { border-radius: var(--r-1); transition: background .
 button:is(.ico, .ico-menu).ui-btn.on { background: var(--press); box-shadow: none; color: var(--text); }
 
 /* In a segmented control the slider is the state. */
-:is(.seg-control, .ann-type-switch, .note-editor-mode) button.ico.ico.ico { width: 32px; height: 26px; }
-:is(.ann-type-switch, .note-editor-mode) button.ico.ico.ico { width: 28px; height: 22px; }
-:is(.seg-control, .ann-type-switch, .note-editor-mode) button.ico.ico.ico:hover:not(.on) { background: none; }
+:is(.seg-control, .ann-type-switch) button.ico.ico.ico { width: 32px; height: 26px; }
+:is(.ann-type-switch) button.ico.ico.ico { width: 28px; height: 22px; }
+:is(.seg-control, .ann-type-switch) button.ico.ico.ico:hover:not(.on) { background: none; }
 
 /* Beside a field: as tall as the field. */
 :is(.key-row, .test-row) button.ico.ico.ico { width: 30px; height: 30px; border-radius: var(--r-2); }
 .ws-inline-form button.ico.ico.ico { width: 32px; height: 32px; border-radius: var(--r-2); }
 
 /* Small rows */
-:is(.ann-pop-acts, .ann-ide-bar, .hp-actions, .bp-task, .bp-log-body, .bp-head-right, .syn-hl-top, .key-saved, .za-col-head, .about-ext-row, .storage-foot, .field-head) button.ico.ico.ico { width: 26px; height: 26px; }
+:is(.ann-pop-acts, .note-bar, .ann-ide-bar, .hp-actions, .bp-task, .bp-log-body, .bp-head-right, .syn-hl-top, .key-saved, .za-col-head, .about-ext-row, .storage-foot, .field-head) button.ico.ico.ico { width: 26px; height: 26px; }
 :is(.rm-code-head, .tr-dock-foot, .sc-group-head, .zotero-offline-bar, .zotero-batch-tag-form, .gd-making) button.ico.ico.ico { width: 24px; height: 24px; }
 .ann-pop-acts button.ico.on { background: var(--press); color: var(--text); }
 .rm-code-head button.ico { margin: -3px -4px -3px auto; }

@@ -1212,7 +1212,7 @@ export function ZoteroCollectionsNav({
               ) : (
                 <div
                   className={`zotero-col-row${isZoteroView && selectedCol === c.key ? ' active' : ''}${isDrop ? ' drop-over' : ''}`}
-                  style={{ paddingLeft: `${4 + c.depth * 14}px` }}
+                  style={{ paddingLeft: `${6 + c.depth * 14}px` }}
                   onDragOver={e => handleDragOverCol(e, c.key)}
                   onDragLeave={() => dropTarget === c.key && setDropTarget(null)}
                   onDrop={e => void handleDropOnCol(e, c.key)}

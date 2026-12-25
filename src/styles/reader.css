@@ -61,7 +61,7 @@
 
 /* Reading roadmap */
 .roadmap { max-width: 760px; margin: 0 auto; padding: 22px 32px 90px; }
-.rm-top h1 { margin: 0 0 6px; font-size: calc(26px * var(--fz, 1)); font-weight: 600; letter-spacing: -.022em; line-height: 1.28; text-wrap: balance; }
+.rm-top h1 { margin: 0 0 6px; font-family: var(--serif); font-size: calc(26px * var(--fz, 1)); font-weight: 600; letter-spacing: -.022em; line-height: 1.28; text-wrap: balance; }
 .rm-stage { position: relative; padding: 0 0 18px 34px; }
 .rm-stage::before { content: ''; position: absolute; left: 11px; top: 30px; bottom: 4px; width: 1px; background: var(--line-2); }
 .rm-stage-head { display: flex; gap: 10px; margin-left: -34px; margin-bottom: 4px; }
@@ -75,8 +75,8 @@
 
 /* ---- Notes, info, AI (in the sidebar) ---- */
 .ann-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; margin: 0 -8px 0 -4px; }
-.ann-ide-head { display: flex; align-items: center; gap: 6px; flex: none; height: auto; padding: 0 8px 4px 4px; border: 0; background: none; }
-.ann-ide-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 28px; padding: 0 8px 0 10px; border: 0; background: none; }
+/* In a narrow sidebar the actions go to a line of their own. */
+.ann-ide-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; flex: none; min-height: 28px; height: auto; padding: 0 8px 0 10px; border: 0; background: none; }
 .ann-filter-select { height: 26px; margin-left: -5px; padding: 0 4px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); color: var(--text-2); outline: none; }
 .ann-filter-select:hover { background: var(--hover); }
 .ann-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding: 2px 14px 32px 8px; }
@@ -86,10 +86,12 @@
 .ann-card.selected { border-color: var(--line); background: linear-gradient(to right, transparent 3px, var(--accent-soft) 3px); }
 .ann-kind { font-weight: 500; color: var(--text-3); }
 .ann-card-tools { display: flex; gap: 0; margin: -4px -4px -4px auto; opacity: 0; transition: opacity .12s ease; }
-.ann-card:hover .ann-card-tools, .ann-card:focus-within .ann-card-tools, .note-card:hover .ann-card-tools, .note-card:focus-within .ann-card-tools, .ann-card.selected .ann-card-tools { opacity: 1; }
+.ann-card:hover .ann-card-tools, .ann-card:focus-within .ann-card-tools, .ann-card.selected .ann-card-tools { opacity: 1; }
 .ann-quote { margin: 2px 0 0; padding: 0; border-radius: 0; background: none; font-family: var(--serif); font-size: calc(14px * var(--fz, 1)); line-height: 1.55; color: var(--text); cursor: pointer; }
 .ann-comment { margin: 4px 0 0; font-size: var(--fs-3); line-height: 1.55; color: var(--text-2); white-space: pre-wrap; }
-.ann-area-note { margin-top: 6px; font-size: var(--fs-2); font-style: normal; color: var(--muted); }
+.ann-area-link { margin-top: 6px; cursor: pointer; }
+.ann-area.empty { height: 1px; }
+.ann-area img { display: block; max-width: 100%; max-height: 220px; border-radius: var(--r-1); box-shadow: 0 0 0 .5px var(--line-2); }
 .ann-add-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); white-space: nowrap; }
 .ann-add-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .ann-empty { padding: 48px 20px; text-align: center; font-size: var(--fs-3); line-height: 1.6; color: var(--muted); text-wrap: balance; }
@@ -99,16 +101,61 @@
 .ann-pop { position: fixed; z-index: 44; display: flex; flex-direction: column; gap: 9px; width: min(320px, calc(100vw - 24px)); padding: 12px 14px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-3); color: var(--text); animation: ann-pop-in .14s cubic-bezier(.22, 1, .36, 1); }
 .ann-pop-quote { margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--ann-color, var(--accent)); border-radius: 0; background: none; font-family: var(--serif); font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ann-pop-note.empty { font-size: var(--fs-2); font-style: normal; color: var(--muted); }
-.note-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
-.note-card { transition: box-shadow .3s ease, background .3s ease; }
-.note-card.shown { border-radius: var(--r-1); background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); }
-.note-md-preview .rm-h { margin: 2px 0 4px; font-size: var(--fs-3); font-weight: 600; }
-.note-md-preview .rm-p { margin: 0 0 6px; }
-.note-md-preview > :last-child { margin-bottom: 0; }
-.note-list > .note-editor { margin: 10px 0; }
-.note-list { display: flex; flex-direction: column; gap: 0; }
-.note-editor { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 0; border-radius: var(--r-3); background: var(--side); }
-.note-editor textarea { width: 100%; min-height: 120px; padding: 9px 11px; border: 0; border-radius: var(--r-1); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text); font-family: var(--mono); font-size: var(--fs-2); line-height: 1.55; resize: vertical; outline: none; }
+.notes-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.notes-panel .ann-ide-bar { padding: 0 8px 0 12px; }
+.notes-panel .ann-add-btn:first-child { margin-left: -4px; }
+.notes-panel .ann-list { gap: 6px; padding: 4px 12px 40px; }
+/* A note in the list is a card with its first line and the start of the rest; a click opens it over the whole panel. */
+.note-card { position: relative; display: flex; flex-direction: column; flex: none; padding: 9px 12px 7px; border-radius: var(--r-2); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow .14s ease; }
+.note-card:hover { box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-1); }
+.note-card-title { overflow: hidden; padding: 0; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: var(--fs-3); font-weight: 600; line-height: 1.45; color: var(--text); }
+.note-card-rest { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 0; font-family: var(--serif); font-size: var(--fs-2); line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }
+.note-card-head { display: flex; align-items: center; gap: 6px; min-height: 22px; margin: 2px -6px 0 0; font-size: var(--fs-1); color: var(--muted); }
+.note-card-meta { margin-right: auto; }
+.note-card-head .ann-card-icon-btn { opacity: 0; width: 22px; height: 22px; }
+.note-card:hover .ann-card-icon-btn, .note-card:focus-within .ann-card-icon-btn { opacity: 1; }
+.note-bar { display: flex; align-items: center; gap: 2px; flex: none; min-height: 28px; padding: 0 8px; }
+.note-bar-name { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); color: var(--muted); }
+.note-page { flex: 1; min-height: 0; overflow-y: auto; }
+.note-open .live-md { box-sizing: border-box; min-height: 100%; padding: 6px 16px 40px; }
+
+.ann-kind, .ann-page { flex: none; white-space: nowrap; }
+
+/* Markdown written where it is read (liveEditor): rendered, with the marks of what the cursor touches written out. */
+.live-md { gap: 0; font-family: var(--serif); font-size: var(--fs-3); line-height: 1.65; }
+.live-md { position: relative; outline: none; cursor: text; caret-color: var(--accent); }
+.live-md[data-empty]::before { content: attr(data-placeholder); position: absolute; padding: 1px 0; color: var(--placeholder); pointer-events: none; }
+.lm-line { min-width: 0; padding: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lm-block { padding: 5px 0; white-space: normal; }
+.lm-rule { padding: .55em 0; }
+.lm-h1, .lm-h2, .lm-h3, .lm-h4 { font-weight: 600; line-height: 1.4; }
+.lm-h1 { padding: 6px 0 3px; font-size: 1.36em; }
+.lm-h2 { padding: 5px 0 2px; font-size: 1.18em; }
+.lm-h3 { padding: 4px 0 1px; font-size: 1.06em; }
+.live-md > .lm-line:first-child { padding-top: 1px; }
+.lm-item { position: relative; padding-left: calc(var(--in, 0em) + 1.5em); }
+.lm-item:not(.lm-bare)::before { content: attr(data-mark); position: absolute; left: var(--in, 0em); min-width: 1em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lm-item.lm-bare { padding-left: .4em; }
+.lm-quote { padding: 1px 0 1px 12px; border-left: 3px solid var(--accent); color: var(--text-2); }
+.lm-mk { color: var(--muted); font-weight: 400; font-style: normal; }
+.lm-raw, .lm-code { font-family: var(--mono); font-size: .9em; }
+.lm-source { color: var(--text-2); }
+.lm-link { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
+.lm-link[title] { cursor: pointer; }
+.live-md .rm-quote, .live-md .rm-table { font-size: inherit; }
+/* A wide table is moved sideways, not squeezed until its words break. */
+.live-md .rm-table-wrap { overflow-x: auto; }
+.live-md .rm-table { font-size: var(--fs-2); }
+.live-md .rm-table :is(th, td) { white-space: nowrap; overflow-wrap: normal; word-break: normal; padding: 5px 9px; }
+.rm-picture { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-1); background: #fff; }
+.rm-picture-name { color: var(--muted); font-style: italic; }
+.live-md .rm-code-head { font-family: var(--sans); }
+
+/* The large view of a note. */
+.note-dialog { display: flex; flex-direction: column; width: min(880px, 100%); height: calc(100vh - 48px); padding: 0; overflow: hidden; }
+.note-dialog .note-bar { flex: none; padding: 10px 12px 8px 20px; }
+.note-dialog .ann-error { margin: 0 20px 8px; }
+.note-dialog .live-md { box-sizing: border-box; min-height: 100%; max-width: 720px; margin: 0 auto; padding: 14px 32px 30vh; font-size: calc(var(--fs-4) * 1.08); line-height: 1.75; }
 .ann-undo-toast { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 9px 16px; border: 0; border-radius: 999px; background: var(--ink); color: var(--on-ink); box-shadow: var(--shadow); font-size: var(--fs-2); font-weight: 500; animation: toast-pop .16s ease-out; pointer-events: none; }
 
 .rm-actions .zotero-add-hit { height: 28px; padding: 0 4px; font-size: var(--fs-2); color: var(--text-2); }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4
+- **Notes, Written Where You Read Them**: notes have a tab of their own in the right sidebar. The list shows short cards, and a click opens a note over the whole sidebar, or in a large view. Markdown is rendered as you type, and only the part your cursor touches shows its marks.
+- **Add to the Note**: while a note is open, every figure, table and equation has a button that puts it into the note, under the line your cursor was in. Tables stay tables and equations stay LaTeX. Pictures and tables are saved in the Zotero note as well.
+- **Text Boxes and Area Boxes in the PDF**: two new buttons in the dock put a text box on the page, or a frame around a part of it with a memo. Click a box to change its colour, move it or resize it: the corners of a text box scale its letters, its sides change the width. Both are Zotero's own annotations and sync in both directions, and the Annotation tab shows a picture of each area.
+- **Page and Zoom**: the page number and zoom moved from the dock to a small pill at the top right of the PDF. It is as see-through as the dock, following Settings → Window transparency.
+- **Left Sidebar**: Library, Outline, Annotation and Info are four tabs of their own, drawn as icons with the open one named.
+- **Narrower Sidebars**: both sidebars can be made narrower. When there is no room for the open tab's name, only its icon is left, and the narrowest width no longer depends on which tab is open.
+- **Type**: titles, collections, outlines and annotations in the sidebars are set in the serif of the paper titles. Tags, short labels and the Info tab's collections stay as they were, and the collection lists are more compact.
+- **Fixed, Notes**: a citation or quoted highlight from Zotero keeps its place when something is put in or taken out before it. Tables written in Markdown no longer reach Zotero as plain lines.
+- **Fixed, Layout**: the checkboxes in the library and the arXiv search bar are back in their places.
+
 ## 1.3.8.1
 - **A More Compact Layout**: rows that did one job together now share a line, and boxes that only added frames are gone. The look and the text sizes are unchanged.
 - **Library**: the title, search, filters and buttons are on one line, *Continue reading* is one slim card per paper, and more papers fit on the screen. In a long library, rows now grow with the text size instead of cutting it off.

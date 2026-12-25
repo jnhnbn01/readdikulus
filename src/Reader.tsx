@@ -15,7 +15,7 @@ import { CheckIcon, CloseIcon, ExternalIcon } from './Icons'
 import { pictureToPng } from './pdfCrop'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
-import { askAboutBlock, BlockCopy, blockTools, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
+import { askAboutBlock, BlockCopy, blockForNote, blockTools, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
 import { HoverPreview } from './HoverPreview'
 import { TextMarks, usePaperMarks } from './PaperMarks'
 import { GlossaryTerms } from './GlossaryTerms'
@@ -486,6 +486,7 @@ const BlockView = memo(function BlockView({
             title={t('Copy equation')}
             options={equationCopies([block], paperId ? { docId: paperId, indices: [blockIndex] } : null)}
             code={paperId ? { docId: paperId, index: blockIndex } : null}
+            note={() => blockForNote([block], math, paperId ? { docId: paperId, indices: [blockIndex] } : null, () => Promise.all(equationPictures([block]).map(pictureToPng)))}
             ask={{
               label: t('Ask AI about this equation'),
               run: () =>
@@ -504,6 +505,7 @@ const BlockView = memo(function BlockView({
           <SideTools block={block} blockIndex={blockIndex} math={math} />
           <BlockCopy
             title={t('Figure')}
+            note={() => blockForNote([block], math, null, () => Promise.all(block.images.map(pictureToPng)))}
             // One in several pieces is copied piece by piece, enlarged.
             options={
               block.images.length === 1 && (!web || web.has(blockIndex))
@@ -581,6 +583,7 @@ const BlockView = memo(function BlockView({
           {!isLinkIconTable && !hasImages && (
             <BlockCopy
               title={t('Copy table')}
+              note={() => blockForNote([block], math, null, async () => [])}
               options={[
                 { label: 'LaTeX', text: () => tableToLatex(block.rows, math, block.caption?.sentences.join(' ')) },
                 { label: 'Markdown', text: () => tableToMarkdown(block.rows, math) },
@@ -1470,7 +1473,7 @@ export function Reader({
         setFindFocus(n => n + 1)
       } else if (pane !== 'right' && modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
         const tag = (document.activeElement as HTMLElement | null)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement as HTMLElement | null)?.isContentEditable) return
         const targetKey = hoveredKeyRef.current || anchor.current?.s
         if (targetKey) {
           e.preventDefault()
@@ -1482,7 +1485,7 @@ export function Reader({
           (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowLeft'))
       ) {
         const tag = (document.activeElement as HTMLElement | null)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement as HTMLElement | null)?.isContentEditable) return
         e.preventDefault()
         returnFromJump()
       }

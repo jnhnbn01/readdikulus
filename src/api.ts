@@ -342,6 +342,9 @@ export type AnnotationPosition = {
   width?: number
   /** Rectangles on page pageIndex + 1 for a highlight that runs over a page break. */
   nextPageRects?: [number, number, number, number][]
+  /** Text boxes only: the size of the letters in points, and how far the box is turned in degrees. */
+  fontSize?: number
+  rotation?: number
 }
 
 export type TextAnchor = {
@@ -392,6 +395,8 @@ export type UpdateAnnotationInput = {
   comment?: string
   text?: string
   tags?: string[]
+  /** Where a box, an area or a sticky note was moved to. */
+  position?: AnnotationPosition | null
 }
 
 export type SyncSummary = {
@@ -731,6 +736,9 @@ export const api = {
     invoke<PaperNote>('paper_note_save', { docId, noteId, markdown }),
   paperNoteDelete: (docId: string, noteId: string) =>
     invoke<void>('paper_note_delete', { docId, noteId }),
+  /** Keeps a picture (a data URL) for a note; the name is what the note calls it by. */
+  notePictureAdd: (data: string) => invoke<string>('note_picture_add', { data }),
+  notePicture: (id: string) => invoke<string>('note_picture', { id }),
   // Browser Capture Connector
   installBrowserConnector: () => invoke<string>('install_browser_connector'),
   // Global Full-Text Search

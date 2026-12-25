@@ -4,10 +4,12 @@ import { api } from './api'
 import { copyText } from './clipboard'
 import { highlightCode } from './highlightCode'
 import { t } from './i18n'
+import { isPicture, isTableSep } from './markdownLines'
+import { NOTE_PICTURE, notePicture, withoutPictures } from './notePictures'
 import { esc, tex } from './render'
 
 /** Matches grounded citation chips like `[§3.2]`, `[Sec. 3.2]`, `[Eq. 4]`, `[Eq. (4)]`, `[Table 2]`, `[Fig. 3]`, `[그림 2]`, `[표 1]`, `[식 4]`, `[3.2절]`, `[Appendix A]`, `[p. 5]`. */
-const GROUNDED_CITE_RE =
+export const GROUNDED_CITE_RE =
   /\[((?:§\s*(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)|(?:Sec(?:tion)?s?\.?|Appendix|App\.?|부록)\s+(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)|(?:\d+(?:\.\d+)*)절|(?:Eq(?:uation)?s?\.?|수?식)\s*\(?\d+(?:\.\d+)?\)?|(?:Fig(?:ure)?s?\.?|그림|Tab(?:le)?s?\.?|표)\s*[A-Z]?\d+(?:[.-]\d+)?|p\.?\s*\d+))\]/gi
 
 /** Renders inline Markdown + KaTeX (`$...$`, `\(...\)`) + clickable grounded citation chips. */
@@ -19,7 +21,8 @@ function renderInline(raw: string, onJumpRef?: boolean): string {
     return `\uE010${i}\uE011`
   }
 
-  let s = raw
+  // A picture within a line is named only.
+  let s = withoutPictures(raw, '$1')
   // 1. Inline code spans first so math/markdown inside code isn't touched.
   s = s.replace(/`([^`\n]+)`/g, (_m, body: string) => stash(`<code class="rm-icode">${esc(body)}</code>`))
 
@@ -72,16 +75,12 @@ type MdBlock =
   | { kind: 'table'; headers: string[]; rows: string[][] }
   | { kind: 'quote'; alert?: 'NOTE' | 'TIP' | 'WARNING' | 'IMPORTANT'; lines: string[] }
   | { kind: 'hr' }
-
-function isTableSep(line: string): boolean {
-  const t = line.trim()
-  if (!t.includes('-')) return false
-  return /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(t)
-}
+  | { kind: 'image'; name: string; id: string }
 
 function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
-  return trimmed.split('|').map(c => c.trim())
+  const trimmed = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
+  // `\|` is a bar within a cell.
+  return trimmed.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'))
 }
 
 /**
@@ -147,6 +146,15 @@ function parseMarkdown(text: string): MdBlock[] {
       }
       if (buf.length) blocks.push({ kind: 'math', expr: buf.join('\n').trim() })
       continue
+    }
+
+    if (isPicture(trimmed)) {
+      const [, name, id] = NOTE_PICTURE.exec(trimmed) ?? []
+      if (id) {
+        blocks.push({ kind: 'image', name: name ?? '', id })
+        i++
+        continue
+      }
     }
 
     // Horizontal rule
@@ -225,6 +233,7 @@ function parseMarkdown(text: string): MdBlock[] {
       const next = lines[i]!.trim()
       if (
         !next ||
+        isPicture(next) ||
         /^```/.test(next) ||
         next.startsWith('$$') ||
         next.startsWith('\\[') ||
@@ -243,6 +252,19 @@ function parseMarkdown(text: string): MdBlock[] {
   }
 
   return blocks
+}
+
+/** A picture of a note; its name stands in until it is here, or when it cannot be had. */
+function NotePicture({ id, name }: { id: string; name: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let on = true
+    notePicture(id).then(url => on && setSrc(url), () => on && setSrc(null))
+    return () => {
+      on = false
+    }
+  }, [id])
+  return src ? <img className="rm-picture" src={src} alt={name} draggable={false} /> : <span className="rm-picture-name">{name || t('Image')}</span>
 }
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
@@ -387,6 +409,8 @@ export const RichMarkdown = memo(function RichMarkdown({
                 />
               </blockquote>
             )
+          case 'image':
+            return <NotePicture key={i} id={b.id} name={b.name} />
           case 'hr':
             return <hr key={i} className="rm-hr" />
         }

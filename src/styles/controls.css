@@ -206,23 +206,23 @@ select {
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Segments: a recessed track with a paper thumb */
-.seg-control, .ann-panel-tabs, .effort-pills, .ann-type-switch, .note-editor-mode {
+.seg-control, .ann-panel-tabs, .effort-pills, .ann-type-switch {
   display: inline-flex; align-items: center; gap: 1px; flex: none; padding: 2px; border: 0; border-radius: var(--r-2); background: var(--hover);
 }
-.seg-control button, .ann-panel-tabs button, .effort-pill, .ann-type-switch button, .note-editor-mode button {
+.seg-control button, .ann-panel-tabs button, .effort-pill, .ann-type-switch button {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 10px;
   border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); font-weight: 500; color: var(--text-3); white-space: nowrap;
   transition: background .14s ease, color .14s ease;
 }
-.seg-control button:hover:not(.on), .ann-panel-tabs button:hover:not(.on), .effort-pill:hover:not(.on), .ann-type-switch button:hover:not(.on), .note-editor-mode button:hover:not(.on) { color: var(--text); }
-.seg-control button.on, .ann-panel-tabs button.on, .effort-pill.on, .ann-type-switch button.on, .note-editor-mode button.on { background: var(--paper); box-shadow: var(--shadow-1); color: var(--text); }
+.seg-control button:hover:not(.on), .ann-panel-tabs button:hover:not(.on), .effort-pill:hover:not(.on), .ann-type-switch button:hover:not(.on) { color: var(--text); }
+.seg-control button.on, .ann-panel-tabs button.on, .effort-pill.on, .ann-type-switch button.on { background: var(--paper); box-shadow: var(--shadow-1); color: var(--text); }
 .seg-control button.icon-seg { width: 30px; padding: 0; }
 .ann-panel-tabs { width: 100%; }
 .ann-panel-tabs button { flex: 1 1 0; min-width: 0; padding: 0 6px; }
 .effort-pills { width: 100%; overflow-x: auto; scrollbar-width: none; }
 .effort-pills::-webkit-scrollbar { display: none; }
 .effort-pill { flex: 1 1 0; min-width: max-content; padding: 0 9px; }
-.ann-type-switch button, .note-editor-mode button { height: 22px; padding: 0 8px; font-size: var(--fs-1); }
+.ann-type-switch button { height: 22px; padding: 0 8px; font-size: var(--fs-1); }
 
 /* Switch */
 .ui-switch { position: relative; flex: none; display: inline-flex; align-items: center; width: 38px; height: 22px; padding: 2px; border: 0; border-radius: 999px; background: var(--rule); transition: background .16s ease; }

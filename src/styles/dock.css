@@ -74,8 +74,8 @@
 .dock-zoom-group button.zoom-pct { min-width: 46px; font-variant-numeric: tabular-nums; }
 .dock-badge-count { font-size: var(--fs-1); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted); }
 
-/* Beside a wide side panel: the zoom goes (⌘+ and ⌘− still do it), and everything moves closer. */
-.reader-dock.is-tight .pdf-zoom, .reader-dock.is-tight .dock-sep { display: none; }
+/* Beside a wide side panel everything moves closer. */
+.reader-dock.is-tight .dock-sep { display: none; }
 .reader-dock.is-tight .reader-dock-scroll { gap: 2px; }
 .reader-dock.is-tight .dock-pdf { padding: 0 4px; }
 .reader-dock.is-tight .dock-seg button.icon { width: 30px; }

@@ -560,7 +560,7 @@ table.img-grid-table td.has-img { padding: 4px; }
 .ann-composer-btns button.primary, .ann-edit-actions button.primary {
   border-color: var(--ink); background: var(--ink); color: var(--on-ink);
 }
-.ann-card-head { display: flex; align-items: center; gap: 6px; font-size: var(--fs-1); color: var(--muted); }
+.ann-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-1); color: var(--muted); }
 .ann-page { font-variant-numeric: tabular-nums; }
 .ann-state { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); flex: none; }
 .ann-state.synced { background: var(--accent); }
@@ -651,8 +651,8 @@ table.img-grid-table td.has-img { padding: 4px; }
   display: flex; flex-direction: column; gap: 1px;
 }
 .ze-col-check {
-  display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--r-1);
-  font-size: var(--fs-3); color: var(--text); cursor: pointer;
+  display: flex; align-items: center; gap: 7px; padding: 2px 8px; border-radius: var(--r-1);
+  font-size: var(--fs-2); color: var(--text); cursor: pointer;
 }
 .ze-col-check:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .ze-col-check input { width: auto; height: auto; accent-color: var(--accent); margin: 0; }
@@ -1007,12 +1007,6 @@ table.img-grid-table td.has-img { padding: 4px; }
 /* Batch action bar */
 
 /* Duplicate Detection & Merge Cards */
-.zotero-dup-card {
-  border-radius: var(--r-3);
-  border: 1px solid var(--line);
-  background: var(--paper);
-  overflow: hidden;
-}
 
 /* ---- v0.8.5: PDF Direct Annotations, Rich Child Notes, Browser Capture, Conflict, ⌘K, Compare & Glossary ---- */
 
@@ -1033,38 +1027,6 @@ table.img-grid-table td.has-img { padding: 4px; }
 .ann-tab-n {
   font-size: var(--fs-1);
   opacity: 0.72;
-}
-.note-editor-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.note-editor-label {
-  font-size: var(--fs-2);
-  font-weight: 600;
-  color: var(--text);
-}
-.note-editor-preview {
-  min-height: 100px;
-  padding: 8px 10px;
-  border-radius: var(--r-1);
-  border: 1px solid var(--line);
-  background: var(--bg);
-}
-.note-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-1);
-  color: var(--muted);
-}
-.note-card-meta { margin-right: auto; }
-.note-md-preview {
-  font-size: var(--fs-3);
-  line-height: 1.55;
-  color: var(--text);
-  word-break: break-word;
 }
 /* Zotero Browser Connector & 412 Conflict Banner */
 .zotero-connector-box {
@@ -1330,16 +1292,18 @@ table.img-grid-table td.has-img { padding: 4px; }
 .ze-col-row {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 4px;
-  min-height: 26px;
+  min-height: 22px;
 }
+.ze-col-row .ze-col-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ze-col-row .ze-col-check {
   flex: 1;
   min-width: 0;
   padding-left: 0 !important;
 }
 .ze-col-fold {
-  width: 20px;
+  width: 18px;
   height: 20px;
   padding: 0;
   border: 0;
@@ -1359,6 +1323,7 @@ table.img-grid-table td.has-img { padding: 4px; }
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
+.ze-col-row > .ze-col-fold.ze-col-fold { box-shadow: none; }
 .ze-col-fold.open { transform: rotate(90deg); }
 .ze-col-fold-spacer {
   width: 18px;
@@ -1736,8 +1701,6 @@ table.img-grid-table td.has-img { padding: 4px; }
 
 /* v1.5.0 Paper Resource Badges (GitHub / HF / Project / OpenReview) */
 /* Clean 2-row IDE Inspector Header & Resizable Panel Shell */
-.ann-ide-head .ann-panel-tabs { flex: 1 1 auto; min-width: 0; }
-.ann-ide-head-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .ann-color-dots { display: inline-flex; align-items: center; gap: 4px; }
 .ann-ide-bar-right { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
 

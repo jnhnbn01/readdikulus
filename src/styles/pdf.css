@@ -8,7 +8,7 @@
 .split-sec-head .dock-pdf { flex: none; padding: 0; gap: 2px; }
 /* Its menus hang over the paper below. */
 .split-sec-head { position: relative; z-index: 13; }
-.split-sec-head .dock-btn { height: 24px; min-width: 20px; padding: 0 3px; border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.split-sec-head .dock-btn { display: inline-grid; place-items: center; height: 24px; min-width: 20px; padding: 0 3px; border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .split-tools { position: relative; flex: none; display: flex; align-items: center; }
 .split-tools:empty { display: none; }
 .split-tools .dock-side-state { height: 24px; min-width: 34px; margin-right: 2px; padding: 0 7px; border: 0; border-radius: var(--r-1); background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
@@ -16,13 +16,18 @@
 .split-tools .dock-side-state.st-easy { background: var(--accent-soft); color: var(--accent); }
 .split-tools .ann-icon-btn.active { background: var(--hover); color: var(--text); }
 .split-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 32; }
+.split-sec-head .pdf-boxes .dock-btn { width: 24px; }
+.split-sec-head .dock-btn.active { background: var(--press); color: var(--text); }
 .split-sec-head .dock-btn:hover { background: var(--hover); color: var(--text); }
 .pdf-stage { position: relative; flex: 1; min-height: 0; }
 .pdf-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; outline: none; }
 .pdfViewer .page:focus, .pdfViewer .page:focus-visible { outline: none; }
 .pdf-progress { position: absolute; inset: 0 0 auto; z-index: 9; height: 2px; background: var(--accent); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
 
-/* Page and zoom: plain numbers until pointed at. */
+/* Page and zoom, at the top right of the PDF. As see-through as the dock (Settings), and blurred for the same reason. */
+.pdf-hud { position: absolute; top: 8px; right: 16px; z-index: 8; display: flex; align-items: center; gap: 2px; padding: 2px 3px 2px 8px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); color: var(--muted); }
+:root.glass .pdf-hud { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
+.pdf-hud-sep { flex: none; width: 1px; height: 12px; margin: 0 2px 0 5px; background: var(--line-2); }
 .dock-pdf { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--muted); }
 .dock-pdf:empty, .dock-pdf:empty + .dock-sep { display: none; }
 .pdf-pages { flex: none; display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
@@ -30,8 +35,9 @@
 .pdf-pages input:hover { background: var(--hover); }
 .pdf-pages input:focus { background: var(--hover); box-shadow: var(--ring); }
 .pdf-zoom { flex: none; display: inline-flex; align-items: center; }
-.reader-dock .pdf-zoom button { min-width: 20px; height: 26px; padding: 0; border-radius: var(--r-1); font-variant-numeric: tabular-nums; }
-.reader-dock .pdf-zoom .pdf-zoom-value { min-width: 36px; padding: 0 2px; }
+.pdf-zoom button { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: none; font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.pdf-zoom button:hover { background: var(--hover); color: var(--text); }
+.pdf-zoom .pdf-zoom-value { min-width: 38px; padding: 0 2px; }
 
 .pdf-viewer-state { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; font-size: var(--fs-3); color: var(--muted); text-align: center; background: var(--side); }
 
@@ -76,6 +82,40 @@
 .rd-hl { background: color-mix(in srgb, var(--c) 46%, transparent); border-radius: 1px; }
 .rd-ul { border-bottom: 2px solid var(--c); }
 .rd-box { border: 1.5px solid var(--c); border-radius: 3px; }
+/* Text boxes and areas. As in Zotero the letters are a shade darker than their colour, in the plain system font
+   its reader uses too, so that lines break at the same words. */
+.rd-text { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, system-ui, sans-serif; font-weight: 400; line-height: normal; letter-spacing: normal; text-align: start; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-word; color: color-mix(in srgb, var(--c) 94%, #000); }
+.rd-over .rd-text { transform-origin: 0 0; pointer-events: auto; cursor: move; border-radius: calc(2 * var(--u)); -webkit-user-select: none; user-select: none; }
+.rd-over .rd-text:hover:not(.rd-text-write) { box-shadow: 0 0 0 calc(3 * var(--u)) color-mix(in srgb, var(--c) 13%, transparent); background: color-mix(in srgb, var(--c) 13%, transparent); }
+.rd-text-measure { position: absolute; left: 0; top: 0; width: max-content; visibility: hidden; pointer-events: none; }
+.rd-over textarea.rd-text { display: block; border: 0; border-radius: 1px; outline: calc(1.5 * var(--u)) solid color-mix(in srgb, var(--c) 70%, transparent); outline-offset: calc(3 * var(--u)); background: color-mix(in srgb, #fff 82%, transparent); overflow: hidden; resize: none; cursor: text; -webkit-user-select: text; user-select: text; }
+.rd-area { box-sizing: border-box; border: 2px solid var(--c); border-radius: 2px; }
+.rd-edge { position: absolute; pointer-events: auto; cursor: move; }
+.rd-edge.n, .rd-edge.s { left: -5px; right: -5px; height: 9px; }
+.rd-edge.w, .rd-edge.e { top: -5px; bottom: -5px; width: 9px; }
+.rd-edge.n { top: -5px; } .rd-edge.s { bottom: -5px; } .rd-edge.w { left: -5px; } .rd-edge.e { right: -5px; }
+.rd-over .rd-text.on { outline: calc(1.5 * var(--u)) solid var(--c); outline-offset: calc(3 * var(--u)); }
+/* The grips of the box that was clicked. --u: one pixel of the screen, also in a text box, which is enlarged with the page. */
+.rd-area { --u: 1px; }
+.rd-text { --u: calc(1px / var(--total-scale-factor, 1)); }
+.rd-grip { position: absolute; left: var(--x); top: var(--y); width: calc(9 * var(--u)); height: calc(9 * var(--u)); border: calc(1.5 * var(--u)) solid var(--c); border-radius: 50%; background: #fff; pointer-events: auto; transform: translate(-50%, -50%); }
+.rd-grip::after { content: ''; position: absolute; inset: calc(-5 * var(--u)); border-radius: 50%; }
+.rd-grip:is(.n, .s) { width: calc(16 * var(--u)); height: calc(6 * var(--u)); border-radius: calc(3 * var(--u)); cursor: ns-resize; }
+.rd-grip:is(.w, .e) { width: calc(6 * var(--u)); height: calc(16 * var(--u)); border-radius: calc(3 * var(--u)); cursor: ew-resize; }
+.rd-text .rd-grip:is(.w, .e) { height: calc(11 * var(--u)); }
+.rd-grip:is(.nw, .se) { cursor: nwse-resize; } .rd-grip:is(.ne, .sw) { cursor: nesw-resize; }
+.rd-grip { --x: 50%; --y: 50%; }
+.rd-grip:is(.w, .nw, .sw) { --x: calc(-1 * var(--out)); } .rd-grip:is(.e, .ne, .se) { --x: calc(100% + var(--out)); }
+.rd-grip:is(.n, .nw, .ne) { --y: calc(-1 * var(--out)); } .rd-grip:is(.s, .sw, .se) { --y: calc(100% + var(--out)); }
+.rd-area { --out: 1px; } .rd-text { --out: calc(4 * var(--u)); }
+.rd-sketch { border: 1.5px solid var(--c); border-radius: 2px; background: color-mix(in srgb, var(--c) 12%, transparent); }
+.rd-sketch.text { border-style: dashed; background: none; }
+/* A box is about to be put on a page: what is on it stays out of the way. */
+.pdf-scroll.placing .page { cursor: crosshair; }
+.pdf-scroll.placing .page * { pointer-events: none !important; }
+.pdf-boxes { flex: none; display: inline-flex; align-items: center; }
+.ann-pop-letters { flex: none; display: inline-flex; align-items: center; }
+.ann-pop-letters span { font-weight: 500; line-height: 1; }
 .rd-note { min-width: 14px; min-height: 14px; color: var(--c); filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .28)); }
 .rd-note svg { display: block; width: 100%; height: 100%; }
 .ann-pop-edit { display: block; width: 100%; padding: 6px 8px; margin: 0 -8px; box-sizing: content-box; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-3); text-align: left; white-space: pre-wrap; color: var(--text); cursor: text; }
@@ -97,10 +137,11 @@
 .block-copy.with-icons { gap: 1px; }
 .block-copy.with-icons button.block-icon { display: grid; place-items: center; width: 24px; height: 22px; padding: 0; }
 .block-copy button.block-icon.busy { animation: rm-pulse 1.1s ease-in-out infinite; }
+.block-copy button.block-note { display: inline-grid; place-items: center; min-height: 20px; color: var(--accent); }
 .block-copy button.block-icon.failed { color: var(--danger); }
 .pdf-block-tools { position: fixed; z-index: 12; transform: translateX(-100%); }
 .pdf-block-tools .block-copy { position: static; opacity: 1; pointer-events: auto; transform: none; box-shadow: var(--shadow-1); }
-.pdf-find { position: absolute; top: 10px; right: 16px; left: auto; height: auto; z-index: 14; }
+.pdf-find { position: absolute; top: 42px; right: 16px; left: auto; height: auto; z-index: 14; }
 .pdf-stage .jump-back-bar { position: absolute; left: 0; right: 0; bottom: 78px; }
 .hp-crop { display: grid; place-items: center; min-height: 80px; padding: 8px; overflow: auto; background: #fff; }
 .hp-crop img { display: block; max-width: 100%; height: auto; }
@@ -112,6 +153,8 @@
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hl { background: color-mix(in srgb, var(--c) 34%, transparent); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #86a8ff 24%, transparent); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-pin { color: #86a8ff; }
+:root[data-theme='dark']:not([data-reader-light='1']) .rd-over .rd-text { color: var(--c); }
+:root[data-theme='dark']:not([data-reader-light='1']) .rd-over textarea.rd-text { background: rgb(29 30 34 / .86); }
 
 /* The right sidebar: the translation beside the PDF, and the AI chat. */
 .tr-shell { position: sticky; top: 0; z-index: 30; display: flex; flex-direction: column; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); border-left: 1px solid var(--line); background: var(--side); }
@@ -120,18 +163,21 @@
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell:not(.on-translation) { background: var(--side); }
 .tr-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tr-panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; height: calc(30px + 14px * var(--fz, 1)); padding: 0 8px 0 10px; }
+.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px 10px; }
 .tr-bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 12px 0 18px; font-size: var(--fs-2); color: var(--muted); }
 .tr-easy { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .tr-more { margin-left: auto; margin-right: 6px; }
 .tr-easy { transition: background .14s ease, color .14s ease; }
 .tr-easy:hover { color: var(--text); }
 .tr-easy.on { background: var(--accent-soft); color: var(--accent); }
+/* As tall in both sidebars, whatever the width, and with or without a name in it. */
+.panel-tabs-room { flex: 1; min-width: 0; display: flex; --tab-h: min(calc(26px * var(--fz, 1)), 31px); height: calc(4px + var(--tab-h)); }
 .panel-tabs { flex: 0 1 auto; min-width: 0; margin: 0; border-radius: 999px; }
 /* The plate under the open tab, where PanelTabs measured it: --x and --w. */
 .panel-tabs::before { left: 0; width: var(--w, 0); border-radius: 999px; transform: translateX(var(--x, 0)); transition: transform .24s var(--ease-out), width .24s var(--ease-out); }
-.panel-tabs button { flex: none; gap: 6px; min-width: calc(38px * var(--fz, 1)); height: calc(26px * var(--fz, 1)); padding: 0 10px; border-radius: 999px; }
-.panel-tabs button.on { padding: 0 13px 0 10px; }
+.panel-tabs button { flex: 0 1 auto; gap: 6px; width: calc(38px * var(--fz, 1)); min-width: 0; height: var(--tab-h); padding: 0; border-radius: 999px; }
+.panel-tabs button.named { flex: none; width: auto; padding: 0 13px 0 10px; }
+.col-resizing .panel-tabs::before { transition: none; }
 .panel-tabs svg { flex: none; }
 .panel-tabs button.on svg { color: var(--accent); }
 .panel-tabs span { animation: pane-in .2s ease; }

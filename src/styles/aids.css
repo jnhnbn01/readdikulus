@@ -74,7 +74,7 @@
 .gd-panel .ann-card-icon-btn:disabled { opacity: .35; }
 .gd-panel .ann-card-icon-btn.on { background: var(--accent-soft); color: var(--accent); }
 /* The colours are named in the list right below, so here a dot and a number do. */
-.gd-kinds { display: flex; gap: 1px; }
+.gd-kinds { display: flex; flex-wrap: wrap; gap: 1px; }
 .gd-kind {
   display: inline-flex; align-items: center; gap: 5px; height: calc(24px * var(--fz, 1)); padding: 0 7px; border: 0; border-radius: 999px;
   background: none; font-size: var(--fs-2); font-variant-numeric: tabular-nums; color: var(--text-2); transition: background .14s ease, color .14s ease;
@@ -108,7 +108,7 @@
 
 /* ---- Which repository ---- */
 .cl-start { display: flex; flex-direction: column; gap: 12px; width: 100%; margin-bottom: 14px; }
-.cl-auto { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; }
+.cl-auto { align-self: flex-start; max-width: 100%; height: auto; min-height: 30px; white-space: normal; text-align: left; display: inline-flex; align-items: center; gap: 7px; }
 .cl-form { display: flex; flex-direction: column; gap: 7px; width: 100%; }
 .cl-form label { font-size: var(--fs-2); color: var(--muted); }
 .cl-address { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow-1); transition: box-shadow .14s ease; }

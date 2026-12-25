@@ -173,6 +173,39 @@ impl Annotation {
     }
 }
 
+/// Changes an annotation as asked, and has the next sync send it.
+pub fn apply_update(ann: &mut Annotation, patch: UpdateAnnotationInput, pdf_map: Option<&PdfMap>) {
+    if let Some(kind) = patch.annotation_type {
+        ann.annotation_type = kind;
+    }
+    if let Some(c) = patch.color {
+        ann.color = normalize_color(&c);
+    }
+    if let Some(c) = patch.comment {
+        ann.comment = c.trim().to_string();
+    }
+    if let Some(t) = patch.text {
+        ann.text = t.trim().to_string();
+    }
+    if let Some(tags) = patch.tags {
+        ann.tags = tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    }
+    // A highlight or underline is where its words are.
+    if let Some(to) = patch.position.filter(|p| !ann.marks_text() && ann.position.as_ref() != Some(p)) {
+        ann.sort_index = pdfmap::sort_index_at(pdf_map, &to);
+        ann.context_hint = pdf_map.and_then(|m| pdfmap::context_at_position(m, &to));
+        ann.position = Some(to);
+        ann.moved = true;
+    }
+    ann.date_modified = now_iso();
+    if ann.zotero_key.is_some() && ann.sync_state == SyncState::Synced {
+        ann.sync_state = SyncState::PendingUpdate;
+    }
+}
+
+/// The size Zotero gives the letters of a new text box.
+const TEXT_SIZE: f64 = 14.0;
+
 fn default_color() -> String {
     "#ffd400".to_string()
 }
@@ -212,6 +245,9 @@ pub struct UpdateAnnotationInput {
     pub text: Option<String>,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Where a text box, an area or a sticky note was moved to, or its new size.
+    #[serde(default)]
+    pub position: Option<AnnotationPosition>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -353,6 +389,13 @@ pub fn create_local(
             ),
         }
     };
+
+    let mut position = position;
+    if let Some(p) = position.as_mut().filter(|_| input.annotation_type == AnnotationType::Text) {
+        // Zotero's reader can't draw a text box without these.
+        p.font_size.get_or_insert(TEXT_SIZE);
+        p.rotation.get_or_insert(0.0);
+    }
 
     let context_hint = input
         .anchor
@@ -624,6 +667,8 @@ pub fn parse_zotero_position(val: &serde_json::Value) -> Option<AnnotationPositi
         paths: paths.filter(|p| !p.is_empty()),
         width,
         next_page_rects: next_page_rects.filter(|r| !r.is_empty()),
+        font_size: obj["fontSize"].as_f64(),
+        rotation: obj["rotation"].as_f64(),
     })
 }
 

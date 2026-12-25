@@ -219,6 +219,8 @@ fn main() {
             openpaper::commands::paper_notes_list,
             openpaper::commands::paper_note_save,
             openpaper::commands::paper_note_delete,
+            openpaper::commands::note_picture_add,
+            openpaper::commands::note_picture,
             openpaper::commands::install_browser_connector,
             openpaper::commands::library_search_fulltext,
             openpaper::commands::ai_compare_papers,

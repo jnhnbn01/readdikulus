@@ -31,6 +31,7 @@ import type { PaletteAction } from './CommandPalette'
 import { buildStudyNoteMarkdown } from './exportNote'
 import { PatchNotes } from './PatchNotes'
 import { DockScroll } from './DockScroll'
+import { withTextFit } from './textBox'
 import { useSecondaryPaper, type SplitCol } from './useSecondaryPaper'
 import { setUiLang, t, tError, tx, useT } from './i18n'
 import { isLetter, isMac, modKey, shortcut } from './platform'
@@ -51,6 +52,8 @@ import { handoff } from './position'
 import { rankTags, setKnownTags, withTags } from './TagInput'
 import { TranslationPanel } from './TranslationPanel'
 import { PanelTabs } from './PanelTabs'
+import { withoutPictures, withPictures } from './notePictures'
+import { NotesPanel } from './Notes'
 import { toggleGlossaryTerms } from './GlossaryTerms'
 import { OPEN_SOURCE_EVENT, setLibraryMode, useLibraryMode } from './libraryMode'
 import type { LibrarySource } from './api'
@@ -87,7 +90,7 @@ const BOTTOM_H_KEY = 'readdikulus.bottomH'
 const ONBOARDED_KEY = 'readdikulus.onboarded.v1'
 /** Width bounds of the sidebar, the same for all its tabs; the paper keeps at least `READER_MIN_W` beside it. */
 const SIDE_W = 300
-const SIDE_MIN = 240
+const SIDE_MIN = 180
 const SIDE_MAX = 560
 const READER_MIN_W = 380
 const sideMaxFor = (winW: number, rightW: number) => Math.max(SIDE_MIN, Math.min(SIDE_MAX, winW - 44 - rightW - READER_MIN_W))
@@ -150,14 +153,12 @@ function SearchIcon() {
 const DOCK_VIEWS = ['pdf', 'reader', 'roadmap'] as const
 /** Notes made from AI answers are purple, apart from the reader's own marks. */
 const KEPT_COLOR = '#a28ae5'
-/** The dock's full width with a margin; a narrower paper gets the dock without zoom buttons. */
-const DOCK_ROOM = 490
+/** The dock's full width with a margin; over a narrower paper its controls move closer. */
+const DOCK_ROOM = 420
 const TR_SIDE_KEY = 'readdikulus.trSideWidth'
 const nothing = () => {}
 const TR_SIDE_W = 400
-const TR_SIDE_MIN = 260
-/** Around the tabs in its head: the padding, the gap and the close button. */
-const TR_HEAD_REST = 10 + 6 + 26 + 8
+const TR_SIDE_MIN = 200
 /** It can take half the window, as long as the paper keeps this much. */
 const TR_SIDE_MAX = 4000
 const PAPER_BESIDE_MIN_W = 340
@@ -352,11 +353,17 @@ const modeKey = (id: string) => `openpaper.mode.${id}`
 
 type View = 'doc' | 'search' | 'ai' | 'hot' | 'roadmap' | 'zotero' | 'matrix' | 'synthesis' | 'experiment' | 'graph'
 type PaperView = 'reader' | 'roadmap' | 'pdf'
-type RightTab = 'translation' | 'ai' | 'guide' | 'code'
-const SIDE_TABS = ['library', 'outline', 'notes'] as const
-const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code' }
-const RIGHT_TAB_ROLE: Record<RightTab, Role> = { translation: 'translate', ai: 'ask', guide: 'guide', code: 'code' }
-const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Guide', code: 'Code' }
+type RightTab = 'translation' | 'ai' | 'guide' | 'code' | 'note'
+type SideTab = 'library' | 'outline' | 'notes' | 'info'
+const SIDE_TABS: { id: SideTab; name: string; icon: GlyphName }[] = [
+  { id: 'library', name: 'Library', icon: 'library' },
+  { id: 'outline', name: 'Outline', icon: 'outline' },
+  { id: 'notes', name: 'Annotation', icon: 'marker' },
+  { id: 'info', name: 'Info', icon: 'info' },
+]
+const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code', note: 'file' }
+const RIGHT_TAB_ROLE: Record<RightTab, Role> = { translation: 'translate', ai: 'ask', guide: 'guide', code: 'code', note: 'ask' }
+const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Guide', code: 'Code', note: 'Note' }
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 const AI_CHAT_KEY = 'readdikulus.aiChat.v1'
 
@@ -1019,9 +1026,6 @@ export function App() {
   const app = useRef<HTMLDivElement>(null)
   // The translation beside the PDF is read, not glanced at: it has a width of its own.
   const [trSideW, setTrSideW] = useState(() => stored(TR_SIDE_KEY, TR_SIDE_W, TR_SIDE_MIN, TR_SIDE_MAX))
-  /** As narrow as the right sidebar gets: its tabs and the close button stay side by side. */
-  const [tabsW, setTabsW] = useState(0)
-  const trMin = Math.max(TR_SIDE_MIN, tabsW + TR_HEAD_REST)
   const [sideW, setSideW] = useState(() => stored('openpaper.sideWidth', SIDE_W, SIDE_MIN, SIDE_MAX))
   const [folded, setFolded] = useState(() => localStorage.getItem('openpaper.sideFolded') === '1')
   const fold = (f: boolean) => {
@@ -1085,7 +1089,7 @@ export function App() {
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
-    const max = sideMaxFor(window.innerWidth, rightShown ? trMin : 0)
+    const max = sideMaxFor(window.innerWidth, rightShown ? TR_SIDE_MIN : 0)
     let w = sideWNow
     let fold = false
     dragSplit(
@@ -1135,7 +1139,7 @@ export function App() {
     dragSplit(
       e,
       x => {
-        w = Math.min(trMax, Math.max(trMin, Math.round(window.innerWidth - x)))
+        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(window.innerWidth - x)))
         el.style.setProperty('--right-panels-w', `${w}px`)
       },
       () => {
@@ -1556,8 +1560,7 @@ export function App() {
   const [bottomTab, setBottomTab] = useState<BottomTab>('problems')
   const [bottomH, setBottomH] = useState(() => stored(BOTTOM_H_KEY, 240, 140, 640))
   const [boardOpen, setBoardOpen] = useState(false)
-  // The left sidebar: the library, the paper's outline, or its annotations, notes, AI chat and details.
-  type SideTab = 'library' | 'outline' | 'notes'
+  // The left sidebar: the library, the paper's outline, its annotations, or its details.
   const [sideMode, setSideMode] = useState<SideTab>(() => (localStorage.getItem('readdikulus.sideMode') === 'outline' ? 'outline' : 'library'))
   const sideTab: SideTab = view === 'doc' && doc ? sideMode : 'library'
   const showSidebar = view === 'zotero' || view === 'doc' || view === 'search'
@@ -1567,7 +1570,7 @@ export function App() {
   const pickSideTab = (m: SideTab) => {
     beforeNotes.current = null
     setSideMode(m)
-    if (m !== 'notes') localStorage.setItem('readdikulus.sideMode', m)
+    if (m === 'library' || m === 'outline') localStorage.setItem('readdikulus.sideMode', m)
   }
   /** What the sidebar was before the annotations were opened over it, to go back to. */
   const beforeNotes = useRef<{ mode: SideTab; folded: boolean } | null>(null)
@@ -1589,8 +1592,8 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // The right sidebar: the translation beside the PDF, the AI chat, the reading guide and the
-  // paper's code. The text view has the translation in a column of its own.
+  // The right sidebar: the translation beside the PDF, the AI chat, the reading guide, the
+  // paper's code and the notes on it. The text view has the translation in a column of its own.
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('readdikulus.trPanel') !== '0')
   const [chatOpen, setChatOpen] = useState(false)
   /** Where the dock holds the PDF view's page and zoom controls. */
@@ -1601,7 +1604,7 @@ export function App() {
   const [paneToolsR, setPaneToolsR] = useState<HTMLElement | null>(null)
   const [rightTab, setRightTab] = useState<RightTab>('translation')
   const rightShown = view === 'doc' && !!doc && (inPdf ? rightOpen : chatOpen)
-  const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'guide', 'code'] : inSplit ? ['ai'] : ['ai', 'guide', 'code']
+  const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'guide', 'code', 'note'] : inSplit ? ['ai', 'note'] : ['ai', 'guide', 'code', 'note']
   const rightTabNow = rightTabs.includes(rightTab) ? rightTab : rightTabs[0]!
   /** The translation is beside the PDF. */
   const trSide = rightShown && rightTabNow === 'translation'
@@ -1649,6 +1652,12 @@ export function App() {
     setRightTab(tab)
     showRight(true)
   }
+  const openNotes = () => {
+    setRightTab('note')
+    showRight(true)
+  }
+  const openNotesRef = useRef(openNotes)
+  openNotesRef.current = openNotes
   const codeLinked = codeMaps.use(shownDoc?.id ?? '', lang).data !== null
   const openAidRef = useRef(openAid)
   openAidRef.current = openAid
@@ -1674,11 +1683,11 @@ export function App() {
     const to = view === 'doc' && doc && stepGuide(doc.id, lang, by)
     if (to) jumpInPaper(to)
   }
-  const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? trMin : 0))
+  const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? TR_SIDE_MIN : 0))
   /** Room for the PDF and the translation together. */
   const paperW = winW - 60 - (sideHidden ? 0 : sideWNow)
-  const trMax = Math.max(trMin, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
-  const trWShown = Math.min(Math.max(trSideW, trMin), trMax)
+  const trMax = Math.max(TR_SIDE_MIN, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
+  const trWShown = Math.min(Math.max(trSideW, TR_SIDE_MIN), trMax)
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
   const [customLayouts, setCustomLayouts] = useState<LayoutPreset[]>(loadCustomLayouts)
   const togglePinRef = useRef<(id: number) => void>(() => {})
@@ -1918,13 +1927,14 @@ export function App() {
         (zKey && allZoteroItems.find(it => it.key.toUpperCase() === zKey)) ||
         (zoteroLink && allZoteroItems.find(it => it.key === zoteroLink.itemKey)) ||
         null
-      const md = buildStudyNoteMarkdown({
+      const full = buildStudyNoteMarkdown({
         doc: targetDoc,
         tr,
         annotations,
         notes: paperNotes,
         zoteroItem: zItem,
       })
+      const md = action === 'copy' ? withoutPictures(full) : await withPictures(full)
       if (action === 'copy') {
         await copyToClipboard(md)
       } else {
@@ -2019,8 +2029,11 @@ export function App() {
       show: kept => {
         // Kept on the paper at the right: it is marked there already.
         if (loadedRef.current?.id !== kept.docId) return flashAnnUndo(t('Kept as a note on the passage'))
+        if (kept.note) {
+          openNotesRef.current()
+          return setShowNote(kept.note)
+        }
         setAnnOpen(true)
-        if (kept.note) return setShowNote(kept.note)
         // Syncing gives a new highlight its Zotero key.
         const id = annotationsRef.current.find(a => a.id === kept.ann || a.localId === kept.ann)?.id
         if (!id) return flashAnnUndo(t('This note was deleted'))
@@ -2044,9 +2057,10 @@ export function App() {
       const id = forDoc ?? loadedRef.current?.id
       if (!id) return
       const before = annotationsRef.current.find(a => a.id === annId)
+      const sent = withTextFit(before, patch)
       try {
         annMutSeqRef.current += 1
-        const updated = await api.annotationUpdate(id, annId, patch)
+        const updated = await api.annotationUpdate(id, annId, sent)
         annMutSeqRef.current += 1
         setAnnotations(prev => prev.map(a => (a.id === annId || a.localId === annId || a.id === updated.id ? updated : a)))
         if (before) {
@@ -2063,6 +2077,7 @@ export function App() {
                 comment: before.comment,
                 text: before.text,
                 tags: before.tags,
+                ...(sent.position && before.position ? { position: before.position } : {}),
               },
             },
           ]
@@ -4027,26 +4042,11 @@ export function App() {
         </div>
       </nav>
       <aside className="side" aria-hidden={sideHidden || undefined} inert={sideHidden || undefined}>
-        <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${sideTab}`}>
+        <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${sideTab === 'info' ? 'notes' : sideTab}`}>
         {view === 'doc' && doc && (
-          <div className="side-switch" role="tablist" aria-label={t('Sidebar')} style={{ '--n': 3, '--i': SIDE_TABS.indexOf(sideTab) } as React.CSSProperties}>
-            {SIDE_TABS.map(m => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={sideTab === m}
-                className={sideTab === m ? 'on' : ''}
-                onClick={() => pickSideTab(m)}
-              >
-                {m === 'library' ? t('Library') : m === 'outline' ? t('Outline') : t('Notes')}
-                {m === 'outline' && outline.length > 0 && <span className="ol-count">{outline.length}</span>}
-                {m === 'notes' && annotations.length > 0 && <span className="ol-count">{annotations.length}</span>}
-              </button>
-            ))}
-          </div>
+          <PanelTabs label={t('Sidebar')} tabs={SIDE_TABS} open={sideTab} onOpen={pickSideTab} />
         )}
-        {doc && sideTab === 'notes' ? (
+        {doc && (sideTab === 'notes' || sideTab === 'info') ? (
           (() => {
               const zKey = doc.id.startsWith('zotero-') ? doc.id.slice('zotero-'.length).toUpperCase() : null
               const curZoteroItem =
@@ -4055,8 +4055,9 @@ export function App() {
                 null
               return (
               <AnnotationsPanel
+                docId={doc.id}
+                tab={sideTab === 'info' ? 'info' : 'annotations'}
                 annotations={annotations}
-                notes={paperNotes}
                 docTitle={doc.title}
                 docSource={doc.source}
                 zoteroLink={zoteroLink}
@@ -4076,10 +4077,6 @@ export function App() {
                 onAddNote={async (comment, color) => void (await createAnnotation({ annotationType: 'note', color, text: '', comment }, true))}
                 onUpdate={updateAnnotation}
                 onDelete={deleteAnnotation}
-                onSavePaperNote={savePaperNote}
-                showNote={showNote}
-                onNoteShown={noteShown}
-                onDeletePaperNote={deletePaperNote}
                 onSaveZoteroItem={updated => {
                   const targetDocId = `zotero-${updated.key.toLowerCase()}`
                   setAllZoteroItems(prev => prev.map(it => (it.key === updated.key ? updated : it)))
@@ -4112,14 +4109,6 @@ export function App() {
                 onCopyMarkdown={() => exportStudyNote(doc, 'copy')}
                 onExportMarkdown={() => void exportStudyNote(doc, 'save')}
                 onSync={async () => void (await syncAnnotations(doc.id, false))}
-                onClose={() => setAnnOpen(false)}
-                onOrganizeHighlights={() => {
-                  openSideChat()
-                  assistant.send(
-                    t('Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and citation chips.'),
-                    null
-                  )
-                }}
               />
               )
           })()
@@ -4711,7 +4700,7 @@ export function App() {
                           onProgress={onReaderProgress}
                           onActiveBlock={setActiveBlock}
                           onOpenAnnotationSidebar={openAnnotation}
-                          onCreateAnnotation={(input, id) => void createAnnotation(input, false, false, id)}
+                          onCreateAnnotation={(input, id) => createAnnotation(input, false, false, id)}
                           onUpdateAnnotation={updateAnnotation}
                           onDeleteAnnotation={deleteAnnotation}
                           onUnavailable={() => setNoPdf(prev => new Set(prev).add(doc.id))}
@@ -4903,7 +4892,7 @@ export function App() {
                 onProgress={onReaderProgress}
                 onActiveBlock={setActiveBlock}
                 onOpenAnnotationSidebar={openAnnotation}
-                onCreateAnnotation={(input, id) => void createAnnotation(input, false, false, id)}
+                onCreateAnnotation={(input, id) => createAnnotation(input, false, false, id)}
                 onUpdateAnnotation={updateAnnotation}
                 onDeleteAnnotation={deleteAnnotation}
                 onUnavailable={() => {
@@ -4949,7 +4938,7 @@ export function App() {
                   }}
                 />
                 <div className="tr-shell-head">
-                  <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' ? 'AI' : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} onWidth={setTabsW} />
+                  <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'note' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
                   <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
                     <CloseIcon size={12} />
                   </button>
@@ -4970,6 +4959,31 @@ export function App() {
                   <GuidePanel doc={doc} lang={lang} onJump={jumpInPaper} />
                 ) : rightTabNow === 'code' ? (
                   <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
+                ) : rightTabNow === 'note' ? (
+                  <NotesPanel
+                    key={doc.id}
+                    docId={doc.id}
+                    docTitle={doc.title}
+                    notes={paperNotes}
+                    error={annSyncError}
+                    showNote={showNote}
+                    onNoteShown={noteShown}
+                    onSave={savePaperNote}
+                    onDelete={deletePaperNote}
+                    onOrganize={
+                      annotations.length > 0
+                        ? () => {
+                            openSideChat()
+                            assistant.send(
+                              t('Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and citation chips.'),
+                              null
+                            )
+                          }
+                        : undefined
+                    }
+                    onCopy={() => exportStudyNote(doc, 'copy')}
+                    onExport={() => void exportStudyNote(doc, 'save')}
+                  />
                 ) : (
                 <>
                 {(translated > 0 || status?.running || otherHas) && (

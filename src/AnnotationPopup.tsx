@@ -85,6 +85,7 @@ export function AnnotationPopup({
   onDelete,
   onOpenSidebar,
   fresh = false,
+  textBox,
 }: {
   pop: AnnPop | null
   setPop: React.Dispatch<React.SetStateAction<AnnPop | null>>
@@ -96,6 +97,8 @@ export function AnnotationPopup({
   onOpenSidebar?: (id: string) => void
   /** Not saved yet: it has no tags to edit. */
   fresh?: boolean
+  /** On the PDF's pages, where a text box is written in where it stands and its letters can be resized. */
+  textBox?: { writeIn: (id: string) => void; letters: (id: string, dir: 1 | -1) => void }
 }) {
   useT()
   const [deleting, setDeleting] = useState(false)
@@ -168,6 +171,9 @@ export function AnnotationPopup({
 
   if (!pop || !active) return null
   const own = active.localId ?? active.id
+  const onPage = active.annotationType === 'text' && active.position?.rects?.length ? textBox : undefined
+  /** Its memo is what it is for, so it can be written right away. */
+  const memo = active.annotationType === 'note' || active.annotationType === 'image'
   const part = editing?.id === own ? editing.part : null
   return (
     <div
@@ -196,7 +202,7 @@ export function AnnotationPopup({
                 title={annotationTypeLabel(item.annotationType)}
                 onClick={() => setPop(prev => (prev ? { ...prev, activeId: item.id } : null))}
               >
-                {item.annotationType === 'underline' ? 'U' : item.annotationType === 'note' ? 'N' : 'H'}
+                {{ highlight: 'H', underline: 'U', note: 'N', text: 'T', image: 'A', ink: 'I' }[item.annotationType]}
               </button>
             ))}
           </div>
@@ -246,6 +252,16 @@ export function AnnotationPopup({
                 } title={t('Underline')} aria-label={t('Underline')}><Glyph name="underline" /></button>
             </div>
           )}
+          {onPage && (
+            <div className="ann-pop-letters" role="group" aria-label={t('Letter size')}>
+              <button type="button" className="ico" onClick={() => onPage.letters(active.id, -1)} title={t('Smaller letters')} aria-label={t('Smaller letters')}>
+                <span style={{ fontSize: 11 }}>A</span>
+              </button>
+              <button type="button" className="ico" onClick={() => onPage.letters(active.id, 1)} title={t('Larger letters')} aria-label={t('Larger letters')}>
+                <span style={{ fontSize: 15 }}>A</span>
+              </button>
+            </div>
+          )}
           <div className="ann-pop-swatches">
             {ZOTERO_COLORS.map(c => (
               <button
@@ -265,17 +281,17 @@ export function AnnotationPopup({
         </div>
       )}
       {active.text && <blockquote className="ann-pop-quote">{active.text}</blockquote>}
-      {onUpdate && (active.annotationType === 'note' || part === 'note') ? (
+      {onUpdate && (memo || part === 'note') ? (
         <NoteEditor
           key={own}
           note={active}
           focus={part === 'note' || !active.comment}
           onSave={(id, comment) => id !== discarded.current && void onUpdate(id, { comment })}
           onDone={() => setPop(null)}
-          onLeave={active.annotationType === 'note' ? undefined : () => setEditing(e => (e?.part === 'note' ? null : e))}
+          onLeave={memo ? undefined : () => setEditing(e => (e?.part === 'note' ? null : e))}
         />
       ) : onUpdate ? (
-        <button type="button" className={`ann-pop-note ann-pop-edit${active.comment ? '' : ' empty'}`} title={t('Edit')} onClick={() => setEditing({ id: own, part: 'note' })}>
+        <button type="button" className={`ann-pop-note ann-pop-edit${active.comment ? '' : ' empty'}`} title={t('Edit')} onClick={() => (onPage ? onPage.writeIn(active.id) : setEditing({ id: own, part: 'note' }))}>
           {active.comment || t('Add a comment or note…')}
         </button>
       ) : (

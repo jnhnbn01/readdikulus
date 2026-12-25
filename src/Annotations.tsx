@@ -1,11 +1,11 @@
+import { AreaPicture } from './AreaPicture'
 import { Glyph } from './Glyph'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type PaperNote, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink, type ZoteroUpdateItemInput } from './api'
+import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink, type ZoteroUpdateItemInput } from './api'
 import { CollapsibleCollectionPicker } from './Zotero'
 import { CheckIcon, CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { TagInput } from './TagInput'
-import { RichMarkdown } from './RichMarkdown'
 import { inline } from './render'
 
 export const ZOTERO_COLORS: { hex: string; name: string }[] = [
@@ -510,23 +510,17 @@ export function annotationTypeLabel(type: AnnotationType): string {
     case 'note':
       return t('Sticky note')
     case 'text':
-      return t('Text note')
+      return t('Text box')
     case 'image':
-      return t('Area clip')
+      return t('Area box')
     case 'ink':
       return t('Ink drawing')
   }
 }
 
 type Filter = 'all' | 'highlight' | 'underline' | 'note' | 'other'
-type PanelTab = 'highlights' | 'notes' | 'info'
 
-/** A paper note as it reads. Parts only Zotero can show stand in the text as `⟦1: label⟧`; here the label is enough. */
-const NotePreview = memo(function NotePreview({ markdown }: { markdown: string }) {
-  return <RichMarkdown className="note-md-preview" text={markdown.replace(/⟦\d+: ([^⟧]*)⟧/g, '$1')} />
-})
-
-/** Zotero-compatible annotations, rich child notes and Zotero metadata, in the left sidebar. */
+/** Zotero-compatible annotations and the paper's Zotero details, in the left sidebar. */
 function SyncSvg({ size = 13 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -640,90 +634,10 @@ function NewNoteForm({ draft, onCancel, onAdd }: { draft: React.RefObject<string
   )
 }
 
-/** A Markdown note on the paper being written; `draft` starts it and holds it while another tab is open. */
-function ChildNoteEditor({ isNew, draft, onCancel, onSave }: { isNew: boolean; draft: React.RefObject<string>; onCancel: () => void; onSave: (markdown: string) => Promise<unknown> }) {
-  const [text, setText] = useState(draft.current)
-  const [preview, setPreview] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const write = (next: string) => {
-    draft.current = next
-    setText(next)
-  }
-  const save = async () => {
-    if (!text.trim() || saving) return
-    setSaving(true)
-    setError(null)
-    try {
-      await onSave(text)
-      draft.current = ''
-    } catch (e) {
-      // The text stays here to be saved again.
-      setError(errorText(e))
-      setSaving(false)
-    }
-  }
-  return (
-    <div className="note-editor">
-      <div className="note-editor-bar">
-        <span className="note-editor-label">
-          {isNew ? t('New child note') : t('Edit note')}
-        </span>
-        <div className="note-editor-mode">
-          <button
-            type="button"
-            className={`ico${!preview ? ' on' : ''}`}
-            onClick={() => setPreview(false)} title={t('Write')} aria-label={t('Write')}><Glyph name="pencil" /></button>
-          <button
-            type="button"
-            className={`ico${preview ? ' on' : ''}`}
-            onClick={() => setPreview(true)} title={t('Preview')} aria-label={t('Preview')}><Glyph name="eye" /></button>
-        </div>
-      </div>
-      {preview ? (
-        <div className="note-editor-preview">
-          {text.trim() ? (
-            <NotePreview markdown={text} />
-          ) : (
-            <span className="ann-empty">{t('Nothing to preview')}</span>
-          )}
-        </div>
-      ) : (
-        <textarea
-          value={text}
-          onChange={e => write(e.target.value)}
-          placeholder={t('Write a Markdown study note… (syncs as Zotero child note)')}
-          rows={7}
-          autoFocus
-          onKeyDown={e => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void save()
-            }
-          }}
-        />
-      )}
-      {error && <div className="ann-error" role="alert">{error}</div>}
-      <div className="ann-edit-actions">
-        <button
-          type="button"
-          onClick={() => {
-            draft.current = ''
-            onCancel()
-          }} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
-        <button
-          type="button"
-          className="primary ico"
-          disabled={!text.trim() || saving}
-          onClick={() => void save()} title={saving ? t('Saving…') : t('Save')} aria-label={saving ? t('Saving…') : t('Save')}><Glyph name="check" busy={saving} /></button>
-      </div>
-    </div>
-  )
-}
-
 export function AnnotationsPanel({
+  docId,
+  tab,
   annotations,
-  notes = [],
   docTitle = '',
   docSource = '',
   zoteroLink,
@@ -739,20 +653,15 @@ export function AnnotationsPanel({
   onAddNote,
   onUpdate,
   onDelete,
-  onSavePaperNote,
-  showNote = null,
-  onNoteShown,
-  onDeletePaperNote,
   onSaveZoteroItem,
   onSaveDocToZotero,
   onCopyMarkdown,
   onExportMarkdown,
   onSync,
-  onClose,
-  onOrganizeHighlights,
 }: {
+  docId?: string
+  tab: 'annotations' | 'info'
   annotations: Annotation[]
-  notes?: PaperNote[]
   docTitle?: string
   docSource?: string
   zoteroLink: ZoteroLink | null
@@ -768,50 +677,19 @@ export function AnnotationsPanel({
   onAddNote: (comment: string, color: string) => Promise<void>
   onUpdate: (id: string, patch: UpdateAnnotationInput) => Promise<void>
   onDelete: (id: string) => Promise<void>
-  /** Rejects when the note could not be saved. */
-  onSavePaperNote?: (noteId: string | null, markdown: string) => Promise<unknown>
-  /** A note to open the notes at; `onNoteShown` is called once it is in view. */
-  showNote?: string | null
-  onNoteShown?: () => void
-  onDeletePaperNote?: (noteId: string) => Promise<void>
   onSaveZoteroItem?: (updated: ZoteroItem) => void
   onSaveDocToZotero?: (selectedCols: string[]) => Promise<void>
   onCopyMarkdown?: () => Promise<void> | void
   onExportMarkdown?: () => void
   onSync: () => Promise<void>
-  onClose: () => void
-  onOrganizeHighlights?: () => void
 }) {
   useT()
-  const [panelTab, setPanelTab] = useState<PanelTab>('highlights')
   const [filter, setFilter] = useState<Filter>('all')
   const [colorFilter, setColorFilter] = useState<string | null>(null)
   const [addingNote, setAddingNote] = useState(false)
   const newNoteDraft = useRef('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [copiedMd, setCopiedMd] = useState(false)
-  // Rich child notes state
-  const [editingChildId, setEditingChildId] = useState<string | 'new' | null>(null)
-  const childDraft = useRef('')
-  const editNote = (n: PaperNote) => {
-    childDraft.current = n.markdown
-    setEditingChildId(n.id)
-  }
-  const saveChild = async (text: string) => {
-    await onSavePaperNote?.(editingChildId === 'new' ? null : editingChildId, text)
-    setEditingChildId(null)
-  }
-  const noteList = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!showNote) return
-    setPanelTab('notes')
-    const card = panelTab === 'notes' ? noteList.current?.querySelector(`[data-note="${CSS.escape(showNote)}"]`) : null
-    if (!card) return
-    card.scrollIntoView({ block: 'nearest' })
-    card.classList.add('shown')
-    window.setTimeout(() => card.classList.remove('shown'), 1600)
-    onNoteShown?.()
-  }, [showNote, panelTab, notes, onNoteShown])
   // Zotero metadata info editor state
   const [infoTitle, setInfoTitle] = useState(zoteroItem?.title ?? docTitle)
   const [infoShortTitle, setInfoShortTitle] = useState(zoteroItem?.shortTitle ?? '')
@@ -900,63 +778,7 @@ export function AnnotationsPanel({
 
   return (
     <aside className="ann-panel" aria-label={t('Annotations')}>
-      <div className="ann-ide-head">
-        <div className="ann-panel-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelTab === 'highlights'}
-            className={panelTab === 'highlights' ? 'on' : ''}
-            onClick={() => setPanelTab('highlights')}
-          >
-            {t('Highlights')} <span className="ann-tab-n">{annotations.length}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelTab === 'notes'}
-            className={panelTab === 'notes' ? 'on' : ''}
-            onClick={() => setPanelTab('notes')}
-          >
-            {t('Notes')} <span className="ann-tab-n">{notes.length}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelTab === 'info'}
-            className={panelTab === 'info' ? 'on' : ''}
-            onClick={() => setPanelTab('info')}
-          >
-            {t('Info')}
-          </button>
-        </div>
-        <div className="ann-ide-head-actions">
-          {zoteroLink && (
-            <button
-              type="button"
-              className={`ann-card-icon-btn${pendingCount > 0 ? ' on' : ''}${syncing ? ' spinning' : ''}`}
-              onClick={() => void onSync()}
-              disabled={syncing}
-              title={
-                syncing
-                  ? t('Syncing…')
-                  : syncNotice
-                    ? syncNotice
-                    : pendingCount > 0
-                      ? t('{n} unsynced changes', { n: pendingCount })
-                      : t('Synced with Zotero')
-              }
-              aria-label={t('Sync annotations with Zotero')}
-            >
-              <SyncSvg size={13} />
-              {pendingCount > 0 && <span className="ann-sync-n">{pendingCount}</span>}
-            </button>
-          )}
-          <button type="button" className="asst-close" onClick={onClose} aria-label={t('Close')}><CloseIcon size={12} /></button>
-        </div>
-      </div>
-
-      {panelTab === 'highlights' && (
+      {tab === 'annotations' && (
         <div className="ann-ide-bar">
           <select
             className="ann-filter-select"
@@ -984,6 +806,27 @@ export function AnnotationsPanel({
             ))}
           </div>
           <div className="ann-ide-bar-right">
+            {zoteroLink && (
+              <button
+                type="button"
+                className={`ann-card-icon-btn${pendingCount > 0 ? ' on' : ''}${syncing ? ' spinning' : ''}`}
+                onClick={() => void onSync()}
+                disabled={syncing}
+                title={
+                  syncing
+                    ? t('Syncing…')
+                    : syncNotice
+                      ? syncNotice
+                      : pendingCount > 0
+                        ? t('{n} unsynced changes', { n: pendingCount })
+                        : t('Synced with Zotero')
+                }
+                aria-label={t('Sync annotations with Zotero')}
+              >
+                <SyncSvg size={13} />
+                {pendingCount > 0 && <span className="ann-sync-n">{pendingCount}</span>}
+              </button>
+            )}
             <button
               type="button"
               className={`ann-card-icon-btn${addingNote ? ' on' : ''}`}
@@ -1024,61 +867,9 @@ export function AnnotationsPanel({
         </div>
       )}
 
-      {panelTab === 'notes' && (
-        <div className="ann-ide-bar">
-          {onSavePaperNote && (
-            <button
-              type="button"
-              className="ann-add-btn ico"
-              onClick={() => {
-                if (editingChildId === 'new') return
-                setEditingChildId('new')
-                childDraft.current = ''
-              }}
-              title={t('New Markdown child note')} aria-label={t('New note')}><Glyph name="plus" /></button>
-          )}
-          {onOrganizeHighlights && annotations.length > 0 && (
-            <button
-              type="button"
-              className="ann-add-btn ico"
-              onClick={onOrganizeHighlights}
-              title={t('Organize highlights into a structured study note with AI')} aria-label={t('AI organize')}><Glyph name="wand" /></button>
-          )}
-          <div className="ann-ide-bar-right">
-            {onCopyMarkdown && (
-              <button
-                type="button"
-                className={`ann-card-icon-btn${copiedMd ? ' on' : ''}`}
-                onClick={() => {
-                  void Promise.resolve(onCopyMarkdown()).then(() => {
-                    setCopiedMd(true)
-                    window.setTimeout(() => setCopiedMd(false), 1800)
-                  })
-                }}
-                title={t('Copy Markdown note')}
-                aria-label={t('Copy Markdown note')}
-              >
-                {copiedMd ? <CheckIcon size={13} /> : <CopySvg />}
-              </button>
-            )}
-            {onExportMarkdown && (
-              <button
-                type="button"
-                className="ann-card-icon-btn"
-                onClick={onExportMarkdown}
-                title={t('Export notes & highlights as Markdown')}
-                aria-label={t('Export notes & highlights as Markdown')}
-              >
-                <DownloadSvg />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {syncError && tab !== 'info' && <div className="ann-error" role="alert">{syncError}</div>}
 
-      {syncError && panelTab !== 'info' && <div className="ann-error" role="alert">{syncError}</div>}
-
-      {panelTab === 'info' ? (
+      {tab === 'info' ? (
         <div className="ann-list ann-info-pane">
           {zoteroItem ? (
             <form
@@ -1239,47 +1030,6 @@ export function AnnotationsPanel({
             </div>
           )}
         </div>
-      ) : panelTab === 'notes' ? (
-        <div className="ann-list note-list" ref={noteList}>
-          {editingChildId === 'new' && (
-            <ChildNoteEditor key="new" isNew draft={childDraft} onCancel={() => setEditingChildId(null)} onSave={saveChild} />
-          )}
-
-          {notes.map(n =>
-            editingChildId === n.id ? (
-              <ChildNoteEditor key={n.id} isNew={false} draft={childDraft} onCancel={() => setEditingChildId(null)} onSave={saveChild} />
-            ) : (
-              <article key={n.id} className="note-card" data-note={n.id} onDoubleClick={() => onSavePaperNote && editNote(n)}>
-                <div className="note-card-head">
-                  <span
-                    className={`ann-state ${n.syncState}`}
-                    title={n.syncState === 'synced' ? t('Synced with Zotero') : n.syncState === 'local' ? t('Saved locally') : t('Pending sync to Zotero')}
-                  />
-                  <span className="note-card-meta">{n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}</span>
-                  <div className="ann-card-tools">
-                    {onSavePaperNote && (
-                      <button type="button" className="ann-card-icon-btn" onClick={() => editNote(n)} title={t('Edit')} aria-label={t('Edit')}>
-                        <PencilSvg />
-                      </button>
-                    )}
-                    {onDeletePaperNote && (
-                      <button type="button" className="ann-card-icon-btn danger" onClick={() => void onDeletePaperNote(n.id)} title={t('Delete')} aria-label={t('Delete')}>
-                        <TrashSvg />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <NotePreview markdown={n.markdown} />
-              </article>
-            )
-          )}
-
-          {notes.length === 0 && !editingChildId && (
-            <div className="ann-empty">
-              {t('No Markdown study notes yet. Create one to keep long-form reading notes synced with Zotero.')}
-            </div>
-          )}
-        </div>
       ) : (
         <>
 
@@ -1377,9 +1127,15 @@ export function AnnotationsPanel({
                 </div>
               )}
 
-              {a.annotationType === 'image' && (
-                <div className="ann-area-note">
-                  {t('PDF area clip from Zotero (page {page})', { page: a.pageLabel || '?' })}
+              {a.annotationType === 'image' && docId && a.position?.rects?.length && (
+                <div
+                  className="ann-area-link"
+                  onClick={e => {
+                    e.stopPropagation()
+                    onJump(a.id)
+                  }}
+                >
+                  <AreaPicture docId={docId} position={a.position} />
                 </div>
               )}
 

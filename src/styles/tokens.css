@@ -3,7 +3,8 @@
  *
  * The idea: a quiet reading room. All chrome (top bar, rail, sidebar, status bar) shares one ground;
  * the work sits on it as a single sheet of paper. Ink is for actions, cobalt only for selection and
- * links, and the serif only for the paper's own words — its titles and original text.
+ * links, and the serif for what is read — titles, original text, and the names and notes in the sidebar.
+ * Tags, counts, small headings and buttons stay in the sans.
  */
 
 /* Type: six sizes, three weights (400 / 500 / 600), times the size chosen in Settings: --ui-font for
@@ -22,7 +23,7 @@
 
 :root {
   --sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Segoe UI', 'Malgun Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI', sans-serif;
-  --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', serif;
+  --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Nanum Myeongjo', 'Hiragino Mincho ProN', 'Songti SC', AppleMyungjo, serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
   --en-size: 15.5px;
   --tr-size: 15px;

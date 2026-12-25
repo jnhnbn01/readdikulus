@@ -8,6 +8,7 @@ import { matchAnnotationsToDoc, ZOTERO_COLORS } from './Annotations'
 import { BlockCopy, blockTools, webFigures } from './BlockCopy'
 import { latestBookmark, loadBookmarks, stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
+import { Glyph } from './Glyph'
 import { CLOSE_DELAY, OPEN_DELAY, PreviewCard, refText, type Preview } from './HoverPreview'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
@@ -37,6 +38,7 @@ import {
 import { loadPdfjs } from './pdfjs'
 import { alignLetters } from './pdfLetters'
 import { acquirePdf } from './pdfOpen'
+import { keepBoxColor, usePdfBoxes, type BoxKind } from './pdfBoxes'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, takeHandoff } from './position'
@@ -185,7 +187,7 @@ export function PdfViewer({
   jumpTo: { id: string; seq: number } | null
   /** The translation is beside the PDF, so the sentence under the pointer is marked in both. */
   linked: boolean
-  /** The place in the dock for the page number and zoom. */
+  /** The place in the dock for the boxes and for two pages at once. */
   controls: HTMLElement | null
   /** One of two papers side by side. */
   split?: boolean
@@ -194,8 +196,8 @@ export function PdfViewer({
   onProgress: (ratio: number) => void
   onActiveBlock: (blockIndex: number) => void
   onOpenAnnotationSidebar?: (id: string) => void
-  /** A sticky note written on a page of `docId`. */
-  onCreateAnnotation: (input: CreateAnnotationInput, docId: string) => void
+  /** A sticky note, a text box or an area put on a page of `docId`. */
+  onCreateAnnotation: (input: CreateAnnotationInput, docId: string) => Promise<Annotation | undefined>
   onUpdateAnnotation: (id: string, patch: UpdateAnnotationInput, docId: string) => Promise<void> | void
   onDeleteAnnotation: (id: string) => Promise<void> | void
   /** This paper has no PDF that can be shown. */
@@ -372,6 +374,8 @@ export function PdfViewer({
   const annsAt = useCallback((pageIndex: number, x: number, y: number) => {
     const hits: { id: string; rect: Rect; size: number }[] = []
     for (const { ann, spans } of placedRef.current) {
+      // Text boxes take their clicks themselves (`pdfBoxes`).
+      if (ann.annotationType === 'text' && ann.position?.rects?.length) continue
       let rects = spans.filter(s => s.pageIndex === pageIndex).flatMap(s => s.rects)
       if (ann.position?.paths?.length && ann.position.pageIndex === pageIndex) {
         rects = ann.position.paths.map(p => {
@@ -396,6 +400,8 @@ export function PdfViewer({
       notes.textContent = ''
       for (const { ann, spans } of placedRef.current) {
         const kind = ann.annotationType
+        // `pdfBoxes` draws these.
+        if ((kind === 'text' || kind === 'image') && ann.position?.rects?.length) continue
         const paths = ann.position?.pageIndex === pageIndex ? ann.position.paths : undefined
         if (kind === 'ink' && paths?.length) {
           const vp = pageView(pageIndex)!.viewport
@@ -426,6 +432,36 @@ export function PdfViewer({
     },
     [draw, layer, pageView]
   )
+  const boxes = usePdfBoxes({
+    docId: doc.id,
+    ready,
+    annotations,
+    container,
+    pageView,
+    layer,
+    pages: () => engine.current?.pages ?? [],
+    label: i => engine.current?.labels?.[i] || String(i + 1),
+    openCard: (id, pageIndex, rect) => {
+      const r = toScreen(pageIndex, rect)
+      if (r) setAnnPop(annPopAt([id], r))
+    },
+    closeCard: () => setAnnPop(null),
+    cardOpen: !!annPop,
+    onCreate: input => onCreateAnnotation(input, doc.id),
+    onUpdate: (id, patch) => onUpdateAnnotation(id, patch, doc.id),
+    onDelete: onDeleteAnnotation,
+  })
+  const boxTool = useRef(boxes.tool)
+  boxTool.current = boxes.tool
+  // The frame of the box whose card is open has grips on it.
+  const { select: selectBox, paint: paintBoxes } = boxes
+  useEffect(() => {
+    if (!annPop) return
+    const a = annotations.find(x => x.id === annPop.activeId || x.localId === annPop.activeId)
+    if (a) selectBox(a.annotationType === 'text' || a.annotationType === 'image' ? a.id : null)
+    // The card's own changes; the list is new on every sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annPop, selectBox])
   const paintPins = useCallback(
     (pageIndex: number) => {
       const g = layer(pageIndex, true, 'pin')
@@ -530,8 +566,8 @@ export function PdfViewer({
     },
     [paintFlash]
   )
-  const painters = useRef({ paintAids, paintAnnotations, paintPins, paintFlash })
-  painters.current = { paintAids, paintAnnotations, paintPins, paintFlash }
+  const painters = useRef({ paintAids, paintAnnotations, paintBoxes, paintPins, paintFlash })
+  painters.current = { paintAids, paintAnnotations, paintBoxes, paintPins, paintFlash }
   useEffect(() => {
     for (let i = 0; i < (ready?.pages.length ?? 0); i++) paintAnnotations(i)
   }, [ready, placed, paintAnnotations])
@@ -718,6 +754,7 @@ export function PdfViewer({
         const drawn = (e: { pageNumber: number }) => {
           painters.current.paintAids(e.pageNumber - 1)
           painters.current.paintAnnotations(e.pageNumber - 1)
+          painters.current.paintBoxes(e.pageNumber - 1)
           painters.current.paintPins(e.pageNumber - 1)
           painters.current.paintFlash(e.pageNumber - 1)
         }
@@ -1170,8 +1207,8 @@ export function PdfViewer({
     const look = () => {
       raf = 0
       const e = last
-      // Not while a passage is being dragged over.
-      if (!e || e.buttons & 1) return
+      // Not while a passage is being dragged over, or a box is to be put somewhere.
+      if (!e || e.buttons & 1 || boxTool.current) return
       const target = e.target as HTMLElement
       const { at, idx, passage } = under(e)
       const link = target.closest<HTMLElement>('.linkAnnotation a[data-element-id]')
@@ -1204,7 +1241,7 @@ export function PdfViewer({
     const onMove = (e: MouseEvent) => {
       last = e
       // The sentence at once, so it is marked in the very next frame; links and tools after it.
-      if (!(e.buttons & 1)) {
+      if (!(e.buttons & 1) && !boxTool.current) {
         const { idx, passage } = under(e)
         setSentence(passage && idx!.sentenceKeys.has(passage) ? passage : '')
       }
@@ -1507,32 +1544,25 @@ export function PdfViewer({
         controls &&
         createPortal(
           <>
-            <span className="pdf-pages">
-              <input
-                key={pageLabel}
-                defaultValue={pageLabel}
-                style={{ width: `calc(${Math.max(pageLabel.length, String(lastPage).length)}ch + 3px)` }}
-                aria-label={t('Page')}
-                onFocus={e => e.target.select()}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    goToPage(e.currentTarget.value)
-                    e.currentTarget.blur()
-                  }
-                }}
-              />
-              <span>/ {lastPage}</span>
-            </span>
-            <span className="pdf-zoom" role="group" aria-label={t('Zoom')}>
-              <button type="button" className="dock-btn" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
-                −
-              </button>
-              <button type="button" className="dock-btn pdf-zoom-value" onClick={() => (ready.view.currentScaleValue = 'page-width')} title={t('Fit width')}>
-                {Math.round(scale * 100)}%
-              </button>
-              <button type="button" className="dock-btn" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
-                +
-              </button>
+            <span className="pdf-boxes" role="group" aria-label={t('Boxes on the page')}>
+              {(
+                [
+                  ['text', 'textBox', t('Add a text box'), t('Text box: click where it goes, or drag its width')],
+                  ['image', 'areaBox', t('Add an area box'), t('Area box: drag around a part of the page and write a memo')],
+                ] as [BoxKind, 'textBox' | 'areaBox', string, string][]
+              ).map(([kind, glyph, name, hint]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`dock-btn dock-icon-btn${boxes.tool === kind ? ' active' : ''}`}
+                  aria-pressed={boxes.tool === kind}
+                  onClick={() => boxes.setTool(boxes.tool === kind ? null : kind)}
+                  title={hint}
+                  aria-label={name}
+                >
+                  <Glyph name={glyph} />
+                </button>
+              ))}
             </span>
             {!split && (
               <button
@@ -1552,6 +1582,38 @@ export function PdfViewer({
 
       <div className="pdf-stage" ref={stage}>
         <div ref={progressBar} className="pdf-progress" aria-hidden="true" />
+        {ready && (
+          <div className="pdf-hud">
+            <span className="pdf-pages">
+              <input
+                key={pageLabel}
+                defaultValue={pageLabel}
+                style={{ width: `calc(${Math.max(pageLabel.length, String(lastPage).length)}ch + 3px)` }}
+                aria-label={t('Page')}
+                onFocus={e => e.target.select()}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    goToPage(e.currentTarget.value)
+                    e.currentTarget.blur()
+                  }
+                }}
+              />
+              <span>/ {lastPage}</span>
+            </span>
+            <span className="pdf-hud-sep" aria-hidden="true" />
+            <span className="pdf-zoom" role="group" aria-label={t('Zoom')}>
+              <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
+                −
+              </button>
+              <button type="button" className="pdf-zoom-value" onClick={() => (ready.view.currentScaleValue = 'page-width')} title={t('Fit width')}>
+                {Math.round(scale * 100)}%
+              </button>
+              <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
+                +
+              </button>
+            </span>
+          </div>
+        )}
         {!ready && !error && (
           <div className="pdf-viewer-state">
             <span className="working-spin" aria-hidden="true" />
@@ -1601,11 +1663,15 @@ export function PdfViewer({
         annotations={draft ? [...annotations, draft] : annotations}
         scroller={scroller}
         fresh={!!draft}
+        textBox={boxes}
         onUpdate={(id, patch) => {
-          if (id !== DRAFT) return onUpdateAnnotation(id, patch, doc.id)
+          if (id !== DRAFT) {
+            keepBoxColor(annotations.find(a => a.id === id), patch.color)
+            return onUpdateAnnotation(id, patch, doc.id)
+          }
           if (!draft) return
           if (patch.comment)
-            onCreateAnnotation({ annotationType: 'note', color: draft.color, text: '', comment: patch.comment, position: draft.position, pageHint: draft.position?.pageIndex, pageLabel: draft.pageLabel }, doc.id)
+            void onCreateAnnotation({ annotationType: 'note', color: draft.color, text: '', comment: patch.comment, position: draft.position, pageHint: draft.position?.pageIndex, pageLabel: draft.pageLabel }, doc.id)
           else setDraft({ ...draft, ...patch })
         }}
         onDelete={id => (id === DRAFT ? undefined : onDeleteAnnotation(id))}

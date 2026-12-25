@@ -1113,14 +1113,15 @@ pub fn search_fulltext(
             if per_doc >= max_per_doc {
                 break;
             }
-            let sc = match_score(&note.markdown, &q_lower, &tokens);
+            let text = crate::zotero::without_pictures(&note.markdown);
+            let sc = match_score(&text, &q_lower, &tokens);
             if sc > 0 {
                 let first_tok = tokens.first().map(String::as_str).unwrap_or(&q_lower);
                 hits.push(FullTextHit {
                     doc_id: meta.id.clone(),
                     title: meta.title.clone(),
                     kind: "note".into(),
-                    snippet: make_snippet(&note.markdown, first_tok, 150),
+                    snippet: make_snippet(&text, first_tok, 150),
                     sentence_key: None,
                     ann_id: None,
                     score: sc + 25,

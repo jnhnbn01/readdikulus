@@ -213,8 +213,9 @@ pub fn search_hybrid(lib: &Library, query: &str, lang: Lang, limit: usize) -> Ve
             consider(s, "annotation", combined, None, None);
         }
         for note in zotero::load_local_notes(lib, &meta.id) {
-            let s = score_chunk(&note.markdown, &q_lower, &base, &expanded, &q_tri) * 1.15;
-            consider(s, "note", note.markdown, None, None);
+            let text = zotero::without_pictures(&note.markdown);
+            let s = score_chunk(&text, &q_lower, &base, &expanded, &q_tri) * 1.15;
+            consider(s, "note", text, None, None);
         }
 
         // 3. Full paper body & saved translation

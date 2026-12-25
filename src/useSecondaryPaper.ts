@@ -12,6 +12,7 @@ import {
   type Status,
   type UpdateAnnotationInput,
 } from './api'
+import { withTextFit } from './textBox'
 import type { RoadmapState } from './Roadmap'
 
 type Tr = Record<string, string[]>
@@ -273,10 +274,12 @@ export function useSecondaryPaper(
     [docId, onAnnotationEdit]
   )
 
+  const annotationsRef = useRef(annotations)
+  annotationsRef.current = annotations
   const updateAnnotation = useCallback(
     async (id: string, patch: UpdateAnnotationInput) => {
       if (!docId) return
-      const updated = await api.annotationUpdate(docId, id, patch)
+      const updated = await api.annotationUpdate(docId, id, withTextFit(annotationsRef.current.find(a => a.id === id || a.localId === id), patch))
       setAnnotations(prev => prev.map(a => (a.id === id || a.localId === id ? updated : a)))
       onAnnotationEdit(docId)
     },

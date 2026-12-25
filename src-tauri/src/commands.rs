@@ -797,7 +797,7 @@ fn paper_annotation_snippets(state: &AppState, doc_id: &str) -> Vec<String> {
         .collect();
     for n in zotero::load_local_notes(&state.library, doc_id) {
         if !n.markdown.trim().is_empty() {
-            out.push(n.markdown);
+            out.push(zotero::without_pictures(&n.markdown));
         }
     }
     out
@@ -1734,33 +1734,13 @@ pub fn annotation_update(
     id: String,
     patch: UpdateAnnotationInput,
 ) -> Result<Annotation, String> {
+    // Only a move needs to know the words on the page.
+    let pdf_map = patch.position.as_ref().and_then(|_| state.library.pdf_map(&doc_id));
     state
         .library
         .update_annotations(&doc_id, |all| {
             let ann = all.iter_mut().find(|a| a.is(&id) && a.sync_state != SyncState::PendingDelete)?;
-            if let Some(kind) = patch.annotation_type {
-                ann.annotation_type = kind;
-            }
-            if let Some(c) = patch.color {
-                ann.color = annotations::normalize_color(&c);
-            }
-            if let Some(c) = patch.comment {
-                ann.comment = c.trim().to_string();
-            }
-            if let Some(t) = patch.text {
-                ann.text = t.trim().to_string();
-            }
-            if let Some(tags) = patch.tags {
-                ann.tags = tags
-                    .into_iter()
-                    .map(|t| t.trim().to_string())
-                    .filter(|t| !t.is_empty())
-                    .collect();
-            }
-            ann.date_modified = annotations::now_iso();
-            if ann.zotero_key.is_some() && ann.sync_state == SyncState::Synced {
-                ann.sync_state = SyncState::PendingUpdate;
-            }
+            annotations::apply_update(ann, patch, pdf_map.as_ref());
             Some(ann.clone())
         })?
         .ok_or_else(|| "Couldn't find the annotation".to_string())
@@ -2087,6 +2067,19 @@ pub async fn paper_note_save(
     .await
 }
 
+/// Keeps a picture (a data URL) for a note; returns the name to put in the note.
+#[tauri::command]
+pub async fn note_picture_add(state: State<'_, Arc<AppState>>, data: String) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::add_note_picture(&state.library, &data)).await
+}
+
+#[tauri::command]
+pub async fn note_picture(state: State<'_, Arc<AppState>>, id: String) -> Result<String, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::note_picture(&state.library, &state.zotero, &id)).await
+}
+
 #[tauri::command]
 pub async fn paper_note_delete(
     state: State<'_, Arc<AppState>>,
@@ -2223,7 +2216,7 @@ pub async fn ai_compare_papers(
                 .collect();
             for n in zotero::load_local_notes(&state.library, &p.id) {
                 if !n.markdown.trim().is_empty() {
-                    highlights.push(n.markdown);
+                    highlights.push(zotero::without_pictures(&n.markdown));
                 }
             }
             inputs.push(ask::ComparePaperInput {
@@ -2722,7 +2715,7 @@ fn gather_evidence_snippets(state: &AppState, paper_ids: &[String]) -> Vec<synth
                 title: title.clone(),
                 year: year.clone(),
                 anchor: "note".into(),
-                quote: note.markdown,
+                quote: zotero::without_pictures(&note.markdown),
                 comment: String::new(),
             });
         }

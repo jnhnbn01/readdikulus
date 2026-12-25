@@ -1195,7 +1195,7 @@ fn load_attachment_pdf(
         }
     }
     let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{attachment_key}/file");
+    let url = format!("{}/users/{user_id}/items/{attachment_key}/file", api_base());
     let r = http
         .get(&url)
         .header("Zotero-API-Version", "3")
@@ -1689,7 +1689,7 @@ fn cloud_upload_pdf(
     mtime_ms: u64,
 ) -> Result<(), String> {
     let http = authed_http()?;
-    let file_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{attachment_key}/file");
+    let file_url = format!("{}/users/{user_id}/items/{attachment_key}/file", api_base());
     let form_body = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("md5", md5)
         .append_pair("filename", filename)
@@ -5027,9 +5027,17 @@ fn after_push(all: &mut Vec<Annotation>, sent: &Annotation, zotero_key: &str, ve
     match all.iter_mut().find(|a| a.is(&sent.id)) {
         Some(now) => {
             let deleted = now.sync_state == SyncState::PendingDelete;
+            // Dragged somewhere else meanwhile.
+            if now.moved && now.position != sent.position {
+                done.moved = true;
+                done.position = now.position.clone();
+                done.page_label = now.page_label.clone();
+                done.sort_index = now.sort_index.clone();
+                done.context_hint = now.context_hint.clone();
+            }
             done.sync_state = if deleted {
                 SyncState::PendingDelete
-            } else if now.same_content(sent) {
+            } else if now.same_content(sent) && !done.moved {
                 SyncState::Synced
             } else {
                 SyncState::PendingUpdate
@@ -5424,6 +5432,20 @@ fn format_inline_md_to_html(s: &str) -> String {
                     }
                 }
             }
+            '!' if chars.get(i + 1) == Some(&'[') => {
+                let rest = text(i, chars.len());
+                if let Some(c) = picture_re().captures(&rest).filter(|c| c.get(0).unwrap().start() == 0) {
+                    let alt = escape_html_text(&c[1]).replace('"', "&quot;");
+                    if is_picture_key(&c[2]) {
+                        out.push_str(&format!("<img data-attachment-key=\"{}\" alt=\"{alt}\">", &c[2]));
+                    } else {
+                        // Not in Zotero yet: named, until it is.
+                        out.push_str(&format!("[{alt}]"));
+                    }
+                    i += c[0].chars().count();
+                    continue;
+                }
+            }
             '[' => {
                 if let Some(mid) = (i + 1..chars.len()).find(|&j| chars[j] == ']') {
                     if chars.get(mid + 1) == Some(&'(') {
@@ -5481,8 +5503,31 @@ fn list_item(line: &str) -> Option<(usize, &'static str, &str)> {
     Some((indent, "ol", rest.trim()))
 }
 
-/// Converts clean Markdown (headings, paragraphs, bold/italic/code, math, links, lists, quotes) to
-/// Zotero child-note HTML.
+/// The cells of a Markdown table row; `\|` is a bar within a cell.
+fn table_cells(line: &str) -> Vec<String> {
+    let line = line.trim();
+    let mut cells = vec![String::new()];
+    let mut chars = line.strip_prefix('|').unwrap_or(line).chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => cells.last_mut().unwrap().push(chars.next().unwrap()),
+            '|' if chars.peek().is_none() => {}
+            '|' => cells.push(String::new()),
+            c => cells.last_mut().unwrap().push(c),
+        }
+    }
+    cells.iter().map(|c| c.trim().to_string()).collect()
+}
+
+/// Whether a table starts at `i`: a row, with the line of dashes under it.
+fn table_at(lines: &[&str], i: usize) -> bool {
+    static RULE: OnceLock<regex::Regex> = OnceLock::new();
+    let rule = RULE.get_or_init(|| regex::Regex::new(r"^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$").unwrap());
+    lines[i].contains('|') && lines.get(i + 1).is_some_and(|l| rule.is_match(l.trim()))
+}
+
+/// Converts clean Markdown (headings, paragraphs, bold/italic/code, math, links, lists, quotes, tables,
+/// pictures) to Zotero child-note HTML.
 pub fn markdown_to_zotero_html(md: &str) -> String {
     let mut html = String::from("<div data-schema-version=\"8\">");
     // Lists still open, outermost first, each with its last item open.
@@ -5558,6 +5603,20 @@ pub fn markdown_to_zotero_html(md: &str) -> String {
             html.push_str(&format!("<{tag}>{}</{tag}>", format_inline_md_to_html(rest.trim())));
             continue;
         }
+        if table_at(&lines, i - 1) {
+            let head = table_cells(trimmed);
+            let end = (i + 1..lines.len()).find(|&j| !lines[j].contains('|')).unwrap_or(lines.len());
+            let row = |cells: Vec<String>, tag: &str| {
+                let cells: String = (0..head.len())
+                    .map(|n| format!("<{tag}>{}</{tag}>", format_inline_md_to_html(cells.get(n).map_or("", String::as_str))))
+                    .collect();
+                format!("<tr>{cells}</tr>")
+            };
+            let body: String = lines[i + 1..end].iter().map(|l| row(table_cells(l), "td")).collect();
+            html.push_str(&format!("<table><tbody>{}{body}</tbody></table>", row(head.clone(), "th")));
+            i = end;
+            continue;
+        }
         let quote = trimmed.starts_with('>');
         // The lines of one paragraph, or of one quote.
         let mut body = vec![trimmed];
@@ -5569,7 +5628,8 @@ pub fn markdown_to_zotero_html(md: &str) -> String {
                 || next.starts_with("```")
                 || next.starts_with("$$")
                 || next == "---"
-                || list_item(lines[i]).is_some();
+                || list_item(lines[i]).is_some()
+                || table_at(&lines, i);
             if ends {
                 break;
             }
@@ -5592,8 +5652,9 @@ pub fn markdown_to_zotero_html(md: &str) -> String {
     html
 }
 
-/// A part of a Zotero note that Markdown cannot say: a picture, a table, a citation, a quoted
-/// highlight, a link into Zotero. It stands in the Markdown as `⟦1: its text⟧` and is put back on saving.
+/// A part of a Zotero note that is put back on saving as Zotero had it: a picture, a table, a citation, a
+/// quoted highlight, a link into Zotero. What Markdown cannot say stands in it as `⟦1: its text⟧`; plain tables
+/// and pictures are written out, but counted too.
 fn is_kept_part(el: scraper::ElementRef<'_>) -> bool {
     let e = el.value();
     match e.name() {
@@ -5604,12 +5665,63 @@ fn is_kept_part(el: scraper::ElementRef<'_>) -> bool {
     }
 }
 
-/// The HTML of the kept parts of a note, in the order their numbers count them.
-fn kept_parts(html: &str) -> Vec<String> {
-    fn walk(el: scraper::ElementRef<'_>, out: &mut Vec<String>) {
+/// What stands in the Markdown for a kept part.
+fn part_label(el: scraper::ElementRef<'_>) -> String {
+    let label = match el.value().name() {
+        "img" => el.value().attr("alt").filter(|a| !a.trim().is_empty()).unwrap_or("image").to_string(),
+        tag => {
+            let text = el.text().collect::<Vec<_>>().join(if tag == "table" { " " } else { "" });
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+    };
+    label.replace(['⟦', '⟧'], "")
+}
+
+/// The Zotero key of a picture in a note.
+fn picture_key<'a>(el: scraper::ElementRef<'a>) -> Option<&'a str> {
+    el.value().attr("data-attachment-key").filter(|k| el.value().name() == "img" && is_picture_key(k))
+}
+
+/// The cells of a table that Markdown can say: a row of headings over plain rows as long, each cell one line.
+fn plain_table<'a>(el: scraper::ElementRef<'a>) -> Option<Vec<Vec<scraper::ElementRef<'a>>>> {
+    use scraper::ElementRef;
+    let of = |e: ElementRef<'a>, names: &[&str]| -> Option<Vec<ElementRef<'a>>> {
+        e.child_elements().map(|c| names.contains(&c.value().name()).then_some(c)).collect()
+    };
+    let mut rows = Vec::new();
+    for part in of(el, &["thead", "tbody"])? {
+        for tr in of(part, &["tr"])? {
+            rows.push(of(tr, if rows.is_empty() { &["th"] } else { &["td"] })?);
+        }
+    }
+    let width = rows.first().map_or(0, Vec::len);
+    let plain = |cell: &ElementRef<'a>| {
+        cell.value().attrs().next().is_none()
+            && cell.child_elements().filter(|c| c.value().name() == "p").count() <= 1
+            && cell.descendent_elements().skip(1).all(|e| {
+                matches!(e.value().name(), "p" | "strong" | "b" | "em" | "i" | "code" | "span" | "a" | "strike" | "del" | "sub" | "sup" | "u" | "s")
+                    && !is_kept_part(e)
+            })
+    };
+    (width > 1 && rows.iter().all(|r| r.len() == width && r.iter().all(plain))).then_some(rows)
+}
+
+/// The kept parts of a note, in the order their numbers count them.
+struct KeptPart {
+    html: String,
+    label: String,
+    picture: Option<String>,
+}
+
+fn kept_parts(html: &str) -> Vec<KeptPart> {
+    fn walk(el: scraper::ElementRef<'_>, out: &mut Vec<KeptPart>) {
         for child in el.child_elements() {
             if is_kept_part(child) {
-                out.push(child.html());
+                out.push(KeptPart {
+                    html: child.html(),
+                    label: escape_html_text(&part_label(child)),
+                    picture: picture_key(child).map(String::from),
+                });
             } else {
                 walk(child, out);
             }
@@ -5623,13 +5735,25 @@ fn kept_parts(html: &str) -> Vec<String> {
 /// The note HTML for `md`, with the parts it names taken from `old`, the note as Zotero has it.
 fn note_html(md: &str, old: &str) -> String {
     static KEPT: OnceLock<regex::Regex> = OnceLock::new();
+    static PICTURE: OnceLock<regex::Regex> = OnceLock::new();
     let re = KEPT.get_or_init(|| regex::Regex::new(r"(<p>)?⟦(\d+): ([^⟧]*)⟧(</p>)?").unwrap());
     let parts = kept_parts(old);
     let html = markdown_to_zotero_html(md);
+    // Pictures that were there keep their size and what else Zotero knows of them.
+    let pictures = PICTURE.get_or_init(|| regex::Regex::new(r#"<img data-attachment-key="([A-Z0-9]{8})" alt="[^"]*">"#).unwrap());
+    let html = pictures.replace_all(&html, |c: &regex::Captures<'_>| {
+        parts.iter().find(|p| p.picture.as_deref() == Some(&c[1])).map_or_else(|| c[0].to_string(), |p| p.html.clone())
+    });
     let mut html = re
         .replace_all(&html, |c: &regex::Captures<'_>| {
             let (open, close) = (c.get(1).map_or("", |m| m.as_str()), c.get(4).map_or("", |m| m.as_str()));
-            match c[2].parse::<usize>().ok().and_then(|n| parts.get(n.wrapping_sub(1))) {
+            // The numbers may be from before a part was put in or taken out: then it is known by what it says.
+            let numbered = c[2].parse::<usize>().ok().and_then(|n| parts.get(n.wrapping_sub(1)));
+            let part = numbered
+                .filter(|p| p.label == c[3])
+                .or_else(|| parts.iter().find(|p| p.label == c[3]))
+                .or(numbered);
+            match part.map(|p| &p.html) {
                 // A table is a block of its own, not part of a paragraph.
                 Some(p) if p.starts_with("<table") && !open.is_empty() && !close.is_empty() => p.clone(),
                 Some(p) => format!("{open}{p}{close}"),
@@ -5715,11 +5839,24 @@ pub fn zotero_html_to_markdown(html: &str) -> String {
         let tag = el.value().name();
         if is_kept_part(el) {
             *kept += 1;
-            let label = match tag {
-                "img" => el.value().attr("alt").filter(|a| !a.trim().is_empty()).unwrap_or("image").to_string(),
-                _ => one_line(&el.text().collect::<Vec<_>>().join(if tag == "table" { " " } else { "" })),
-            };
-            let part = format!("⟦{kept}: {}⟧", label.replace(['⟦', '⟧'], ""));
+            if let Some(key) = picture_key(el) {
+                out.push_str(&format!("![{}](note-image:{key})", part_label(el).replace(['[', ']', '\n'], " ").trim()));
+                return;
+            }
+            if let Some(rows) = (tag == "table").then(|| plain_table(el)).flatten() {
+                fresh_line(out);
+                for (n, row) in rows.into_iter().enumerate() {
+                    let cells: Vec<String> =
+                        row.iter().map(|c| one_line(&inner(*c, kept)).replace('|', "\\|")).collect();
+                    out.push_str(&format!("{}| {} |\n", if n == 0 { "\n" } else { "" }, cells.join(" | ")));
+                    if n == 0 {
+                        out.push_str(&format!("|{}\n", " --- |".repeat(cells.len())));
+                    }
+                }
+                out.push('\n');
+                return;
+            }
+            let part = format!("⟦{kept}: {}⟧", part_label(el));
             if tag == "table" {
                 out.push_str(&format!("\n\n{part}\n\n"));
             } else {
@@ -5796,6 +5933,95 @@ pub fn zotero_html_to_markdown(html: &str) -> String {
     lines.join("\n").trim().to_string()
 }
 
+// ---- Pictures in notes ----------------------------------------------------------------------
+
+/// A picture in a note's Markdown: `![Figure 2](note-image:…)`, by its Zotero key, or until it has one by the
+/// MD5 of its file.
+fn picture_re() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"!\[([^\]\n]*)\]\(note-image:([0-9a-f]{32}|[A-Z0-9]{8})\)").unwrap())
+}
+
+/// Whether a picture goes by its Zotero key, not by the MD5 it has until then.
+fn is_picture_key(id: &str) -> bool {
+    id.len() == 8 && id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// The text of a note for reading without its pictures: they are named instead.
+pub fn without_pictures(md: &str) -> String {
+    picture_re().replace_all(md, "[$1]").into_owned()
+}
+
+fn pictures_dir(library: &Library) -> PathBuf {
+    library.root().join("note-images")
+}
+
+fn picture_type(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some(("image/png", "png")),
+        [0xff, 0xd8, 0xff, ..] => Some(("image/jpeg", "jpg")),
+        [b'G', b'I', b'F', b'8', ..] => Some(("image/gif", "gif")),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(("image/webp", "webp")),
+        _ => None,
+    }
+}
+
+/// Keeps a picture (a data URL) for a note and returns the name the note gives it.
+pub fn add_note_picture(library: &Library, data_url: &str) -> Result<String, String> {
+    use base64::Engine as _;
+    let bytes = data_url
+        .split_once(";base64,")
+        .and_then(|(_, b)| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        .filter(|b| picture_type(b).is_some())
+        .ok_or("That picture can't be read")?;
+    let id = md5_hex(&bytes);
+    write_private(&pictures_dir(library).join(&id), &bytes).map_err(|_| "Couldn't save the picture".to_string())?;
+    Ok(id)
+}
+
+/// A picture of a note as a data URL: kept here, in Zotero's folder on this Mac, or downloaded once.
+pub fn note_picture(library: &Library, store: &Store, id: &str) -> Result<String, String> {
+    use base64::Engine as _;
+    if !picture_re().is_match(&format!("![](note-image:{id})")) {
+        return Err("Invalid picture".into());
+    }
+    let path = pictures_dir(library).join(id);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(_) if is_picture_key(id) => {
+            let (user_id, key, settings) = require_auth(store)?;
+            let folder = Path::new(settings.local_dir.trim()).join("storage").join(id);
+            let local = (!settings.local_dir.trim().is_empty())
+                .then(|| std::fs::read_dir(folder).ok())
+                .flatten()
+                .and_then(|d| d.flatten().filter_map(|e| std::fs::read(e.path()).ok()).find(|b| picture_type(b).is_some()));
+            let bytes = match local {
+                Some(b) => b,
+                None => load_attachment_pdf(&user_id, &key, &settings, store.webdav_password().as_deref(), id)?.0,
+            };
+            if picture_type(&bytes).is_some() {
+                let _ = write_private(&path, &bytes);
+            }
+            bytes
+        }
+        Err(_) => return Err("The picture is no longer here".into()),
+    };
+    let (mime, _) = picture_type(&bytes).ok_or("That picture can't be read")?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// A picture sent to Zotero for one note. `there`: its file is, too.
+#[derive(Serialize, Deserialize, Clone)]
+struct SentPicture {
+    note: String,
+    md5: String,
+    key: String,
+    there: bool,
+}
+
+/// Held while pictures are sent, so that none goes twice.
+static SENDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Held while a paper's notes file is read and written back, never during a request to Zotero.
 static NOTES_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -5814,6 +6040,10 @@ struct NoteHome {
     items: String,
     key: String,
     parent: String,
+    user_id: String,
+    settings: Settings,
+    webdav_pass: Option<String>,
+    pictures: PathBuf,
 }
 
 /// A note as Zotero has it now.
@@ -5822,15 +6052,34 @@ struct RemoteNote {
     html: String,
 }
 
+/// What became of a note that was written to Zotero. `all`: its pictures are there too.
+struct Written {
+    version: u64,
+    markdown: String,
+    all: bool,
+}
+
+impl PaperNote {
+    fn written(&mut self, w: Written) {
+        self.zotero_version = Some(w.version);
+        self.markdown = w.markdown;
+        self.sync_state = if w.all { SyncState::Synced } else { SyncState::PendingUpdate };
+    }
+}
+
 impl NoteHome {
     fn of(library: &Library, store: &Store, doc_id: &str) -> Option<Self> {
         let link = library.zotero_link(doc_id)?;
-        let (user_id, key, _) = require_auth(store).ok()?;
+        let (user_id, key, settings) = require_auth(store).ok()?;
         Some(Self {
+            webdav_pass: store.webdav_password(),
+            pictures: pictures_dir(library),
             http: authed_http().ok()?,
             items: format!("{}/users/{user_id}/items", api_base()),
             key,
             parent: link.item_key,
+            user_id,
+            settings,
         })
     }
 
@@ -5862,37 +6111,123 @@ impl NoteHome {
         }))
     }
 
-    /// Replaces the text of `note`, read as `was`, and returns its new version.
-    fn write(&self, note: &str, was: &RemoteNote, md: &str) -> Result<u64, String> {
+    /// Sends the pictures in `md` that `note` does not have in Zotero yet. Returns the text with the keys they
+    /// have there, and whether they all are there.
+    fn send_pictures(&self, note: &str, md: &str, was: &str) -> (String, bool) {
+        if !picture_re().is_match(md) {
+            return (md.to_string(), true);
+        }
+        let _one = SENDING.lock().unwrap_or_else(|e| e.into_inner());
+        let known: Vec<String> = kept_parts(was).into_iter().filter_map(|p| p.picture).collect();
+        let list = self.pictures.join("sent.json");
+        let mut sent: Vec<SentPicture> = std::fs::read(&list).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut all = true;
+        let text = picture_re().replace_all(md, |c: &regex::Captures<'_>| {
+            let id = &c[2];
+            if known.iter().any(|k| k == id) {
+                return c[0].to_string();
+            }
+            // One of another note, or of a place this Mac has not seen, stays as it is without its file.
+            let Ok(bytes) = std::fs::read(self.pictures.join(id)) else {
+                all &= is_picture_key(id);
+                return c[0].to_string();
+            };
+            match self.send_picture(note, &bytes, &known, &mut sent, &list) {
+                Ok(key) => format!("![{}](note-image:{key})", &c[1]),
+                Err(_) => {
+                    all = false;
+                    c[0].to_string()
+                }
+            }
+        });
+        (text.into_owned(), all)
+    }
+
+    fn send_picture(&self, note: &str, bytes: &[u8], known: &[String], sent: &mut Vec<SentPicture>, list: &Path) -> Result<String, String> {
+        let (mime, ext) = picture_type(bytes).ok_or("That picture can't be read")?;
+        let md5 = md5_hex(bytes);
+        let save = |sent: &Vec<SentPicture>| {
+            let _ = write_private(list, &serde_json::to_vec(sent).unwrap_or_default());
+        };
+        let mut at = sent.iter().position(|s| s.note == note && s.md5 == md5);
+        if let Some(i) = at {
+            // Zotero throws out pictures that no note shows.
+            if !known.contains(&sent[i].key) && self.read(&sent[i].key)?.is_none() {
+                sent.remove(i);
+                at = None;
+            }
+        }
+        let i = match at {
+            Some(i) => i,
+            None => {
+                let (key, _) = self.post(serde_json::json!({
+                    "itemType": "attachment",
+                    "linkMode": "embedded_image",
+                    "parentItem": note,
+                    "contentType": mime,
+                    "filename": format!("image.{ext}"),
+                }))?;
+                // Kept at once: when its file does not get there, it is sent again for the same item.
+                sent.push(SentPicture { note: note.into(), md5, key, there: false });
+                save(sent);
+                sent.len() - 1
+            }
+        };
+        let key = sent[i].key.clone();
+        if !sent[i].there {
+            upload_attachment_file(
+                &self.http,
+                &self.user_id,
+                &self.key,
+                &self.settings,
+                self.webdav_pass.as_deref(),
+                &key,
+                0,
+                &format!("image.{ext}"),
+                bytes,
+            )?;
+            let _ = write_private(&self.pictures.join(&key), bytes);
+            sent[i].there = true;
+            save(sent);
+        }
+        Ok(key)
+    }
+
+    /// Replaces the text of `note`, read as `was`; its version, and its text as it is then known here.
+    fn write(&self, note: &str, was: &RemoteNote, md: &str) -> Result<Written, String> {
+        let (md, all) = self.send_pictures(note, md, &was.html);
         let r = self.send(
             self.http
                 .patch(format!("{}/{note}", self.items))
                 .header("If-Unmodified-Since-Version", was.version.to_string())
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(serde_json::json!({ "note": note_html(md, &was.html) }).to_string()),
+                .body(serde_json::json!({ "note": note_html(&md, &was.html) }).to_string()),
         )?;
         let code = r.status().as_u16();
         let version = r.headers().get("Last-Modified-Version").and_then(|h| h.to_str().ok()).and_then(|s| s.parse().ok());
         if !(200..300).contains(&code) {
             return Err(zotero_error(code, &read_response_text(r)));
         }
-        Ok(version.unwrap_or(was.version + 1))
+        Ok(Written { version: version.unwrap_or(was.version + 1), markdown: md, all })
     }
 
     /// Adds a note to the paper's item and returns its key and version.
     fn create(&self, md: &str) -> Result<(String, Option<u64>), String> {
-        let payload = serde_json::json!([{
+        self.post(serde_json::json!({
             "itemType": "note",
             "parentItem": self.parent,
             "note": note_html(md, ""),
             "tags": [],
             "relations": {}
-        }]);
+        }))
+    }
+
+    fn post(&self, item: serde_json::Value) -> Result<(String, Option<u64>), String> {
         let r = self.send(
             self.http
                 .post(&self.items)
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(payload.to_string()),
+                .body(serde_json::Value::Array(vec![item]).to_string()),
         )?;
         let code = r.status().as_u16();
         let body = read_response_text(r);
@@ -5909,12 +6244,23 @@ impl NoteHome {
 
     /// Adds `note` to Zotero; it waits here when that fails.
     fn add(&self, note: &mut PaperNote) {
-        match self.create(&note.markdown) {
+        // Its pictures are only named at first: they are put in once there is a note to send them to.
+        match self.create(&without_pictures(&note.markdown)) {
             Ok((key, version)) => {
                 note.id = key.clone();
-                note.zotero_key = Some(key);
+                note.zotero_key = Some(key.clone());
                 note.zotero_version = version;
                 note.sync_state = SyncState::Synced;
+                // Pictures belong to a note, so they can only follow it.
+                if picture_re().is_match(&note.markdown) {
+                    note.sync_state = SyncState::PendingUpdate;
+                    if let Ok(Some(now)) = self.read(&key) {
+                        note.zotero_version = Some(now.version);
+                        if let Ok(w) = self.write(&key, &now, &note.markdown) {
+                            note.written(w);
+                        }
+                    }
+                }
             }
             Err(_) => note.sync_state = SyncState::PendingCreate,
         }
@@ -5939,9 +6285,8 @@ pub fn list_paper_notes(
         match n.zotero_key.clone() {
             Some(key) => match home.read(&key) {
                 Ok(Some(now)) if Some(now.version) == n.zotero_version => {
-                    if let Ok(version) = home.write(&key, &now, &n.markdown) {
-                        n.zotero_version = Some(version);
-                        n.sync_state = SyncState::Synced;
+                    if let Ok(w) = home.write(&key, &now, &n.markdown) {
+                        n.written(w);
                     }
                 }
                 // Changed or removed there meanwhile: keep that, and this text as a note of its own.
@@ -6064,9 +6409,8 @@ pub fn save_paper_note(
                     }
                     saved.zotero_version = Some(now.version);
                     saved.sync_state = SyncState::PendingUpdate;
-                    if let Ok(version) = home.write(&key, &now, &saved.markdown) {
-                        saved.zotero_version = Some(version);
-                        saved.sync_state = SyncState::Synced;
+                    if let Ok(w) = home.write(&key, &now, &saved.markdown) {
+                        saved.written(w);
                     }
                 }
                 // Deleted in Zotero: the edited text goes there as a new note.
@@ -6158,6 +6502,9 @@ mod tests {
         version: u64,
         /// Called with method and path before a request is handled, to act "during" a sync.
         on_request: Option<OnRequest>,
+        /// Files that came for attachments; refused while `full`.
+        files: Vec<String>,
+        full: bool,
         /// Refuses creates of this annotation type.
         refuse: Option<&'static str>,
         /// Answers nothing but errors.
@@ -6169,6 +6516,13 @@ mod tests {
             let at = path.rsplit('/').next().and_then(|k| self.items.iter().position(|i| i["key"] == k));
             match method {
                 _ if self.down => (503, Value::Null),
+                "POST" if path.ends_with("/file") => {
+                    if self.full {
+                        return (413, Value::Null);
+                    }
+                    self.files.push(path.split('/').rev().nth(1).unwrap().to_string());
+                    (200, json!({"exists": 1}))
+                }
                 "GET" if at.is_some() => (200, self.items[at.unwrap()].clone()),
                 "GET" if path.contains("/children") => {
                     let parent = path.split("/items/").nth(1).and_then(|p| p.split('/').next()).unwrap_or_default();
@@ -6269,7 +6623,10 @@ mod tests {
         let library = Arc::new(Library::open(dir.join("papers")).unwrap());
         let store = Store::new(&dir);
         store.set_key(Some("testkey")).unwrap();
-        store.save_settings(&Settings { user_id: "1".into(), ..Settings::default() }).unwrap();
+        // Never the Zotero folder of whoever runs this.
+        std::fs::create_dir_all(dir.join("Zotero/storage")).unwrap();
+        let local_dir = dir.join("Zotero").display().to_string();
+        store.save_settings(&Settings { user_id: "1".into(), local_dir, ..Settings::default() }).unwrap();
         let doc = model::Doc {
             id: PAPER.into(),
             title: "T".into(),
@@ -6348,7 +6705,7 @@ one <strong>bold</strong>
         let md = zotero_html_to_markdown(html);
         assert_eq!(
             md,
-            "# Reading\n\nLoss is $a*b*c$, see ⟦1: “a b”⟧ ⟦2: (Kim, 2024)⟧\n\n$$x_1 < y$$\n\n- one **bold**\n   1. deep\n- two\n\n⟦3: 1 2⟧\n\nH<sub>2</sub>O and [link](https://a.b/c)\nnext\n\n⟦4: image⟧"
+            "# Reading\n\nLoss is $a*b*c$, see ⟦1: “a b”⟧ ⟦2: (Kim, 2024)⟧\n\n$$x_1 < y$$\n\n- one **bold**\n   1. deep\n- two\n\n⟦3: 1 2⟧\n\nH<sub>2</sub>O and [link](https://a.b/c)\nnext\n\n![image](note-image:ABCD1234)"
         );
         let back = note_html(&md.replace("- two", "- *three* & 3 * 4"), html);
         for part in [
@@ -6360,12 +6717,76 @@ one <strong>bold</strong>
             "<ul><li>one <strong>bold</strong><ol><li>deep</li></ol></li><li><em>three</em> &amp; 3 * 4</li></ul><table>",
             "H<sub>2</sub>O",
             r#"<a href="https://a.b/c">link</a><br>next"#,
-            r#"data-attachment-key="ABCD1234""#,
+            r#"data-attachment-key="ABCD1234" width="10""#,
         ] {
             assert!(back.contains(part), "{part} missing in {back}");
         }
         assert_eq!(zotero_html_to_markdown(&back).replace("- *three* & 3 * 4", "- two"), md);
         assert_eq!(format_inline_md_to_html("costs $5 and $10 **"), "costs $5 and $10 **");
+    }
+
+    #[test]
+    fn parts_put_into_a_note_leave_the_others_as_they_were() {
+        let html = r#"<div data-schema-version="9"><p><span class="citation" data-citation="A">(Kim)</span> and <span class="citation" data-citation="B">(Lee)</span></p></div>"#;
+        let table = "| a \\| b | $\\vert x \\vert$ |\n| --- | --- |\n| **1** |  |\n| 2 | 3 |";
+        let md = format!("{table}\n\n{}", zotero_html_to_markdown(html));
+        let once = note_html(&md, html);
+        assert!(once.contains("<table><tbody><tr><th>a | b</th><th><span class=\"math\">$\\vert x \\vert$</span></th></tr><tr><td><strong>1</strong></td><td></td></tr>"), "{once}");
+        assert!(zotero_html_to_markdown(&once).starts_with(&format!("{table}\n\n⟦2: (Kim)⟧ and ⟦3: (Lee)⟧")), "{}", zotero_html_to_markdown(&once));
+        // Saved again with the numbers from before the table was there.
+        let twice = note_html(&md, &once);
+        assert!(twice.matches("<table>").count() == 1 && twice.contains("data-citation=\"A\"") && twice.contains("data-citation=\"B\""), "{twice}");
+        // A table Markdown cannot say stays Zotero's own.
+        let odd = "<div><table><tbody><tr><th>a</th><th>b</th></tr><tr><td colspan=\"2\">c</td></tr></tbody></table></div>";
+        assert_eq!(zotero_html_to_markdown(odd), "⟦1: a b c⟧");
+    }
+
+    #[test]
+    fn pictures_of_a_note_go_to_zotero_once() {
+        let (library, store, fake) = synced_library("pictures");
+        let png = |n: u8| format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [0x89, b'P', b'N', b'G', n]));
+        let id = add_note_picture(&library, &png(1)).unwrap();
+        assert_eq!(note_picture(&library, &store, &id).unwrap(), png(1));
+        assert!(note_picture(&library, &store, "../../etc/passwd").is_err());
+        let html = |k: &str| {
+            let f = fake.lock().unwrap();
+            f.items.iter().find(|i| i["key"] == k).unwrap()["data"]["note"].as_str().unwrap().to_string()
+        };
+        let pictures = || fake.lock().unwrap().items.iter().filter(|i| i["data"]["linkMode"] == "embedded_image").count();
+        let text = format!("one\n\n![Figure 2](note-image:{id})\n\ntwo");
+        let made = save_paper_note(&library, &store, PAPER, None, &text).unwrap();
+        assert_eq!((made.sync_state, pictures()), (SyncState::Synced, 1), "{made:?}");
+        let key = made.zotero_key.clone().unwrap();
+        let item = fake.lock().unwrap().items.iter().find(|i| i["data"]["linkMode"] == "embedded_image").unwrap().clone();
+        assert_eq!(item["data"]["parentItem"], key.as_str());
+        let sent = item["key"].as_str().unwrap().to_string();
+        assert!(html(&key).contains(&format!("<p><img data-attachment-key=\"{sent}\" alt=\"Figure 2\"></p>")), "{}", html(&key));
+        assert_eq!(note_picture(&library, &store, &sent).unwrap(), png(1));
+
+        // The editor still has the name from before: it is the same picture.
+        let again = save_paper_note(&library, &store, PAPER, Some(&key), &format!("{text}!")).unwrap();
+        assert_eq!((pictures(), again.markdown.contains(&sent)), (1, true));
+        assert_eq!(fake.lock().unwrap().files.len(), 1);
+
+        // No room for the file: the text goes, and the picture waits without being made twice.
+        fake.lock().unwrap().full = true;
+        let id = add_note_picture(&library, &png(2)).unwrap();
+        let more = format!("{}\n\n![Figure 3](note-image:{id})", again.markdown);
+        for _ in 0..2 {
+            let n = save_paper_note(&library, &store, PAPER, Some(&key), &more).unwrap();
+            assert_eq!((n.sync_state, pictures()), (SyncState::PendingUpdate, 2));
+            assert!(html(&key).contains("[Figure 3]") && n.markdown.contains(&id));
+        }
+        fake.lock().unwrap().full = false;
+        let all = list_paper_notes(&library, &store, PAPER).unwrap();
+        assert_eq!((all.len(), all[0].sync_state.clone(), pictures()), (1, SyncState::Synced, 2), "{all:?}");
+        assert_eq!(html(&key).matches("<img").count(), 2);
+
+        // Taken along into another note, which needs one of its own.
+        let other = save_paper_note(&library, &store, PAPER, None, &format!("![Figure 2](note-image:{sent})")).unwrap();
+        assert_eq!((other.sync_state, pictures()), (SyncState::Synced, 3));
+        assert!(!html(&other.id).contains(&sent));
+        assert_eq!(without_pictures(&text), "one\n\n[Figure 2]\n\ntwo");
     }
 
     #[test]
@@ -6496,6 +6917,8 @@ one <strong>bold</strong>
             paths: None,
             width: None,
             next_page_rects: None,
+            font_size: None,
+            rotation: None,
         });
         old.anchor = Some(TextAnchor { unit_id: 1, sentence_index: 0, start_offset: 0, end_offset: 5, context: None });
         library.update_annotations(PAPER, |all| *all = vec![old]).unwrap();
@@ -6568,6 +6991,76 @@ one <strong>bold</strong>
         }
         assert_eq!(fake.lock().unwrap().items.len(), 2);
         assert_eq!(library.annotations(PAPER).len(), 3);
+    }
+
+    #[test]
+    fn text_boxes_and_areas_go_to_zotero_and_back() {
+        let (library, store, fake) = synced_library("boxes");
+        let put = |kind: AnnotationType, comment: &str, position: Value| {
+            let input: CreateAnnotationInput = serde_json::from_value(json!({
+                "annotationType": kind, "color": "#ff6666", "comment": comment, "position": position, "pageLabel": "1"
+            }))
+            .unwrap();
+            let ann = create_local(input, library.zotero_link(PAPER).as_ref(), library.pdf_map(PAPER).as_ref());
+            library.update_annotations(PAPER, |all| all.push(ann.clone())).unwrap();
+            ann
+        };
+        let text = put(AnnotationType::Text, "why?", json!({"pageIndex": 0, "rects": [[100.0, 500.0, 140.0, 517.0]], "fontSize": 18.0, "rotation": 0.0}));
+        let area = put(AnnotationType::Image, "the main result", json!({"pageIndex": 0, "rects": [[72.0, 300.0, 300.0, 420.0]]}));
+        let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!((done.pushed, done.failed), (2, 0), "{:?}", done.error);
+        let sent = |fake: &Arc<Mutex<FakeZotero>>, kind: &str| -> (Value, Value) {
+            let f = fake.lock().unwrap();
+            let d = f.items.iter().map(|i| &i["data"]).find(|d| d["annotationType"] == kind).unwrap().clone();
+            let p = serde_json::from_str(d["annotationPosition"].as_str().unwrap()).unwrap();
+            (d, p)
+        };
+        let (d, p) = sent(&fake, "text");
+        assert_eq!((d["annotationComment"].as_str(), d.get("annotationText")), (Some("why?"), None));
+        assert_eq!(p, json!({"pageIndex": 0, "rects": [[100.0, 500.0, 140.0, 517.0]], "fontSize": 18.0, "rotation": 0.0}));
+        let (d, p) = sent(&fake, "image");
+        assert_eq!((d["annotationComment"].as_str(), d.get("annotationText")), (Some("the main result"), None));
+        assert_eq!(p, json!({"pageIndex": 0, "rects": [[72.0, 300.0, 300.0, 420.0]]}));
+
+        // Dragged elsewhere here, and once more while that is on its way.
+        let drag = |lib: &Library, id: &str, y: f64| {
+            lib.update_annotations(PAPER, |all| {
+                let a = all.iter_mut().find(|a| a.is(id)).unwrap();
+                let mut to = a.position.clone().unwrap();
+                to.rects = Some(vec![[72.0, y, 300.0, y + 120.0]]);
+                let patch = serde_json::from_value(json!({ "position": to })).unwrap();
+                crate::annotations::apply_update(a, patch, None);
+            })
+            .unwrap();
+        };
+        drag(&library, &area.id, 200.0);
+        let (lib, id) = (library.clone(), area.id.clone());
+        let mut acted = false;
+        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+            if method == "PATCH" && !std::mem::replace(&mut acted, true) {
+                drag(&lib, &id, 100.0);
+            }
+        }));
+        let at = |a: &Annotation| library.annotations(PAPER).into_iter().find(|x| x.is(&a.id)).unwrap();
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!(sent(&fake, "image").1["rects"][0][1], 200.0);
+        assert_eq!((at(&area).sync_state, at(&area).position.unwrap().rects.unwrap()[0][1]), (SyncState::PendingUpdate, 100.0));
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!(sent(&fake, "image").1["rects"][0][1], 100.0);
+        assert_eq!((at(&area).sync_state, at(&area).moved), (SyncState::Synced, false));
+
+        // Made larger and turned in Zotero.
+        {
+            let mut f = fake.lock().unwrap();
+            f.version += 1;
+            let v = f.version;
+            let item = f.items.iter_mut().find(|i| i["data"]["annotationType"] == "text").unwrap();
+            item["version"] = v.into();
+            item["data"]["annotationPosition"] = r#"{"pageIndex":0,"fontSize":24,"rotation":90,"rects":[[100,480,160,510]]}"#.into();
+        }
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let now = at(&text).position.unwrap();
+        assert_eq!((now.font_size, now.rotation), (Some(24.0), Some(90.0)));
     }
 
     #[test]

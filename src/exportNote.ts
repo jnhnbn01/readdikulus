@@ -66,7 +66,7 @@ export function buildStudyNoteMarkdown({
     lines.push('## Highlights & Annotations', '')
     for (const ann of annotations) {
       const page = ann.pageLabel ? `p.${ann.pageLabel}` : ''
-      const kind = ann.annotationType === 'underline' ? 'Underline' : ann.annotationType === 'note' ? 'Note' : 'Highlight'
+      const kind = { highlight: 'Highlight', underline: 'Underline', note: 'Note', text: 'Text box', image: 'Area', ink: 'Drawing' }[ann.annotationType]
       const header = [kind, page].filter(Boolean).join(' · ')
       if (ann.text.trim()) {
         lines.push(`> ${stripMathPlaceholders(ann.text.trim(), doc.math)}`)

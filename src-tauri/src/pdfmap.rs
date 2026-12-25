@@ -54,6 +54,12 @@ pub struct AnnotationPosition {
     /// keeps such a highlight as one annotation and draws these on the next page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_page_rects: Option<Vec<[f64; 4]>>,
+    /// Text boxes only: the size of the letters in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    /// Text boxes only: how far the box is turned, in degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
 }
 
 /// Resolved Zotero placement for a piece of text.
@@ -453,6 +459,8 @@ fn find_by_characters(map: &PdfMap, query_text: &str, page_hint: Option<usize>) 
             paths: None,
             width: None,
             next_page_rects: next.map(|n| n.rects),
+            font_size: None,
+            rotation: None,
         },
     })
 }
@@ -595,6 +603,8 @@ fn build_location(page: &PageMap, matched: &[FlatToken]) -> LocatedPosition {
             paths: None,
             width: None,
             next_page_rects: None,
+            font_size: None,
+            rotation: None,
         },
         page_label: (page.page_index + 1).to_string(),
         sort_index,
@@ -730,6 +740,8 @@ pub fn note_position_for_text(
                         paths: None,
                         width: None,
                         next_page_rects: None,
+                        font_size: None,
+                        rotation: None,
                     },
                     page_label: loc.page_label,
                     sort_index: loc.sort_index,
@@ -745,6 +757,8 @@ pub fn note_position_for_text(
             paths: None,
             width: None,
             next_page_rects: None,
+            font_size: None,
+            rotation: None,
         },
         page_label: (page_index + 1).to_string(),
         sort_index: format!("{page_index:05}|000000|00000"),
@@ -809,6 +823,8 @@ mod tests {
             paths: None,
             width: None,
             next_page_rects: None,
+            font_size: None,
+            rotation: None,
         };
         let ctx = context_at_position(&map, &pos).unwrap();
         assert!(ctx.contains("you"));

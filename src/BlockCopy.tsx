@@ -2,16 +2,21 @@ import { askForCode, CODE_ICON, useHasCode } from './aids'
 import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, errorText, isWebReading, type Block, type Doc } from './api'
 import { copyText } from './clipboard'
+import { Glyph } from './Glyph'
 import { CheckIcon } from './Icons'
 import { t, useT } from './i18n'
 import { Logo, type LogoId } from './logos'
+import { keepPicture } from './notePictures'
+import { useNoteTarget } from './noteTarget'
 import { pictureToPng, toPng } from './pdfCrop'
 
 /** Table rows as GitHub Markdown; the first row is the header. Pipes and line breaks are escaped. */
 export function tableToMarkdown(rows: string[][], math: string[]): string {
   if (!rows.length) return ''
   const width = Math.max(...rows.map(r => r.length))
-  const cell = (s: string) => cleanCell(s, math).replace(/\|/g, '\\|')
+  // A bar in a formula would end the cell.
+  const noBars = math.map(x => (x.includes('\\begin{') ? x : x.replace(/\\\|/g, '\\Vert ').replace(/\|/g, '\\vert ')))
+  const cell = (s: string) => cleanCell(s, noBars).replace(/\|/g, '\\|')
   const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => cell(r[i] ?? '')).join(' | ')} |`
   const [head, ...body] = rows
   return [line(head!), `| ${Array.from({ length: width }, () => '---').join(' | ')} |`, ...body.map(line)].join('\n')
@@ -138,6 +143,72 @@ function FindCode({ docId, index }: { docId: string; index: number }) {
   return <button type="button" className="block-code" onClick={() => askForCode(docId, `b:${index}`)} title={t('Find this in the code')} aria-label={t('Find this in the code')} dangerouslySetInnerHTML={{ __html: CODE_ICON }} />
 }
 
+/** Puts it into the note that is open beside the paper. Only there while one is. */
+function NoteAdd({ make }: { make: () => Promise<string> }) {
+  const target = useNoteTarget()
+  const [state, setState] = useState<'busy' | 'done' | { why: string } | null>(null)
+  const timer = useRef(0)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  if (!target) return null
+  const add = async () => {
+    setState('busy')
+    try {
+      if (!target.insert(await make())) return setState({ why: t('The note was closed') })
+      setState('done')
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setState(null), 1400)
+    } catch (e) {
+      setState({ why: errorText(e) })
+    }
+  }
+  const failed = state && typeof state === 'object' ? state.why : null
+  return (
+    <button type="button" className={`block-icon block-note${state === 'busy' ? ' busy' : ''}${failed ? ' failed' : ''}`} disabled={state === 'busy'} onClick={() => void add()} title={failed ?? t('Add to the note')} aria-label={t('Add to the note')}>
+      {state === 'done' ? <CheckIcon size={14} /> : <Glyph name="noteAdd" size={14} />}
+    </button>
+  )
+}
+
+/** "Figure 2" or "Table 3", as its caption starts. */
+const nameOf = (block: Block) =>
+  block.kind === 'figure' || block.kind === 'table'
+    ? (/^[\s*]*((?:Figure|Fig\.?|Table|Tab\.?)\s+[A-Z]?\d+(?:[.-]\d+)?)/i.exec(block.caption?.sentences[0] ?? '')?.[1]?.replace(/\s+/g, ' ') ?? '')
+    : ''
+
+/**
+ * A figure, a table or equations as Markdown for a note. `pictures`: what they look like, for a figure, and for what
+ * cannot be said in text.
+ */
+export async function blockForNote(blocks: Block[], math: string[], from: { docId: string; indices: number[] } | null, pictures: () => Promise<Blob[]>): Promise<string> {
+  const first = blocks[0]!
+  const name = nameOf(first)
+  const drawn = async () => {
+    const all = await pictures()
+    if (!all.length) throw new Error(t('That picture could not be read'))
+    return (await Promise.all(all.map(p => keepPicture(p, name || (first.kind === 'equation' ? 'Equation' : first.kind === 'table' ? 'Table' : 'Figure'))))).join('\n\n')
+  }
+  if (first.kind === 'equation') {
+    if (from && equationPictures(blocks).length) {
+      try {
+        await readEquations(from.docId, blocks.map((block, i) => ({ block, index: from.indices[i]! })))
+      } catch {
+        return drawn()
+      }
+    } else if (equationPictures(blocks).length) return drawn()
+    return blocks.flatMap(b => (b.kind === 'equation' ? b.tex : []))
+      .map(x => {
+        // Its number goes under it: in a narrow note it would lie over the end of the equation.
+        const tag = /\\tag\*?\{\(?([^{}()]*)\)?\}/.exec(x)
+        const body = x.replace(tag?.[0] ?? '', '').replace(/^\s*\\displaystyle\s*/, '').trim()
+        return `$$\n${body}\n$$${tag?.[1]?.trim() ? `\n\n[Eq. ${tag[1].trim()}]` : ''}`
+      })
+      .join('\n\n')
+  }
+  const inText = first.kind === 'table' && Math.max(0, ...first.rows.map(r => r.length)) > 1 && !first.rows.flat().some(c => c.includes('⟦IMG:'))
+  const body = inText ? tableToMarkdown(first.rows, math) : await drawn()
+  return name ? `${body}\n\n[${name}]` : body
+}
+
 /** The logo of the model that answers, on the button that asks it. */
 let askLogo: LogoId = 'claude'
 const logoListeners = new Set<() => void>()
@@ -178,7 +249,7 @@ export function OptionIcon({ icon }: { icon: 'image' | 'enlarge' }) {
  * Small control shown on hover over an equation, table or figure: copy it in a format, and
  * (with `ask`) have the AI explain it. `code`: the equation's block, to be found in the paper's repository.
  */
-export function BlockCopy({ options, title, ask, code, icons = false }: { options: CopyOption[]; title: string; ask?: { label: string; run: () => void }; /** Beside a PDF: icons in place of words where one says it. */ icons?: boolean; code?: { docId: string; index: number } | null }) {
+export function BlockCopy({ options, title, ask, code, note, icons = false }: { options: CopyOption[]; title: string; /** It as Markdown, for the open note. */ note?: () => Promise<string>; ask?: { label: string; run: () => void }; /** Beside a PDF: icons in place of words where one says it. */ icons?: boolean; code?: { docId: string; index: number } | null }) {
   useT()
   const logo = useAskLogo()
   const [done, setDone] = useState<string | null>(null)
@@ -238,6 +309,7 @@ export function BlockCopy({ options, title, ask, code, icons = false }: { option
         </>
       )}
       {code && <FindCode {...code} />}
+      {note && <NoteAdd make={note} />}
     </div>
   )
 }
@@ -389,8 +461,21 @@ export function blockTools(
         },
       })
   }
+  const note = () =>
+    blockForNote(blocks, math, from, async () => {
+      if (whole) {
+        try {
+          return [await pictureToPng(whole)]
+        } catch (e) {
+          if (!fromPdf) throw e
+        }
+      }
+      if (fromPdf) return [await fromPdf()]
+      return Promise.all((first.kind === 'figure' ? first.images : equationPictures(blocks)).map(pictureToPng))
+    })
   if (first.kind === 'equation')
     return {
+      note,
       title: t('Copy equation'),
       icons: true,
       options,
@@ -407,6 +492,7 @@ export function blockTools(
     }
   if (first.kind === 'table')
     return {
+      note,
       title: t('Copy table'),
       icons: true,
       options,
@@ -423,6 +509,7 @@ export function blockTools(
       },
     }
   return {
+    note,
     title: t('Figure'),
     icons: true,
     options,
