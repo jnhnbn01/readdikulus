@@ -427,3 +427,7 @@ button:where(.ui-btn, .rail-btn, .icon-btn, .ann-card-icon-btn, .dock-btn, .tr-e
   .tr-shell > :is(.gd-panel, .docked-ai-pane, .tr-panel) { animation: none; }
   button:active:not(:disabled) { transform: none !important; }
 }
+
+/* The name of what the pointer is on (tips.ts), above everything else. */
+.tip { position: fixed; z-index: 1000; max-width: 280px; padding: 5px 9px; border-radius: var(--r-1); background: var(--ink); box-shadow: var(--shadow); font-size: var(--fs-2); font-weight: 500; line-height: 1.4; color: var(--on-ink); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; animation: pane-in .12s ease; }
+.tip[hidden] { display: none; }

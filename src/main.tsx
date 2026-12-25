@@ -16,6 +16,7 @@ import { App } from './App'
 import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from './theme'
 import { applyAppearance } from './appearance'
 import { isMac } from './platform'
+import { showTitles } from './tips'
 import { setUiLang } from './i18n'
 
 class RootErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -68,6 +69,7 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, { error: stri
 applyTheme(initialTheme())
 applyReaderLight(initialReaderLight())
 applyAppearance()
+showTitles()
 // macOS draws the window buttons over the app; styles/shell.css leaves room for them only there.
 document.documentElement.classList.toggle('mac', isMac)
 // The interface follows the translation language picked in the sidebar (Korean by default).

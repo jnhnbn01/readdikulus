@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.7
+- **Names on Hover**: pointing at an icon shows its name again, in the right sidebar tabs and on every other icon button. The app draws the names itself now instead of leaving it to the system, which did not always show them.
+
 ## 1.3.6
 - **Updates From Inside the App**: the app looks for a new version by itself and shows a button in the top bar when there is one. Settings → About downloads, checks and installs it, then opens the app again.
 - **A New Right Sidebar**: Translation, AI, Guide and Code are laid out again as quiet cards, the tabs are icons with the open one named, and the sidebar can be dragged to nearly half the window.

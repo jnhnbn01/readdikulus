@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Readdikulus · 논문, 이제 무섭지 않게</title>
-<meta name="description" content="AI 연구자를 위한 macOS 논문 리서치 IDE. 원문·번역 문장 대조 읽기, 쉬운 번역, 인용·그림 호버 프리뷰, Zotero 양방향 동기화, 인용·계보 그래프까지.">
+<meta name="description" content="AI 연구자를 위한 macOS 논문 리서치 IDE. PDF 옆에서 문장 단위로 읽는 번역, 논문 수식과 GitHub 코드 연결, Reading Guide, Zotero 양방향 동기화, Citation lineage graph까지.">
 <link rel="icon" href="assets/icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -16,7 +16,7 @@
     <a class="brand" href="#top" aria-label="Readdikulus">
       <img src="assets/icon.png" alt="" width="28" height="28">
       <span>Readdikulus</span>
-      <span class="ver-badge">v1.3.6</span>
+      <span class="ver-badge">v1.3.7</span>
     </a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#demo"><span class="ko">체험하기</span><span class="en">Try it</span></a>
@@ -51,17 +51,18 @@
       <span class="en">Papers,<br><em class="wiggle">now less scary.</em></span>
     </h1>
     <p class="lead">
-      <span class="ko">원문과 번역을 문장 단위로 나란히 읽고, 어려운 개념은 쉬운 번역으로 풀고, 수백 편 라이브러리의 인용 계보를 한눈에 탐색해요. 기존 Zotero 라이브러리 위에서 바로 작동합니다.</span>
-      <span class="en">Read originals and translations side by side, sentence by sentence. Unpack dense jargon with Easy mode, and map citations across hundreds of papers — right on top of your existing Zotero library.</span>
+      <span class="ko">PDF 옆에서 번역을 문장 단위로 짝지어 읽고, 수식이 코드의 어느 줄인지 바로 확인하고, 핵심 문장부터 짚어 가며 읽어요. 쓰던 Zotero 라이브러리 위에서 그대로 작동합니다.</span>
+      <span class="en">Read the PDF with its translation paired sentence by sentence, see which lines of code carry out each equation, and start from the sentences that matter — right on top of your existing Zotero library.</span>
     </p>
     <div class="cta">
-      <span class="btn primary disabled" aria-disabled="true">
+      <a class="btn primary" href="https://github.com/jnhnbn01/readdikulus/releases/latest">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.6 2.8-1.4z"/></svg>
-        <span><b class="ko">곧 출시</b><b class="en">Coming soon</b><small>macOS 11+ · Apple silicon</small></span>
-      </span>
+        <span><b class="ko">다운로드</b><b class="en">Download</b><small>macOS 11+ · Apple silicon</small></span>
+      </a>
       <a class="btn ghost" href="#demo"><span class="ko">직접 체험해보기</span><span class="en">Try interactive demo</span> ↓</a>
       <a class="btn ghost" href="#tour"><span class="ko">실제 화면 투어</span><span class="en">Explore screens</span> →</a>
     </div>
+    <p class="dl-note"><span class="ko">처음 열 때 macOS가 막으면 <b>시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기</b>를 눌러 주세요. 아직 Apple 공증을 받지 않은 앱이라 처음 한 번 필요해요. 새 버전은 앱 안에서 받을 수 있어요.</span><span class="en">If macOS blocks the first launch, choose <b>System Settings → Privacy &amp; Security → Open Anyway</b>. The app is not notarized by Apple yet, so this is needed once. New versions arrive inside the app.</span></p>
 
     <!-- Interactive Annotated Hero Screenshot -->
     <div class="hero-stage">
@@ -71,56 +72,56 @@
           <span class="ko">번호 핀을 눌러 실제 앱 UI 구성을 확인해 보세요</span>
           <span class="en">Click any numbered pin to inspect the real app UI</span>
         </span>
-        <button type="button" class="stage-zoom-btn" data-lightbox-src="assets/screens/reader.jpg" data-lightbox-ko="원문·번역 대조 리더 — Zotero 하이라이트·리퀴드 글래스 독바·Edge TOC" data-lightbox-en="Side-by-side reader — Zotero highlights, glass dock, and Edge TOC">
+        <button type="button" class="stage-zoom-btn" data-lightbox-src="assets/screens/pdf.jpg" data-lightbox-ko="PDF와 번역 — 왼쪽은 원본 PDF, 오른쪽은 문장마다 짝지어진 번역" data-lightbox-en="PDF with translation — the original on the left, its paired translation on the right">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
           <span class="ko">원본 크게 보기</span><span class="en">Inspect full size</span>
         </button>
       </div>
 
       <div class="annotated-frame" id="heroFrame">
-        <img src="assets/screens/reader.jpg" width="1360" height="880" alt="Readdikulus macOS app showing side-by-side English and Korean paper translation, Zotero sidebar, highlights, and floating bottom dock">
+        <img src="assets/screens/pdf.jpg" width="1360" height="880" alt="Readdikulus with a paper PDF in the middle, its outline on the left and the Korean translation in the right sidebar">
 
-        <button type="button" class="pin is-active" data-pin="0" style="left: 12.5%; top: 21.5%;" aria-label="1">1</button>
-        <button type="button" class="pin" data-pin="1" style="left: 45%; top: 38.5%;" aria-label="2">2</button>
-        <button type="button" class="pin" data-pin="2" style="left: 58%; top: 86.5%;" aria-label="3">3</button>
-        <button type="button" class="pin" data-pin="3" style="left: 97.5%; top: 52%;" aria-label="4">4</button>
-        <button type="button" class="pin" data-pin="4" style="left: 71.5%; top: 96.5%;" aria-label="5">5</button>
+        <button type="button" class="pin is-active" data-pin="0" style="left: 22.6%; top: 20.4%;" aria-label="1">1</button>
+        <button type="button" class="pin" data-pin="1" style="left: 31.8%; top: 16%;" aria-label="2">2</button>
+        <button type="button" class="pin" data-pin="2" style="left: 30.8%; top: 92.5%;" aria-label="3">3</button>
+        <button type="button" class="pin" data-pin="3" style="left: 91.8%; top: 8.2%;" aria-label="4">4</button>
+        <button type="button" class="pin" data-pin="4" style="left: 71%; top: 98.3%;" aria-label="5">5</button>
       </div>
 
       <div class="pin-cards" role="tablist" aria-label="UI callouts">
         <button type="button" class="pin-card is-active" data-pin="0" role="tab" aria-selected="true">
           <span class="pin-num">1</span>
           <div>
-            <strong><span class="ko">Zotero 컬렉션 &amp; 개요</span><span class="en">Zotero &amp; Outline</span></strong>
-            <p><span class="ko">내 Zotero 폴더·태그와 논문 섹션/그림/표 아웃라인을 탭 하나로 전환해요.</span><span class="en">Switch between your Zotero collections and the paper's section, figure &amp; table outline.</span></p>
+            <strong><span class="ko">Library · 개요 · 필기</span><span class="en">Library, Outline &amp; Notes</span></strong>
+            <p><span class="ko">내 Zotero 컬렉션, 논문의 섹션·그림·표, 하이라이트와 메모를 왼쪽 사이드바 하나에서 오가요.</span><span class="en">Your Zotero collections, the paper’s sections, figures and tables, and your highlights and notes share the left sidebar.</span></p>
           </div>
         </button>
         <button type="button" class="pin-card" data-pin="1" role="tab" aria-selected="false">
           <span class="pin-num">2</span>
           <div>
-            <strong><span class="ko">문장 대조 &amp; Zotero 하이라이트</span><span class="en">Paired Reading &amp; Highlights</span></strong>
-            <p><span class="ko">원문·번역이 문장 단위로 짝지어지고, 형광펜·밑줄이 Zotero에 양방향 동기화돼요.</span><span class="en">Original and translation pair sentence by sentence; highlights &amp; underlines sync two-way with Zotero.</span></p>
+            <strong><span class="ko">원본 PDF 그대로</span><span class="en">The original PDF</span></strong>
+            <p><span class="ko">PDF 위에서 바로 하이라이트하고, 메모하고, 물어봐요. 그림·표·수식은 이미지, Markdown, LaTeX로 복사됩니다.</span><span class="en">Highlight, take notes and ask right on the page. Copy figures, tables and equations as an image, Markdown or LaTeX.</span></p>
           </div>
         </button>
         <button type="button" class="pin-card" data-pin="2" role="tab" aria-selected="false">
           <span class="pin-num">3</span>
           <div>
-            <strong><span class="ko">리퀴드 글래스 독바</span><span class="en">Floating Glass Dock</span></strong>
-            <p><span class="ko">PDF·본문·로드맵 전환, EN|KO·쉬운 번역 토글, AI 질문창이 한 곳에 모여 있어요.</span><span class="en">Switch PDF, Body and Roadmap, toggle EN|KO or Easy mode, or morph into AI Ask in place.</span></p>
+            <strong><span class="ko">작은 Dock 하나</span><span class="en">One small dock</span></strong>
+            <p><span class="ko">PDF, 본문, Roadmap과 분할 보기를 여기서 바꾸고, 쪽 번호와 확대, AI 질문도 여기서 해요.</span><span class="en">Switch between PDF, text, Roadmap and split view, move through pages, zoom, and ask the AI.</span></p>
           </div>
         </button>
         <button type="button" class="pin-card" data-pin="3" role="tab" aria-selected="false">
           <span class="pin-num">4</span>
           <div>
-            <strong><span class="ko">Edge TOC 미니맵</span><span class="en">Edge TOC Minimap</span></strong>
-            <p><span class="ko">우측 가장자리에 마우스를 대면 전체 목차가 펼쳐져 긴 논문도 순식간에 이동해요.</span><span class="en">Hover the right edge to reveal the paper's full structure and jump across sections instantly.</span></p>
+            <strong><span class="ko">Translation · AI · Guide · Code</span><span class="en">Translation, AI, Guide &amp; Code</span></strong>
+            <p><span class="ko">오른쪽 사이드바 탭 네 개. 창의 절반 가까이 넓힐 수 있고, 번역 문장을 가리키면 PDF의 짝이 표시돼요.</span><span class="en">Four tabs in the right sidebar, as wide as nearly half the window. Point at a translated sentence to mark its pair in the PDF.</span></p>
           </div>
         </button>
         <button type="button" class="pin-card" data-pin="4" role="tab" aria-selected="false">
           <span class="pin-num">5</span>
           <div>
-            <strong><span class="ko">IDE 상태바 &amp; Library Q&amp;A</span><span class="en">IDE Status Bar &amp; Library Q&amp;A</span></strong>
-            <p><span class="ko">읽기 상태, Zotero 동기화, 활성 모델·토큰 사용량, 레이아웃 프리셋을 실시간 제어해요.</span><span class="en">Control reading status, Zotero sync, active model &amp; tokens, Library Q&amp;A, and layout presets.</span></p>
+            <strong><span class="ko">상태바 &amp; Library Q&amp;A</span><span class="en">Status bar &amp; Library Q&amp;A</span></strong>
+            <p><span class="ko">읽기 상태, Zotero 동기화, 모델과 토큰 사용량을 보여 줘요. Library Q&amp;A를 켜면 라이브러리 전체에 질문할 수 있어요.</span><span class="en">Reading status, Zotero sync, model and token use. Turn on Library Q&amp;A to ask across your whole library.</span></p>
           </div>
         </button>
       </div>
@@ -136,7 +137,7 @@
         <span class="en">Don't just look at screenshots —<br><em>feel how reading works.</em></span>
       </h2>
       <p class="sec-sub">
-        <span class="ko">문장에 마우스를 올리면 짝이 되는 번역이 함께 빛나고, 아래 독바에서 <b>쉬운 번역</b>을 켜면 낯선 용어가 쉽게 풀립니다. <code>[22]</code>나 <code>Figure 2</code> 위에도 올려보세요.</span>
+        <span class="ko">문장에 마우스를 올리면 짝이 되는 번역이 함께 빛나고, 아래 Dock에서 <b>쉬운 번역</b>을 켜면 낯선 용어가 쉽게 풀립니다. <code>[22]</code>나 <code>Figure 2</code> 위에도 올려보세요.</span>
         <span class="en">Hover any sentence to see its paired translation light up, flip <b>Easy</b> in the dock to simplify dense jargon, and hover <code>[22]</code> or <code>Figure 2</code> for instant previews.</span>
       </p>
     </div>
@@ -183,16 +184,16 @@
           </div>
           <h4>1. 서론</h4>
           <p class="demo-para demo-para-faithful">
-            <span class="sent" data-s="1">대부분의 3D 형상은 명시적인 구조 계층이 없어 편집하기 어려운 메시나 포인트 클라우드로 표현됩니다 <span class="ref-echo">[22]</span>.</span>
-            <span class="sent" data-s="2">프로그램 기반 표현은 기하 구조를 매개변수화된 연산들의 조합으로 기술하며, 비전-언어 모델이 자기회귀 방식으로 생성할 수 있습니다.</span>
-            <span class="sent" data-s="3"><span class="ref-echo">Figure 2</span>에서 보듯 제안 모델은 단일 순전파만으로 이미지에 정렬된 3D 프로그램을 생성해, 비용이 큰 반복적 렌더링-비교 루프를 피합니다.</span>
-            <span class="sent" data-s="4">계층적 실행 기반 보상으로 학습해, 에이전트 기반 파이프라인과 대등한 성능을 약 200배 낮은 추론 비용으로 달성합니다.</span>
+            <span class="sent" data-s="1">대부분의 3D shape은 mesh나 point cloud로 표현되는데, 명시적인 structural hierarchy가 없어 편집하기 어렵습니다 <span class="ref-echo">[22]</span>.</span>
+            <span class="sent" data-s="2">Programmatic representation은 geometry를 parametric operation의 조합으로 표현하며, vision-language model이 autoregressive하게 생성할 수 있습니다.</span>
+            <span class="sent" data-s="3"><span class="ref-echo">Figure 2</span>에서 보듯 제안 모델은 forward pass 한 번으로 이미지에 정렬된 3D program을 생성해, 비용이 큰 render-and-compare loop를 반복하지 않습니다.</span>
+            <span class="sent" data-s="4">Hierarchical execution-grounded reward로 학습해, agent 기반 pipeline과 대등한 성능을 약 200배 낮은 inference 비용으로 달성합니다.</span>
           </p>
           <p class="demo-para demo-para-easy" hidden>
-            <span class="sent" data-s="1">기존 3D 파일은 점이나 삼각형 덩어리(메시)로만 저장돼서, 의자 다리 하나만 고치려 해도 손대기 어렵습니다 <span class="ref-echo">[22]</span>.</span>
-            <span class="sent" data-s="2">대신 <b>"기둥 4개 세우고 상판 얹기"</b> 같은 코드(매개변수 연산)로 표현하면, 멀티모달 AI가 글 쓰듯 차례대로 3D 설계도를 짜낼 수 있습니다.</span>
+            <span class="sent" data-s="1">기존 3D 파일은 점이나 삼각형 덩어리(mesh)로만 저장돼서, 의자 다리 하나만 고치려 해도 손대기 어렵습니다 <span class="ref-echo">[22]</span>.</span>
+            <span class="sent" data-s="2">대신 <b>"기둥 4개 세우고 상판 얹기"</b> 같은 코드(parametric operation)로 표현하면, 멀티모달 AI가 글 쓰듯 차례대로 3D 설계도를 짜낼 수 있습니다.</span>
             <span class="sent" data-s="3"><span class="ref-echo">Figure 2</span>처럼 이미지를 딱 한 번만 보고 3D 코드를 바로 출력하므로, 여러 번 그려보고 고치는 느린 시행착오를 없앴습니다.</span>
-            <span class="sent" data-s="4">코드를 실제 실행해 결과가 이미지와 맞는지 채점하는 보상(RL)으로 학습시켜, 복잡한 에이전트 방식과 비슷한 정확도를 <b>200배 적은 비용</b>으로 냅니다.</span>
+            <span class="sent" data-s="4">코드를 실제 실행해 결과가 이미지와 맞는지 채점하는 보상(RL)으로 학습시켜, 복잡한 agent 방식과 비슷한 정확도를 <b>200배 적은 비용</b>으로 냅니다.</span>
           </p>
           <div class="demo-note-hint">
             <span class="ko">💡 원문 문장에 마우스를 올려보세요 — 같은 번호의 문장이 즉시 강조됩니다.</span>
@@ -252,8 +253,8 @@
     <div class="sec-head">
       <p class="kicker"><span class="ko">실제 화면 투어</span><span class="en">Workspace Tour</span></p>
       <h2>
-        <span class="ko">논문을 찾고, 읽고, 연결하는<br>5가지 핵심 워크스페이스.</span>
-        <span class="en">Five focused workspaces,<br>from discovery to mastery.</span>
+        <span class="ko">논문을 찾고, 읽고, 코드까지<br>이어지는 일곱 화면.</span>
+        <span class="en">Seven screens, from finding<br>a paper to its code.</span>
       </h2>
       <p class="sec-sub">
         <span class="ko">작게 잘린 썸네일 대신 실제 앱 화면 전체를 탭으로 전환해 살펴보세요. 사진을 클릭하면 원본 해상도로 확대됩니다.</span>
@@ -262,81 +263,54 @@
     </div>
 
     <div class="tour-tabs" role="tablist" aria-label="Workspace views">
-      <button type="button" class="tour-tab is-active" data-tour="graph" role="tab" aria-selected="true">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="7" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5l6.8 0M7.4 8.6l3.3 6.8M16.5 9.5l-3.2 6"/></svg>
-        <span class="ko">인용·계보 그래프</span><span class="en">Citation Graph</span>
-      </button>
-      <button type="button" class="tour-tab" data-tour="reader" role="tab" aria-selected="false">
+      <button type="button" class="tour-tab is-active" data-tour="reader" role="tab" aria-selected="true">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
-        <span class="ko">대조 리더</span><span class="en">Side-by-Side Reader</span>
+        <span class="ko">원문·번역 대조</span><span class="en">Side by side</span>
+      </button>
+      <button type="button" class="tour-tab" data-tour="code" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
+        <span class="ko">Code</span><span class="en">Code</span>
+      </button>
+      <button type="button" class="tour-tab" data-tour="guide" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h10M4 16h7M15 17l2 2 4-5"/></svg>
+        <span class="ko">Reading Guide</span><span class="en">Reading Guide</span>
       </button>
       <button type="button" class="tour-tab" data-tour="roadmap" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 19h16M4 15l4-4 4 3 6-7"/><circle cx="18" cy="7" r="2"/></svg>
-        <span class="ko">읽기 로드맵</span><span class="en">Reading Roadmap</span>
+        <span class="ko">Reading Roadmap</span><span class="en">Reading Roadmap</span>
+      </button>
+      <button type="button" class="tour-tab" data-tour="graph" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="7" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5l6.8 0M7.4 8.6l3.3 6.8M16.5 9.5l-3.2 6"/></svg>
+        <span class="ko">Citation lineage graph</span><span class="en">Citation lineage graph</span>
       </button>
       <button type="button" class="tour-tab" data-tour="library" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span class="ko">Zotero 라이브러리</span><span class="en">Zotero Library</span>
+        <span class="ko">Zotero library</span><span class="en">Zotero library</span>
       </button>
       <button type="button" class="tour-tab" data-tour="hot" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 0 0 8 0c0-2-1-4-2-5.5 0 2-1.5 3-2.5 2.5C12.8 7 13 4 12 2z"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 3.7"/></svg>
-        <span class="ko">화제 논문</span><span class="en">Hot Papers</span>
+        <span class="ko">Hot Papers</span><span class="en">Hot Papers</span>
       </button>
     </div>
 
     <div class="tour-stage">
-      <!-- Panel 1: Citation Graph -->
-      <article class="tour-panel is-active" data-tour-panel="graph">
+      <!-- Panel 1: reader -->
+      <article class="tour-panel is-active" data-tour-panel="reader">
         <div class="tour-media">
-          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/graph.jpg" data-lightbox-ko="인용·계보 그래프 — 497편 논문, 4,268개 인용 연결, 세부 분야 가우시안 클러스터" data-lightbox-en="Citation graph — 497 papers, 4,268 citation edges, Gaussian domain clusters">
-            <img src="assets/screens/graph.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus citation graph showing 497 papers and 4,268 edges clustered by AI subfield">
-            <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
-          </button>
-        </div>
-        <div class="tour-info">
-          <div class="tour-meta">
-            <span class="tour-tag">497 Papers · 4,268 Edges</span>
-            <span class="tour-tag soft"><span class="ko">동적 그래프 + 연도별 타임라인</span><span class="en">Force Graph + Timeline</span></span>
-          </div>
-          <h3><span class="ko">내 라이브러리 전체가 하나의 지식 지도가 돼요.</span><span class="en">Your entire library becomes a living citation map.</span></h3>
-          <p class="tour-desc">
-            <span class="ko">로컬 PDF 참고문헌과 OpenAlex 데이터를 함께 분석해 누가 어떤 논문을 인용했는지 자동으로 연결합니다.</span>
-            <span class="en">Combines bibliography extraction from your local PDFs with OpenAlex to connect who cites whom across your entire library.</span>
-          </p>
-          <ul class="tour-points">
-            <li>
-              <strong><span class="ko">세부 분야 자동 클러스터링</span><span class="en">Automatic subfield clustering</span></strong>
-              <span><span class="ko">RL·에이전트, Diffusion·생성, Vision·VLM, LLM·NLP, 3D·공간 등으로 자동 분류하고, 분야 클릭 시 더 세부적인 하위 클러스터로 들어갑니다.</span><span class="en">Groups papers into RL, Diffusion, Vision, LLM, 3D and more — click a domain to drill into finer sub-clusters, or let AI discover custom domains.</span></span>
-            </li>
-            <li>
-              <strong><span class="ko">계보 역할 구분 &amp; 타임라인</span><span class="en">Lineage roles &amp; Timeline</span></strong>
-              <span><span class="ko">기초(Foundation)·다리(Bridge)·최신(Frontier) 논문을 한눈에 파악하고, 하단 독바에서 연도별 타임라인으로 바로 전환해요.</span><span class="en">Distinguish Foundation, Bridge, and Frontier papers, and switch to a chronological timeline right from the dock.</span></span>
-            </li>
-            <li>
-              <strong><span class="ko">미연결 논문 관리 &amp; 수동 엣지</span><span class="en">Unindexed drawer &amp; manual links</span></strong>
-              <span><span class="ko">DOI가 없는 최신 프리프린트도 제목 매칭과 로컬 PDF 분석으로 최대한 연결하고, 누락된 연결은 직접 추가할 수 있어요.</span><span class="en">Matches preprints without DOIs via title &amp; local PDF refs, and lets you inspect unlinked papers or add manual edges.</span></span>
-            </li>
-          </ul>
-        </div>
-      </article>
-
-      <!-- Panel 2: Side-by-Side Reader -->
-      <article class="tour-panel" data-tour-panel="reader" hidden>
-        <div class="tour-media">
-          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/reader.jpg" data-lightbox-ko="대조 리더 — 원문·번역 문장 연동, Zotero 하이라이트, 네이티브 PDF·분할 보기" data-lightbox-en="Side-by-side reader — paired sentences, Zotero highlights, native PDF, and split view">
-            <img src="assets/screens/reader.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus side-by-side reader with English original, Korean translation, highlights, and glass dock">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/reader.jpg" data-lightbox-ko="원문·번역 대조 — 문장을 가리키면 짝이 되는 번역이 함께 표시됩니다" data-lightbox-en="Side by side — point at a sentence and its translation is marked too">
+            <img src="assets/screens/reader.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus text view with the English original beside its Korean translation, one sentence pair marked">
             <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
           </button>
         </div>
         <div class="tour-info">
           <div class="tour-meta">
             <span class="tour-tag"><span class="ko">원문 | 한국어 | 쉬운 번역</span><span class="en">EN | Translated | Easy</span></span>
-            <span class="tour-tag soft"><span class="ko">다크 UI + 화이트 페이퍼 모드</span><span class="en">Dark chrome + White paper</span></span>
+            <span class="tour-tag soft"><span class="ko">AI 용어는 영어 그대로</span><span class="en">Terms stay in English</span></span>
           </div>
-          <h3><span class="ko">수식과 그림을 해치지 않는 문장 단위 대조 리더.</span><span class="en">Sentence-paired reading with math and figures intact.</span></h3>
+          <h3><span class="ko">PDF로도, 웹 페이지처럼도 읽어요.</span><span class="en">Read it as a PDF or like a web page.</span></h3>
           <p class="tour-desc">
-            <span class="ko">arXiv HTML을 직접 파싱하고, 없거나 깨진 논문은 3종 PDF 추출기가 자동으로 가장 깨끗한 본문을 선택합니다.</span>
-            <span class="en">Parses arXiv HTML directly so equations, tables, and figures stay crisp — with an automatic 3-extractor PDF fallback when HTML is missing.</span>
+            <span class="ko">원본 PDF 옆에 번역을 띄우거나, 본문 보기에서 원문과 번역을 두 열로 나란히 봅니다. arXiv에 없는 논문도 PDF의 글자 위치를 읽어 제목, 목록, 그림, 표까지 순서대로 정리해 줘요.</span>
+            <span class="en">Keep the translation beside the original PDF, or read both in two columns of text. Papers that aren’t on arXiv work too: headings, lists, figures and tables are put in order from the position of every character.</span>
           </p>
           <ul class="tour-points">
             <li>
@@ -344,22 +318,90 @@
               <span><span class="ko">형광펜·밑줄·메모를 남기면 페이지 경계를 넘는 문장도 하나의 Zotero 주석으로 깔끔하게 동기화돼요.</span><span class="en">Highlights, underlines, and notes sync cleanly with Zotero — even across PDF page breaks as a single annotation.</span></span>
             </li>
             <li>
-              <strong><span class="ko">본문 ↔ 네이티브 PDF 양방향 동기화</span><span class="en">Reader ↔ Native PDF sync</span></strong>
-              <span><span class="ko">독바에서 네이티브 macOS PDF 뷰어로 넘어가도 읽던 위치가 그대로 이어지고, 두 논문을 좌우 분할로 비교할 수 있어요.</span><span class="en">Switch to native macOS PDFKit without losing your place, or open two papers side-by-side in Split View.</span></span>
+              <strong><span class="ko">번역은 자연스럽게, 용어는 영어로</span><span class="en">Natural translation, original terms</span></strong>
+              <span><span class="ko">latent dynamics model이나 value function 같은 기술 용어는 논문에 나온 영어 그대로 두고, 문장은 한국어로 자연스럽게 옮겨요.</span><span class="en">Korean translations read naturally while technical terms such as latent dynamics model stay as the paper writes them.</span></span>
             </li>
             <li>
-              <strong><span class="ko">다크 모드에서도 눈 편한 흰 종이 유지</span><span class="en">Optional light paper in Dark Mode</span></strong>
-              <span><span class="ko">IDE 프레임은 차분한 다크 모드로 두고, 논문 본문만 선명한 화이트 캔버스로 유지할 수 있어요.</span><span class="en">Keep surrounding IDE chrome dark while rendering the paper canvas on crisp white.</span></span>
+              <strong><span class="ko">보기를 바꿔도 읽던 자리 그대로</span><span class="en">Keep your place between views</span></strong>
+              <span><span class="ko">PDF와 본문을 오가도 읽던 곳이 이어지고, 글자 크기는 본문·사이드바·앱을 따로 pt로 정할 수 있어요.</span><span class="en">Switching between PDF and text returns you to the same passage, and text sizes are set in points for the text, the sidebars and the app.</span></span>
             </li>
           </ul>
         </div>
       </article>
 
-      <!-- Panel 3: Reading Roadmap -->
+      <!-- Panel 2: code -->
+      <article class="tour-panel" data-tour-panel="code" hidden>
+        <div class="tour-media">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/code.jpg" data-lightbox-ko="Code — 수식 (3)과 그것을 계산하는 코드, 논문 기호에 해당하는 변수, 논문과 다른 점" data-lightbox-en="Code — equation (3) beside the lines that compute it, its symbols as variables, and where the two differ">
+            <img src="assets/screens/code.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus Code tab linking an equation of the TD-MPC paper to lines of its GitHub repository">
+            <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
+          </button>
+        </div>
+        <div class="tour-info">
+          <div class="tour-meta">
+            <span class="tour-tag"><span class="ko">GitHub + Hugging Face</span><span class="en">GitHub + Hugging Face</span></span>
+            <span class="tour-tag soft"><span class="ko">코드는 읽기만 하고 실행하지 않아요</span><span class="en">The code is read, never run</span></span>
+          </div>
+          <h3><span class="ko">이 수식이 코드의 몇 번째 줄인지 바로 보여요.</span><span class="en">See which lines of code carry out an equation.</span></h3>
+          <p class="tour-desc">
+            <span class="ko">논문의 저장소를 읽어 수식과 방법의 각 단계를 실제 구현 줄에 연결합니다. 기호가 코드에서 어떤 변수인지도 함께 보여 줘요.</span><span class="en">Reads the paper’s repository and links each equation and step of the method to the lines that implement it, with the variable behind every symbol.</span>
+          </p>
+          <ul class="tour-points">
+            <li>
+              <strong><span class="ko">저장소도 알아서 찾아요</span><span class="en">Finds the repository for you</span></strong>
+              <span><span class="ko">논문 본문, 프로젝트 페이지, 웹 순서로 찾고, 웹에서 찾은 저장소는 직접 확인한 뒤에만 연결해요.</span><span class="en">Looks in the paper, then its project page, then the web. A web result is linked only after you confirm it.</span></span>
+            </li>
+            <li>
+              <strong><span class="ko">논문과 다른 점을 짚어 줘요</span><span class="en">Points out the differences</span></strong>
+              <span><span class="ko">결과를 바꿀 수 있는 차이는 따로 표시하고, learning rate나 horizon 같은 설정값을 논문과 코드에서 나란히 비교해요.</span><span class="en">Differences that could change results are marked apart, and settings such as learning rate or horizon are compared side by side.</span></span>
+            </li>
+            <li>
+              <strong><span class="ko">저장소 전체를 앱 안에서</span><span class="en">The whole repository, in the app</span></strong>
+              <span><span class="ko">실행 순서대로 파일을 따라가고, 이름을 눌러 정의로 이동하고, 궁금한 줄을 골라 바로 물어봐요.</span><span class="en">Follow the files in the order a run goes through them, click a name to reach its definition, and ask about any lines.</span></span>
+            </li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Panel 3: guide -->
+      <article class="tour-panel" data-tour-panel="guide" hidden>
+        <div class="tour-media">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/guide.jpg" data-lightbox-ko="Reading Guide 예시 — 문제, 핵심 아이디어, 방법, 결과, 한계 문장을 본문에 색으로 표시" data-lightbox-en="Reading Guide example — problem, idea, method, result and limitation marked in the text">
+            <img src="assets/screens/guide.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus Reading Guide listing the key sentences of the TD-MPC paper, marked by colour in the text">
+            <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
+          </button>
+        </div>
+        <div class="tour-info">
+          <div class="tour-meta">
+            <span class="tour-tag"><span class="ko">문제 · 아이디어 · 방법 · 결과 · 한계</span><span class="en">Problem · Idea · Method · Result · Limit</span></span>
+            <span class="tour-tag soft"><span class="ko">PDF와 본문에 함께 표시</span><span class="en">Marked in the PDF and the text</span></span>
+          </div>
+          <h3><span class="ko">논문을 떠받치는 문장부터 읽어요.</span><span class="en">Start with the sentences that carry the paper.</span></h3>
+          <p class="tour-desc">
+            <span class="ko">AI가 논문 전체를 한 번 읽고 핵심 문장을 골라 본문에 색으로 표시합니다. 요약만 읽는 대신 저자가 쓴 문장으로 바로 가요.</span><span class="en">The AI reads the whole paper once and marks its key sentences in colour, so you go to the authors’ own words instead of only a summary.</span>
+          </p>
+          <ul class="tour-points">
+            <li>
+              <strong><span class="ko">결과마다 근거가 붙어요</span><span class="en">Evidence beside each result</span></strong>
+              <span><span class="ko">주장을 뒷받침하는 표나 그림이 옆에 있어, 눌러서 바로 확인해요.</span><span class="en">The table or figure behind a claim sits next to it, one click away.</span></span>
+            </li>
+            <li>
+              <strong><span class="ko">기호와 약어 사전</span><span class="en">Symbols and abbreviations</span></strong>
+              <span><span class="ko">논문에 나오는 기호와 약어의 뜻을 한곳에 모아 줘요.</span><span class="en">What every symbol and abbreviation means, in one list.</span></span>
+            </li>
+            <li>
+              <strong><span class="ko">키보드로 넘겨 읽기</span><span class="en">Step through by keyboard</span></strong>
+              <span><span class="ko"><code>⌘⌥↓</code>와 <code>⌘⌥↑</code>로 핵심 문장 사이를 오가요.</span><span class="en">Go from one key sentence to the next with <code>⌘⌥↓</code> and <code>⌘⌥↑</code>.</span></span>
+            </li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Panel 4: roadmap -->
       <article class="tour-panel" data-tour-panel="roadmap" hidden>
         <div class="tour-media">
-          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/roadmap.jpg" data-lightbox-ko="읽기 로드맵 — 선행 연구를 단계별로 정리하고 원클릭으로 열기·Zotero 추가" data-lightbox-en="Reading roadmap — step-by-step prerequisite papers with one-click Open and Add to Zotero">
-            <img src="assets/screens/roadmap.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus reading roadmap for Depth Anything 3 listing prerequisite papers DINOv2, UniDepthV2, Depth Pro">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/roadmap.jpg" data-lightbox-ko="Reading Roadmap — 선행 연구를 단계별로 정리하고 원클릭으로 열기·Zotero 추가" data-lightbox-en="Reading roadmap — step-by-step prerequisite papers with one-click Open and Add to Zotero">
+            <img src="assets/screens/roadmap.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus reading roadmap for the TD-MPC paper, listing papers to read first">
             <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
           </button>
         </div>
@@ -383,18 +425,53 @@
               <span><span class="ko">내 라이브러리에 있는 논문은 <code>Zotero에 있음 ✓</code>으로 표시되고, 없는 논문은 <code>+ Zotero에 추가</code> 또는 <code>열기</code>로 바로 번역해요.</span><span class="en">Shows whether a paper is already in your Zotero library, with one-click Add to Zotero or Open translated.</span></span>
             </li>
             <li>
-              <strong><span class="ko">프롬프트 커스터마이징 지원</span><span class="en">Editable prompt harness</span></strong>
-              <span><span class="ko">상단 <code>프롬프트</code> 버튼으로 로드맵 생성 기준을 AI와 대화하며 나만의 스타일로 다듬을 수 있어요.</span><span class="en">Refine how roadmaps are generated through conversational edits to the underlying markdown prompt harness.</span></span>
+              <strong><span class="ko">프롬프트도 내 방식으로</span><span class="en">Editable prompt harness</span></strong>
+              <span><span class="ko">설정의 Agent prompts에서 로드맵을 만드는 기준을 AI와 대화하며 나만의 스타일로 다듬을 수 있어요.</span><span class="en">Refine how roadmaps are generated through conversational edits to the underlying markdown prompt harness.</span></span>
             </li>
           </ul>
         </div>
       </article>
 
-      <!-- Panel 4: Zotero Library -->
+      <!-- Panel 5: graph -->
+      <article class="tour-panel" data-tour-panel="graph" hidden>
+        <div class="tour-media">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/graph.jpg" data-lightbox-ko="Citation lineage graph — 논문 528편과 인용 연결 4,573개를 세부 분야로 묶은 모습" data-lightbox-en="Citation lineage graph — 528 papers and 4,573 citation links grouped by subfield">
+            <img src="assets/screens/graph.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus citation graph showing 528 papers and 4,573 links clustered by AI subfield">
+            <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
+          </button>
+        </div>
+        <div class="tour-info">
+          <div class="tour-meta">
+            <span class="tour-tag">528 Papers · 4,573 Links</span>
+            <span class="tour-tag soft"><span class="ko">동적 그래프 + 연도별 타임라인</span><span class="en">Force Graph + Timeline</span></span>
+          </div>
+          <h3><span class="ko">내 라이브러리 전체가 하나의 지식 지도가 돼요.</span><span class="en">Your entire library becomes a living citation map.</span></h3>
+          <p class="tour-desc">
+            <span class="ko">로컬 PDF 참고문헌과 OpenAlex 데이터를 함께 분석해 누가 어떤 논문을 인용했는지 자동으로 연결합니다.</span>
+            <span class="en">Combines bibliography extraction from your local PDFs with OpenAlex to connect who cites whom across your entire library.</span>
+          </p>
+          <ul class="tour-points">
+            <li>
+              <strong><span class="ko">세부 분야 자동 클러스터링</span><span class="en">Automatic subfield clustering</span></strong>
+              <span><span class="ko">RL·에이전트, Diffusion·생성, Vision·VLM, LLM·NLP, 3D·공간 등으로 자동 분류하고, 분야 클릭 시 더 세부적인 하위 클러스터로 들어갑니다.</span><span class="en">Groups papers into RL, Diffusion, Vision, LLM, 3D and more — click a domain to drill into finer sub-clusters, or let AI discover custom domains.</span></span>
+            </li>
+            <li>
+              <strong><span class="ko">계보 역할 구분 &amp; 타임라인</span><span class="en">Lineage roles &amp; Timeline</span></strong>
+              <span><span class="ko">기초(Foundation)·다리(Bridge)·최신(Frontier) 논문을 한눈에 파악하고, 하단 Dock에서 연도별 타임라인으로 바로 전환해요.</span><span class="en">Distinguish Foundation, Bridge, and Frontier papers, and switch to a chronological timeline right from the dock.</span></span>
+            </li>
+            <li>
+              <strong><span class="ko">미연결 논문 관리 &amp; 수동 엣지</span><span class="en">Unindexed drawer &amp; manual links</span></strong>
+              <span><span class="ko">DOI가 없는 최신 프리프린트도 제목 매칭과 로컬 PDF 분석으로 최대한 연결하고, 누락된 연결은 직접 추가할 수 있어요.</span><span class="en">Matches preprints without DOIs via title &amp; local PDF refs, and lets you inspect unlinked papers or add manual edges.</span></span>
+            </li>
+          </ul>
+        </div>
+      </article>
+
+      <!-- Panel 6: library -->
       <article class="tour-panel" data-tour-panel="library" hidden>
         <div class="tour-media">
-          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/library.jpg" data-lightbox-ko="Zotero 라이브러리 — 이어 읽기 카드, 컬렉션·태그 필터, BibTeX 내보내기" data-lightbox-en="Zotero library — Continue Reading cards, collections & tags, and BibTeX export">
-            <img src="assets/screens/library.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus Zotero library with Continue reading cards and 497 synced papers">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/library.jpg" data-lightbox-ko="Zotero library — 이어 읽기 카드, 컬렉션·태그 필터, BibTeX 내보내기" data-lightbox-en="Zotero library — Continue Reading cards, collections & tags, and BibTeX export">
+            <img src="assets/screens/library.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus Zotero library with Continue reading cards and 527 papers">
             <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
           </button>
         </div>
@@ -425,10 +502,10 @@
         </div>
       </article>
 
-      <!-- Panel 5: Hot Papers -->
+      <!-- Panel 7: hot -->
       <article class="tour-panel" data-tour-panel="hot" hidden>
         <div class="tour-media">
-          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/hot.jpg" data-lightbox-ko="화제 논문 — alphaXiv & Hugging Face 실시간 인기 AI 논문 피드" data-lightbox-en="Hot Papers — live trending AI papers from alphaXiv and Hugging Face">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/hot.jpg" data-lightbox-ko="Hot Papers — alphaXiv & Hugging Face 실시간 인기 AI 논문 피드" data-lightbox-en="Hot Papers — live trending AI papers from alphaXiv and Hugging Face">
             <img src="assets/screens/hot.jpg" width="1360" height="880" loading="lazy" alt="Readdikulus Hot Papers feed showing trending AI papers from alphaXiv and Hugging Face with upvote counts">
             <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
           </button>
@@ -438,7 +515,7 @@
             <span class="tour-tag">alphaXiv + Hugging Face</span>
             <span class="tour-tag soft"><span class="ko">원클릭 번역 &amp; 아카이빙</span><span class="en">1-Click Translate &amp; Save</span></span>
           </div>
-          <h3><span class="ko">오늘 가장 주목받는 AI 논문, 발견부터 번역까지 3초.</span><span class="en">From today's trending papers to translated reading in 3 seconds.</span></h3>
+          <h3><span class="ko">오늘 가장 주목받는 AI 논문, 발견하면 바로 번역해 읽어요.</span><span class="en">Go from today's trending papers straight to a translation.</span></h3>
           <p class="tour-desc">
             <span class="ko">alphaXiv와 Hugging Face Daily Papers의 인기 논문을 추천 수·GitHub 스타와 함께 모아 보고 바로 열어 읽습니다.</span>
             <span class="en">Aggregates trending papers from alphaXiv and Hugging Face with upvotes and GitHub stars — ready to open translated or archive to Zotero.</span>
@@ -453,8 +530,8 @@
               <span><span class="ko">관심 있는 논문은 <code>+ Zotero에 추가</code>로 원하는 컬렉션에 바로 저장하고, 이미 저장된 논문은 <code>✓ 저장됨</code>으로 구분해요.</span><span class="en">Save interesting finds directly into any Zotero collection, with clear badges for papers already in your library.</span></span>
             </li>
             <li>
-              <strong><span class="ko">AI 논문 서베이 함께 활용</span><span class="en">Paired with AI Paper Finder</span></strong>
-              <span><span class="ko">주제나 연구 질문만 입력하면 AI가 핵심 논문을 추천하고 비교해 주는 서베이 뷰도 바로 옆에 있어요.</span><span class="en">Switch one icon up to the AI Survey view to search by research question and build reading lists.</span></span>
+              <strong><span class="ko">AI Survey와 함께</span><span class="en">Paired with AI Survey</span></strong>
+              <span><span class="ko">주제나 연구 질문만 입력하면 AI가 핵심 논문을 추천하고 비교해 주는 AI Survey도 바로 옆에 있어요.</span><span class="en">Switch one icon up to the AI Survey view to search by research question and build reading lists.</span></span>
             </li>
           </ul>
         </div>
@@ -477,7 +554,7 @@
         <div class="fi c-blue">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/></svg>
         </div>
-        <h3><span class="ko">Zotero 네이티브 연동</span><span class="en">Zotero-first sync</span></h3>
+        <h3><span class="ko">Zotero와 한 몸처럼</span><span class="en">Zotero-first sync</span></h3>
         <p><span class="ko">컬렉션·태그·중복 병합을 앱 안에서 바로 다루고, 하이라이트·밑줄·메모가 Zotero와 양방향 동기화돼요. 로컬 저장소·WebDAV·클라우드 PDF를 모두 지원합니다.</span><span class="en">Manage collections, tags, and duplicates natively. Highlights, underlines, and notes sync two-way with Zotero across local storage, WebDAV, and Cloud.</span></p>
       </article>
 
@@ -485,16 +562,16 @@
         <div class="fi c-violet">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 4H6l6 8-6 8h12"/></svg>
         </div>
-        <h3><span class="ko">수식·표·그림까지 완벽 복원</span><span class="en">Math, tables &amp; figures intact</span></h3>
-        <p><span class="ko">arXiv HTML을 직접 해석하고, HTML이 없으면 3종 PDF 추출기 중 가장 깨끗한 결과를 자동 선택해요. 수식은 LaTeX로, 표는 Markdown·CSV로 원클릭 복사합니다.</span><span class="en">Direct arXiv HTML parsing plus a 3-extractor PDF quality fallback. Copy any equation as LaTeX and any table as Markdown or CSV in one click.</span></p>
+        <h3><span class="ko">수식·표·그림을 그대로</span><span class="en">Math, tables &amp; figures intact</span></h3>
+        <p><span class="ko">arXiv HTML은 그대로 해석하고, PDF만 있는 논문은 글자 위치부터 읽어 그림, 표, 수식을 제자리에 둬요. 이미지로만 남은 수식도 AI가 읽어 LaTeX로 바꿔 주고, 표는 Markdown·CSV로 복사합니다.</span><span class="en">arXiv HTML is read directly, and PDF-only papers are rebuilt from the position of every character. Tables copy as Markdown or CSV, and even an equation that is only a picture becomes LaTeX.</span></p>
       </article>
 
       <article class="bento-card">
         <div class="fi c-mint">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg>
         </div>
-        <h3><span class="ko">인용·그림 호버 프리뷰 &amp; 용어집</span><span class="en">Hover previews &amp; glossary</span></h3>
-        <p><span class="ko"><code>[12]</code>에 올리면 참고문헌이, <code>Figure 3</code>에 올리면 그림이 그 자리에서 떠요. 링크 점프 후 뒤로 버튼으로 복귀하고, 핵심 용어는 본문 밑줄로 바로 확인해요.</span><span class="en">Hover <code>[12]</code> for references and <code>Figure 3</code> for figures inline, jump with a Back button, and get in-text glossary underlines for paper terms.</span></p>
+        <h3><span class="ko">Reference card &amp; 용어집</span><span class="en">Reference cards &amp; glossary</span></h3>
+        <p><span class="ko"><code>[12]</code>에 올리면 인용된 논문의 제목, 저자, 초록과 내 라이브러리에 있는지가 떠요. <code>Figure 3</code>은 그림이 그 자리에 뜨고, 핵심 용어는 밑줄로 뜻을 확인해요.</span><span class="en">Hover <code>[12]</code> for the cited paper itself: title, authors, abstract and whether it is in your library. <code>Figure 3</code> shows in place, and key terms are underlined with their meaning.</span></p>
       </article>
 
       <article class="bento-card">
@@ -509,16 +586,16 @@
         <div class="fi c-rose">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 10l-5.2 3.2L16.5 19 12 15.5 7.5 19l1.7-5.8L4 10l6.1-1.2z"/></svg>
         </div>
-        <h3><span class="ko">문맥 AI 질문 &amp; Library Q&amp;A</span><span class="en">Context AI &amp; Library Q&amp;A</span></h3>
-        <p><span class="ko">모르는 문장만 드래그해 즉시 해설을 받거나, 라이브러리 전체를 대상으로 교차 질의하세요. 번역·로드맵 프롬프트도 채팅으로 직접 커스터마이징할 수 있어요.</span><span class="en">Select any passage for instant explanation, ask questions across your whole library, and customize translation &amp; roadmap markdown prompts via chat.</span></p>
+        <h3><span class="ko">묻고, 답을 노트로</span><span class="en">Ask, and keep the answer</span></h3>
+        <p><span class="ko">모르는 문장이나 그림을 골라 바로 묻고, 답은 클릭 한 번으로 짧은 노트가 되어 그 자리에 남아요. Library Q&amp;A를 켜면 라이브러리 전체에 물을 수 있어요.</span><span class="en">Ask about any passage or figure, and one click boils the answer down to a short note on that spot. Turn on Library Q&amp;A to ask across every paper you have.</span></p>
       </article>
 
       <article class="bento-card">
         <div class="fi c-sky">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         </div>
-        <h3><span class="ko">레이아웃 프리셋 &amp; 포커스 모드</span><span class="en">Layout Presets &amp; Focus Mode</span></h3>
-        <p><span class="ko">읽기·필기·비교·리뷰·탐색 프리셋을 원클릭으로 전환하고, 집중이 필요할 땐 <code>⌘⇧↩</code> 포커스 모드로 모든 크롬을 숨기고 논문만 남기세요.</span><span class="en">Switch between Reading, Note-taking, Compare, Review, and Explore layouts, or hit <code>⌘⇧↩</code> for distraction-free Focus Mode.</span></p>
+        <h3><span class="ko">내 눈에 맞는 화면</span><span class="en">A window that fits you</span></h3>
+        <p><span class="ko">글자 크기를 pt로 정하고, 뒤가 비치는 정도도 조절해요. 레이아웃 프리셋으로 배치를 바꾸고, <code>⌘⇧↩</code>를 누르면 논문만 남아요.</span><span class="en">Set text sizes in points and choose how much the frame lets the desktop show through. Switch layouts with a preset, or press <code>⌘⇧↩</code> to leave only the paper.</span></p>
       </article>
     </div>
 
@@ -568,7 +645,7 @@
       <article>
         <p class="fear"><span class="ko">“어디서부터 읽어야 하지…?”</span><span class="en">“Where do I even start…?”</span></p>
         <p class="arrow">↓</p>
-        <h3><span class="ko">로드맵과 인용·계보 그래프</span><span class="en">Roadmaps &amp; Citation Graph</span></h3>
+        <h3><span class="ko">Roadmap과 Citation lineage graph</span><span class="en">Roadmaps &amp; Citation Graph</span></h3>
         <p><span class="ko">이 논문을 이해하려면 먼저 읽을 선행 논문과, 내 라이브러리 속 수백 편이 서로 어떻게 이어지는지 지도로 보여 줘요.</span><span class="en">See which prerequisite papers to read first, and explore how hundreds of papers in your library cite one another.</span></p>
       </article>
     </div>
@@ -608,12 +685,12 @@
   <!-- Closing -->
   <section class="closing">
     <h2><span class="ko">다음 논문은<br><em class="wiggle">웃으면서</em> 읽어요.</span><span class="en">Read your next paper<br><em class="wiggle">with a grin.</em></span></h2>
-    <p><span class="ko">Readdikulus는 곧 공개됩니다.</span><span class="en">Readdikulus for macOS is coming soon.</span></p>
+    <p><span class="ko">무료로 내려받아 쓰던 Zotero와 AI를 연결하면 바로 시작할 수 있어요.</span><span class="en">Download it for free, connect your Zotero and your AI, and start reading.</span></p>
     <div class="cta">
-      <span class="btn primary disabled" aria-disabled="true">
+      <a class="btn primary" href="https://github.com/jnhnbn01/readdikulus/releases/latest">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-3.9zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.6 2.8-1.4z"/></svg>
-        <span><b class="ko">곧 출시</b><b class="en">Coming soon</b><small>macOS · Tauri 2 + Rust</small></span>
-      </span>
+        <span><b class="ko">다운로드</b><b class="en">Download</b><small>macOS 11+ · Apple silicon</small></span>
+      </a>
       <a class="btn ghost" href="#top"><span class="ko">맨 위로</span><span class="en">Back to top</span> ↑</a>
     </div>
   </section>

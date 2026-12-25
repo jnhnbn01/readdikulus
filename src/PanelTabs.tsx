@@ -25,7 +25,7 @@ export function PanelTabs<T extends string>({ label, tabs, open, onOpen }: { lab
   return (
     <div className="side-switch panel-tabs" role="tablist" aria-label={label} ref={row}>
       {tabs.map(x => (
-        <button key={x.id} type="button" role="tab" aria-selected={open === x.id} className={open === x.id ? 'on' : ''} onClick={() => onOpen(x.id)} title={x.name} aria-label={x.name}>
+        <button key={x.id} type="button" role="tab" aria-selected={open === x.id} className={open === x.id ? 'on' : ''} onClick={() => onOpen(x.id)} title={open === x.id ? undefined : x.name} aria-label={x.name}>
           <Glyph name={x.icon} size={15} />
           {open === x.id && <span>{x.name}</span>}
         </button>
