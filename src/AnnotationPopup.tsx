@@ -1,7 +1,8 @@
 import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, UpdateAnnotationInput } from './api'
-import { annotationTypeLabel, ZOTERO_COLORS } from './Annotations'
+import { annotationTypeLabel } from './Annotations'
+import { colorsFor } from './markColors'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { TagInput } from './TagInput'
@@ -263,7 +264,7 @@ export function AnnotationPopup({
             </div>
           )}
           <div className="ann-pop-swatches">
-            {ZOTERO_COLORS.map(c => (
+            {colorsFor(active.annotationType).map(c => (
               <button
                 key={c.hex}
                 type="button"

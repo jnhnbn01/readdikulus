@@ -7,6 +7,8 @@ import { Reader, type Cols } from './Reader'
 import { SearchResults, type SearchState } from './Search'
 import type { ChatState } from './Ai'
 import type { RoadmapState } from './Roadmap'
+import { MarkTools } from './MarkTools'
+import { PENS, useTextPen } from './textPen'
 import { DockAssistantBar, DockAssistantChat, DockedAssistantPane, FloatingAssistant, SelectionAsk, useAsk, useMorphDockWidth, type Keeper, type Kept } from './Assistant'
 import { keepsAnswers } from './keepAnswers'
 import { ProblemNotice, QuickModelMenu, modelLogo } from './Model'
@@ -154,7 +156,7 @@ const DOCK_VIEWS = ['pdf', 'reader', 'roadmap'] as const
 /** Notes made from AI answers are purple, apart from the reader's own marks. */
 const KEPT_COLOR = '#a28ae5'
 /** The dock's full width with a margin; over a narrower paper its controls move closer. */
-const DOCK_ROOM = 420
+const DOCK_ROOM = 480
 const TR_SIDE_KEY = 'readdikulus.trSideWidth'
 const nothing = () => {}
 const TR_SIDE_W = 400
@@ -1175,6 +1177,12 @@ export function App() {
     right: inSplit && paperView === 'pdf' && !!secondary.doc && !noPdf.has(secondary.doc.id),
   }
   const pdfPane = { left: splitHasPdf.left && splitPdf.left, right: splitHasPdf.right && splitPdf.right }
+  const inWords = paperView === 'reader' || paperView === 'pdf'
+  /** The text of a paper is on screen, so it can be marked with the tools of the text view. */
+  const textPane = {
+    left: view === 'doc' && !!doc && (inSplit ? inWords && !pdfPane.left : paperView === 'reader'),
+    right: inSplit && !!secondary.doc && inWords && !pdfPane.right,
+  }
   pdfZooms.current = inPdf || pdfPane.left || pdfPane.right
   const toggleSplit = useCallback(() => {
     if (paperView === 'pdf') {
@@ -1598,6 +1606,7 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false)
   /** Where the dock holds the PDF view's page and zoom controls. */
   const [pdfControls, setPdfControls] = useState<HTMLElement | null>(null)
+  const [pdfViewControls, setPdfViewControls] = useState<HTMLElement | null>(null)
   const [pdfControlsR, setPdfControlsR] = useState<HTMLElement | null>(null)
   /** Where each paper's own tools go in split view: the header above it. */
   const [paneTools, setPaneTools] = useState<HTMLElement | null>(null)
@@ -1994,6 +2003,12 @@ export function App() {
     },
     [scheduleAutoSync]
   )
+
+  const pen = useTextPen(
+    (textPane.left || textPane.right) && !(assistant.open && !inSplit) ? `${tab.id}:${doc!.id}:${paperView}:${inSplit}` : null,
+    (input, right) => void createAnnotation(input, false, right)
+  )
+  const textPens = <MarkTools tools={PENS} tool={pen.tool} setTool={pen.setTool} />
 
   const [showNote, setShowNote] = useState<string | null>(null)
   const noteShown = useCallback(() => setShowNote(null), [])
@@ -4635,7 +4650,7 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    {pdfPane.left && <span className="dock-pdf" ref={setPdfControls} />}
+                    {pdfPane.left ? <span className="dock-pdf" ref={setPdfControls} /> : textPane.left ? textPens : null}
                     <span className="split-tools" ref={setPaneTools} />
                     <button
                       type="button"
@@ -4760,7 +4775,7 @@ export function App() {
                         </option>
                       ))}
                     </select>
-                    {pdfPane.right && <span className="dock-pdf" ref={setPdfControlsR} />}
+                    {pdfPane.right ? <span className="dock-pdf" ref={setPdfControlsR} /> : textPane.right ? textPens : null}
                     <span className="split-tools" ref={setPaneToolsR} />
                     <button
                       type="button"
@@ -4887,6 +4902,7 @@ export function App() {
                 jumpTo={jumpTo}
                 linked={trSide}
                 controls={pdfControls}
+                viewControls={pdfViewControls}
                 reloadKey={pdfReload}
                 onJumped={clearJump}
                 onProgress={onReaderProgress}
@@ -5553,6 +5569,7 @@ export function App() {
                   <>
                     <span className="dock-pdf" ref={setPdfControls} />
                     <span className="dock-sep" aria-hidden="true" />
+                    <span className="dock-pdf" ref={setPdfViewControls} />
                     <button
                       type="button"
                       className={`dock-btn dock-icon-btn${trSide ? ' active' : ''}`}
@@ -5565,6 +5582,9 @@ export function App() {
                     </button>
                   </>
                 ) : inReader ? (
+                <>
+                {textPens}
+                <span className="dock-sep" aria-hidden="true" />
                 <div className="cols-switch" role="group" aria-label={t('Columns')}>
                   {(['en', 'both', 'tr'] as const).map(c => (
                     <button
@@ -5579,6 +5599,7 @@ export function App() {
                     </button>
                   ))}
                 </div>
+                </>
                 ) : null}
                 <div className="progress dock-progress">
                   {/* Beside the PDF, this is in the translation's sidebar. */}

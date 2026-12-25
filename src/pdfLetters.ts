@@ -168,6 +168,13 @@ function fontFor(kept: Map<string, Font>, name: string, widths: Map<string, numb
 /** The pieces of lines in a text layer, in the order pdf.js read them. */
 export const TEXT_PIECES = ':is(.textLayer, .markedContent) > span:not(.markedContent, [role="img"])'
 
+/**
+ * How low and how high each upright piece's letters reach on the page, in points. pdf.js places the pieces by the
+ * height of a font of the system's, so that most sit too high: a line under one would run through the letters.
+ */
+const reach = new WeakMap<Element, [low: number, high: number]>()
+export const lettersReach = (piece: Element) => reach.get(piece)
+
 /** Lines the text layer of a drawn page up with its letters. */
 export async function alignLetters(core: Core, pdf: PDFDocumentProxy, page: PDFPageProxy, layer: HTMLElement) {
   if (layer.dataset.letters) return
@@ -186,6 +193,8 @@ export async function alignLetters(core: Core, pdf: PDFDocumentProxy, page: PDFP
   lines.forEach((it, i) => {
     const font = used.get(it.fontName)
     const span = spans[i]!
+    const [, slant, lean, tall, , base] = it.transform as number[]
+    if (tall! > 0 && Math.abs(slant!) < 0.01 && Math.abs(lean!) < tall! && span.textContent === it.str) reach.set(span, [base! - 0.22 * tall!, base! + 0.78 * tall!])
     if (!font || it.dir === 'rtl' || span.textContent !== it.str || !(it.width > 0)) return
     const [a, b, c, d] = it.transform as number[]
     const size = Math.hypot(a!, b!)

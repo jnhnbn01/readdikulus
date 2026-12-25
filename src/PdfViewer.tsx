@@ -4,7 +4,9 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf
 import type { EventBus, PDFViewer as PdfJsViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
 import { api, errorText, type Annotation, type Block, type CreateAnnotationInput, type Doc, type Lang, type PdfPageRects, type UpdateAnnotationInput } from './api'
 import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
-import { matchAnnotationsToDoc, ZOTERO_COLORS } from './Annotations'
+import { matchAnnotationsToDoc } from './Annotations'
+import { keepBoxColor, ZOTERO_COLORS } from './markColors'
+import { MarkTools } from './MarkTools'
 import { BlockCopy, blockTools, webFigures } from './BlockCopy'
 import { latestBookmark, loadBookmarks, stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
@@ -36,9 +38,9 @@ import {
   type Region,
 } from './pdfGeometry'
 import { loadPdfjs } from './pdfjs'
-import { alignLetters } from './pdfLetters'
+import { alignLetters, lettersReach } from './pdfLetters'
 import { acquirePdf } from './pdfOpen'
-import { keepBoxColor, usePdfBoxes, type BoxKind } from './pdfBoxes'
+import { usePdfBoxes } from './pdfBoxes'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, takeHandoff } from './position'
@@ -52,6 +54,7 @@ type PageView = {
   viewport: {
     width: number
     height: number
+    rotation: number
     convertToPdfPoint: (x: number, y: number) => [number, number]
     convertToViewportPoint: (x: number, y: number) => [number, number]
   }
@@ -167,6 +170,7 @@ export function PdfViewer({
   jumpTo,
   linked,
   controls,
+  viewControls = null,
   split = false,
   reloadKey,
   onJumped,
@@ -187,8 +191,10 @@ export function PdfViewer({
   jumpTo: { id: string; seq: number } | null
   /** The translation is beside the PDF, so the sentence under the pointer is marked in both. */
   linked: boolean
-  /** The place in the dock for the boxes and for two pages at once. */
+  /** The place in the dock for the marking tools. */
   controls: HTMLElement | null
+  /** The place there for two pages at once. */
+  viewControls?: HTMLElement | null
   /** One of two papers side by side. */
   split?: boolean
   reloadKey: number
@@ -453,6 +459,11 @@ export function PdfViewer({
   })
   const boxTool = useRef(boxes.tool)
   boxTool.current = boxes.tool
+  // The tools are out of sight, as while the dock takes a question.
+  const { setTool: takeTool } = boxes
+  useEffect(() => {
+    if (!controls && boxTool.current) takeTool(null)
+  }, [controls, takeTool])
   // The frame of the box whose card is open has grips on it.
   const { select: selectBox, paint: paintBoxes } = boxes
   useEffect(() => {
@@ -1273,7 +1284,8 @@ export function PdfViewer({
         return
       }
       if (!window.getSelection()?.isCollapsed) return
-      const ref = textRefAt(e.clientX, e.clientY, passage ? idx!.byKey.get(passage)!.block : null)
+      // With a marking tool in hand a click only opens what is marked already.
+      const ref = boxTool.current ? null : textRefAt(e.clientX, e.clientY, passage ? idx!.byKey.get(passage)!.block : null)
       const spot = ref && spotOf(ref.target)
       if (spot) return leap(spot.pageIndex, spot.rect, 'center', spot.spans)
       const marks = annsAt(at.pageIndex, at.x, at.y)
@@ -1282,7 +1294,7 @@ export function PdfViewer({
         if (r) setAnnPop(annPopAt(marks.map(m => m.id), r))
         return
       }
-      if (key && live.current.linked) gotoLink.emit(key, 'pdf')
+      if (key && live.current.linked && !boxTool.current) gotoLink.emit(key, 'pdf')
     }
     const onDouble = (e: MouseEvent) => {
       const at = pointAt(e.clientX, e.clientY, e.target)
@@ -1425,7 +1437,9 @@ export function PdfViewer({
           if (r.width < 0.5 || r.height < 0.5) continue
           const [x0, y0] = v.viewport.convertToPdfPoint(r.left - box.left, r.top - box.top)
           const [x1, y1] = v.viewport.convertToPdfPoint(r.right - box.left, r.bottom - box.top)
-          list.push(normal([x0, y0, x1, y1]))
+          const [left, low, right, high] = normal([x0, y0, x1, y1])
+          const tall = v.viewport.rotation % 360 === 0 ? lettersReach(span) : undefined
+          list.push(tall ? [left, tall[0], right, tall[1]] : [left, low, right, high])
         }
         byPage.set(pageIndex, list)
       }
@@ -1542,42 +1556,21 @@ export function PdfViewer({
     <div className="pdf-viewer">
       {ready &&
         controls &&
+        createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} />, controls)}
+      {ready &&
+        viewControls &&
         createPortal(
-          <>
-            <span className="pdf-boxes" role="group" aria-label={t('Boxes on the page')}>
-              {(
-                [
-                  ['text', 'textBox', t('Add a text box'), t('Text box: click where it goes, or drag its width')],
-                  ['image', 'areaBox', t('Add an area box'), t('Area box: drag around a part of the page and write a memo')],
-                ] as [BoxKind, 'textBox' | 'areaBox', string, string][]
-              ).map(([kind, glyph, name, hint]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={`dock-btn dock-icon-btn${boxes.tool === kind ? ' active' : ''}`}
-                  aria-pressed={boxes.tool === kind}
-                  onClick={() => boxes.setTool(boxes.tool === kind ? null : kind)}
-                  title={hint}
-                  aria-label={name}
-                >
-                  <Glyph name={glyph} />
-                </button>
-              ))}
-            </span>
-            {!split && (
-              <button
-                type="button"
-                className={`dock-btn dock-icon-btn${spread ? ' active' : ''}`}
-                aria-pressed={spread}
-                onClick={toggleSpread}
-                title={spread ? t('Show one page at a time') : t('Show two pages side by side')}
-                aria-label={t('Show two pages side by side')}
-              >
-                <TwoPagesIcon />
-              </button>
-            )}
-          </>,
-          controls
+          <button
+            type="button"
+            className={`dock-btn dock-icon-btn${spread ? ' active' : ''}`}
+            aria-pressed={spread}
+            onClick={toggleSpread}
+            title={spread ? t('Show one page at a time') : t('Show two pages side by side')}
+            aria-label={t('Show two pages side by side')}
+          >
+            <TwoPagesIcon />
+          </button>,
+          viewControls
         )}
 
       <div className="pdf-stage" ref={stage}>

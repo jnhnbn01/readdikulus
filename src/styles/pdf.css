@@ -80,7 +80,8 @@
 .rd-over { z-index: 4; }
 .rd-under > div > *, .rd-over > div > * { position: absolute; }
 .rd-hl { background: color-mix(in srgb, var(--c) 46%, transparent); border-radius: 1px; }
-.rd-ul { border-bottom: 2px solid var(--c); }
+/* Under the letters' tails, not across them. */
+.rd-ul { box-sizing: content-box; border-bottom: clamp(1.25px, calc(1.2px * var(--total-scale-factor, 1.3)), 4px) solid var(--c); }
 .rd-box { border: 1.5px solid var(--c); border-radius: 3px; }
 /* Text boxes and areas. As in Zotero the letters are a shade darker than their colour, in the plain system font
    its reader uses too, so that lines break at the same words. */
@@ -112,8 +113,18 @@
 .rd-sketch.text { border-style: dashed; background: none; }
 /* A box is about to be put on a page: what is on it stays out of the way. */
 .pdf-scroll.placing .page { cursor: crosshair; }
+.pdf-scroll.marking .page { cursor: text; }
+/* Words show what they will look like while they are dragged over. */
+.pdf-scroll.marking .textLayer ::selection, :root[data-pen] .reader ::selection { background: color-mix(in srgb, var(--mark) 46%, transparent); }
 .pdf-scroll.placing .page * { pointer-events: none !important; }
 .pdf-boxes { flex: none; display: inline-flex; align-items: center; }
+/* A tool's colours, above it. The room around the card keeps it open on the way there. */
+.mark-colors { position: fixed; z-index: 40; padding: 0 8px 9px; transform: translate(-50%, -100%); }
+.mark-colors.below { padding: 7px 8px 0; transform: translate(-50%, 0); }
+.mark-colors-card { padding: 6px 8px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow); animation: dock-in .12s ease-out; }
+.mark-colors-row { display: flex; align-items: center; gap: 6px; }
+.mark-colors .ann-swatch { width: 16px; height: 16px; border-width: 1px; }
+.mark-colors .ann-swatch.on { outline-width: 1.5px; outline-offset: 1.5px; }
 .ann-pop-letters { flex: none; display: inline-flex; align-items: center; }
 .ann-pop-letters span { font-weight: 500; line-height: 1; }
 .rd-note { min-width: 14px; min-height: 14px; color: var(--c); filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .28)); }
@@ -154,6 +165,7 @@
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #86a8ff 24%, transparent); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-pin { color: #86a8ff; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-over .rd-text { color: var(--c); }
+:root[data-theme='dark']:not([data-reader-light='1']) .rd-over .rd-text.black { --c: #e2e3e7 !important; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-over textarea.rd-text { background: rgb(29 30 34 / .86); }
 
 /* The right sidebar: the translation beside the PDF, and the AI chat. */

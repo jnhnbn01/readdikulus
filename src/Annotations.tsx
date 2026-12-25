@@ -7,17 +7,7 @@ import { CheckIcon, CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { TagInput } from './TagInput'
 import { inline } from './render'
-
-export const ZOTERO_COLORS: { hex: string; name: string }[] = [
-  { hex: '#ffd400', name: 'Yellow' },
-  { hex: '#ff6666', name: 'Red' },
-  { hex: '#5fb236', name: 'Green' },
-  { hex: '#2ea8e5', name: 'Blue' },
-  { hex: '#a28ae5', name: 'Purple' },
-  { hex: '#e56eee', name: 'Magenta' },
-  { hex: '#f19837', name: 'Orange' },
-  { hex: '#aaaaaa', name: 'Gray' },
-]
+import { colorsFor, ZOTERO_COLORS } from './markColors'
 
 /** Primary 5 quick-pick colors shown in the floating selection bar. */
 export const QUICK_COLORS = ZOTERO_COLORS.slice(0, 5)
@@ -1154,7 +1144,7 @@ export function AnnotationsPanel({
                     </div>
                   )}
                   <div className="ann-swatches">
-                    {ZOTERO_COLORS.map(c => (
+                    {colorsFor(a.annotationType).map(c => (
                       <button
                         key={c.hex}
                         type="button"

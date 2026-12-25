@@ -1,10 +1,13 @@
 // Text boxes and areas on the pages of a PDF, Zotero's `text` and `image` annotations: putting them there, writing
 // in them, moving them and changing their size. A text box's words and an area's memo are the annotation's comment.
+// The highlighting and underlining tools are taken up and put away here too: words dragged over are marked at once.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Annotation, type AnnotationPosition, type CreateAnnotationInput, type UpdateAnnotationInput } from './api'
 import { t } from './i18n'
+import { BLACK, lastColor, type MarkTool } from './markColors'
 import { boxIn, type PageBox, type Rect } from './pdfGeometry'
+import { readPdfSelection } from './pdfLink'
 import { fitText, MAX_WIDTH, pulled, resized, roundRect, TEXT_SIZE, textSizeAfter } from './textBox'
 
 export type BoxKind = 'text' | 'image'
@@ -32,13 +35,7 @@ const NEW = 'new-box'
 /** Pressed and let go within this many pixels, it was a click. */
 const STILL = 4
 
-const colorKey = (kind: BoxKind) => `readdikulus.boxColor.${kind}`
-/** The colour last given to such a box. Yellow letters on white paper can hardly be read, so text starts red. */
-const lastColor = (kind: BoxKind) => localStorage.getItem(colorKey(kind)) ?? (kind === 'text' ? '#ff6666' : '#ffd400')
-export function keepBoxColor(ann: Annotation | undefined, color?: string) {
-  if (color && (ann?.annotationType === 'text' || ann?.annotationType === 'image')) localStorage.setItem(colorKey(ann.annotationType), color)
-}
-
+const isPen = (tool: MarkTool | null): tool is 'highlight' | 'underline' => tool === 'highlight' || tool === 'underline'
 const isBox = (a: Annotation) => a.annotationType === 'text' || a.annotationType === 'image'
 const named = (a: Annotation, id: string | null) => !!id && (a.id === id || a.localId === id)
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi))
@@ -60,7 +57,7 @@ export function usePdfBoxes(o: {
   onUpdate: (id: string, patch: UpdateAnnotationInput) => Promise<void> | void
   onDelete: (id: string) => Promise<void> | void
 }) {
-  const [tool, setToolState] = useState<BoxKind | null>(null)
+  const [tool, setToolState] = useState<MarkTool | null>(null)
   const toolRef = useRef(tool)
   toolRef.current = tool
   const now = useRef(o)
@@ -96,6 +93,8 @@ export function usePdfBoxes(o: {
     const r = p.rects![0]! as Rect
     const pc = (v: number, of: number) => `${(v / of) * 100}%`
     el.style.setProperty('--c', a.color)
+    // Written in the colour of the page's own letters, which are light on dark paper.
+    el.classList.toggle('black', a.color.toLowerCase() === BLACK)
     if (a.annotationType === 'image') {
       const [x0, y0, x1, y1] = boxIn(vp, r)
       el.style.left = pc(x0, vp.width)
@@ -335,7 +334,7 @@ export function usePdfBoxes(o: {
   )
 
   const setTool = useCallback(
-    (kind: BoxKind | null) => {
+    (kind: MarkTool | null) => {
       finish()
       now.current.closeCard()
       select(null)
@@ -345,7 +344,9 @@ export function usePdfBoxes(o: {
     [finish, select]
   )
   useEffect(() => {
-    now.current.container.current?.classList.toggle('placing', !!tool)
+    const on = now.current.container.current?.classList
+    on?.toggle('placing', !!tool)
+    on?.toggle('marking', isPen(tool))
   }, [tool, o.ready])
 
   // ---- The pointer ----
@@ -398,6 +399,26 @@ export function usePdfBoxes(o: {
       )
     }
 
+    /** The words are selected as always (`dragSelect`); let go, they are marked instead of asked about. */
+    const pen = (e: MouseEvent, kind: 'highlight' | 'underline') => {
+      const color = lastColor(kind)
+      el.style.setProperty('--mark', color)
+      const up = (m: MouseEvent) => {
+        // Put away by Escape meanwhile.
+        if (toolRef.current !== kind) return
+        const selection = window.getSelection()
+        const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null
+        const moved = Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= STILL
+        const pick = moved && range ? readPdfSelection(range) : null
+        selection?.removeAllRanges()
+        swallow.current = moved
+        if (!pick) return
+        const { text, anchor, position, pageLabel } = pick
+        void now.current.onCreate({ annotationType: kind, color, text, comment: '', anchor, position, pageHint: position.pageIndex, pageLabel })
+      }
+      window.addEventListener('mouseup', up, { capture: true, once: true })
+    }
+
     const onDown = (e: MouseEvent) => {
       swallow.current = false
       pressed.current = null
@@ -406,6 +427,10 @@ export function usePdfBoxes(o: {
       const wrote = !!writing.current
       finish()
       const kind = toolRef.current
+      if (isPen(kind)) {
+        select(null)
+        return pen(e, kind)
+      }
       const div = target.closest<HTMLElement>('.pdfViewer .page')
       const pageIndex = Number(div?.dataset.pageNumber) - 1
       const v = div ? page(pageIndex) : null
@@ -535,6 +560,7 @@ export function usePdfBoxes(o: {
     const onDouble = (e: MouseEvent) => {
       const target = e.target as HTMLElement
       if (target === writing.current?.el) return e.stopPropagation()
+      if (toolRef.current) return e.stopPropagation()
       const id = pressed.current
       if (!id || find(id)?.annotationType !== 'text') return
       e.preventDefault()

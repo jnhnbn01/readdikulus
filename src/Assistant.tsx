@@ -1267,6 +1267,14 @@ function buildAnchor(range: Range, quote: string): TextAnchor | null {
   }
 }
 
+/** Where a selection in the text view is, for asking about it or marking it. */
+export function passageOf(range: Range, quote: string): Passage {
+  const from = range.startContainer
+  const el = from instanceof Element ? from : from.parentElement
+  const anchor = buildAnchor(range, quote)
+  return { text: el?.closest('.en') ? quote : anchor?.context || quote, anchor }
+}
+
 export function SelectionAsk({
   busy,
   resetKey,
@@ -1402,8 +1410,7 @@ export function SelectionAsk({
       const { text, anchor, position, pageLabel } = spot.pdf
       return { text, anchor, position, pageHint: position.pageIndex, pageLabel }
     }
-    const anchor = buildAnchor(spot.range, spot.quote)
-    return { text: fromEl?.closest('.en') ? spot.quote : anchor?.context || spot.quote, anchor }
+    return passageOf(spot.range, spot.quote)
   }
   const mark = (kind: AnnotationType, hex: string) => {
     const comment = noteText.trim()

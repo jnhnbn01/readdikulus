@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1
+- **Highlight and Underline Tools**: two new buttons in the dock, in the PDF and in the HTML view. Click one and drag over the words, and they are marked at once. The tool stays in hand until you click it again or press Escape.
+- **Colours Above the Tools**: point at a tool to see its colours, and pick one to start marking with it. A plain click takes the colour you used last, which is also shown under each icon. Text boxes and area boxes work the same way.
+- **Black Text**: text boxes can be black. On dark paper they are shown in the light colour of the page's own text.
+- **Dock**: the button for two pages side by side moved next to Translation, and a line separates it from the marking tools.
+- **Fixed, Marks in PDFs**: highlights and underlines made in the PDF sat a little too high, so an underline ran through the letters. They now cover the letters down to their tails.
+
 ## 1.4
 - **Notes, Written Where You Read Them**: notes have a tab of their own in the right sidebar. The list shows short cards, and a click opens a note over the whole sidebar, or in a large view. Markdown is rendered as you type, and only the part your cursor touches shows its marks.
 - **Add to the Note**: while a note is open, every figure, table and equation has a button that puts it into the note, under the line your cursor was in. Tables stay tables and equations stay LaTeX. Pictures and tables are saved in the Zotero note as well.

@@ -75,11 +75,11 @@
 .dock-badge-count { font-size: var(--fs-1); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted); }
 
 /* Beside a wide side panel everything moves closer. */
-.reader-dock.is-tight .dock-sep { display: none; }
+.reader-dock.is-tight .dock-sep { margin: 0 1px; }
 .reader-dock.is-tight .reader-dock-scroll { gap: 2px; }
 .reader-dock.is-tight .dock-pdf { padding: 0 4px; }
-.reader-dock.is-tight .dock-seg button.icon { width: 30px; }
-.reader-dock.is-tight .dock-icon-btn, .reader-dock.is-tight .dock-ai-trigger { width: 29px; }
+.reader-dock.is-tight .dock-seg button.icon { width: 28px; }
+.reader-dock.is-tight .dock-icon-btn, .reader-dock.is-tight .dock-ai-trigger { width: 26px; }
 
 /* How the paper is shown: a tray whose plate slides to the chosen view, --i of three. */
 .reader-dock .dock-seg { position: relative; gap: 0; padding: 2px; background: var(--hover); }
