@@ -444,6 +444,22 @@ impl Library {
         )
     }
 
+    /// See [`crate::translate::gloss_once`]; `order` holds the unit ids in the paper's order.
+    pub fn gloss_once(&self, id: &str, mode: Mode, lang: Lang, order: &[u32]) -> Result<(), String> {
+        if lang != Lang::Ko {
+            return Ok(());
+        }
+        let _guard = self.write.lock().unwrap();
+        let mut all = self.translations(id, mode, lang);
+        if !self.path(id, "doc")?.exists() || !crate::translate::gloss_once(&mut all, order) {
+            return Ok(());
+        }
+        write_atomic(
+            &self.path(id, &translation_suffix(mode, lang))?,
+            &serde_json::to_vec(&all).unwrap(),
+        )
+    }
+
     pub fn set_translations(
         &self,
         id: &str,

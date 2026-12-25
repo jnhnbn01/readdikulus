@@ -1,4 +1,4 @@
-//! A paper's GitHub repository: downloading it, finding the functions and the settings in it, and
+//! A paper's repository on GitHub or Hugging Face: downloading it, finding the functions and the settings in it, and
 //! searching it. It is only read, never run.
 
 use regex::Regex;
@@ -17,25 +17,60 @@ const EXTENSIONS: [&str; 20] = [
     "py", "cpp", "cc", "c", "h", "hpp", "cu", "cuh", "js", "ts", "rs", "go", "java", "jl", "m", "lua", "yaml", "yml", "toml", "sh",
 ];
 
-/// `owner/name` of a GitHub address, or of that form itself.
+/// How a repository on Hugging Face is named here, with its kind: `huggingface.co/spaces/owner/name`.
+const HF: &str = "huggingface.co/";
+/// First parts of Hugging Face addresses that aren't an account.
+const HF_PAGES: [&str; 18] = [
+    "api", "blog", "chat", "collections", "datasets", "docs", "enterprise", "join", "learn", "login", "models", "organizations", "papers", "posts", "pricing", "settings", "spaces", "tasks",
+];
+
+/// `owner/name` of a GitHub address, or of that form itself; `huggingface.co/…` for a model, dataset or
+/// space there.
 pub fn repo_of(input: &str) -> Option<String> {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
+    static GITHUB: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)^(?:(?:https?://)?(?:www\.)?github\.com/|git@github\.com:)?([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,100})(?:[/?#].*)?$").unwrap()
     });
-    let c = RE.captures(input.trim())?;
-    let name = c[2].trim_end_matches(".git").trim_end_matches('.');
-    (!name.is_empty() && !name.chars().all(|c| c == '.')).then(|| format!("{}/{name}", &c[1]))
+    static HUGGING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/(datasets/|spaces/|models/)?([a-z0-9][a-z0-9._-]{0,95})/([a-z0-9._-]{1,100})(?:[/?#].*)?$").unwrap()
+    });
+    let named = |name: &str| {
+        let name = name.trim_end_matches(".git").trim_end_matches('.').to_string();
+        (!name.is_empty() && !name.chars().all(|c| c == '.')).then_some(name)
+    };
+    if let Some(c) = HUGGING.captures(input.trim()) {
+        let kind = c.get(1).map_or(String::new(), |k| k.as_str().to_lowercase());
+        let kind = if kind == "models/" { "" } else { &kind };
+        if HF_PAGES.contains(&c[2].to_lowercase().as_str()) {
+            return None;
+        }
+        return named(&c[3]).map(|n| format!("{HF}{kind}{}/{n}", &c[2]));
+    }
+    let c = GITHUB.captures(input.trim())?;
+    named(&c[2]).map(|n| format!("{}/{n}", &c[1]))
 }
 
-/// The branch or commit a GitHub address names (`…/tree/main/src`).
+/// The branch or commit an address names (`…/tree/main/src`).
 pub fn ref_of(input: &str) -> Option<String> {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"github\.com/[^/]+/[^/]+/(?:tree|blob|commit)/([A-Za-z0-9._-]{1,100})(?:[/?#]|$)").unwrap());
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?:github\.com|(?:huggingface|hf)\.co(?:/datasets|/spaces)?)/[^/]+/[^/]+/(?:tree|blob|commit)/([A-Za-z0-9._-]{1,100})(?:[/?#]|$)").unwrap()
+    });
     RE.captures(input.trim()).map(|c| c[1].to_string()).filter(|r| !r.contains(".."))
+}
+
+/// Where a repository can be looked at in the browser.
+pub fn url_of(name: &str) -> String {
+    if name.starts_with(HF) { format!("https://{name}") } else { format!("https://github.com/{name}") }
+}
+
+/// Whether a file is a program, rather than only settings: weights alone explain nothing.
+pub(crate) fn is_code(path: &str) -> bool {
+    let ext = extension(path);
+    !skipped(path) && (ext == "ipynb" || EXTENSIONS.contains(&ext.as_str())) && !matches!(ext.as_str(), "yaml" | "yml" | "toml" | "sh")
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Repo {
-    /// `owner/name`.
+    /// `owner/name` on GitHub, or `huggingface.co/…`.
     pub name: String,
     pub commit: String,
     pub files: BTreeMap<String, String>,
@@ -153,28 +188,121 @@ pub(crate) fn unpack(reader: impl Read, cancel: &AtomicBool) -> Result<Repo, Str
     Ok(repo)
 }
 
-/// The repository as it is at `at`: a branch, a commit or `HEAD`.
-pub fn download(name: &str, at: &str, cancel: &AtomicBool) -> Result<Repo, String> {
-    let offline = || "Couldn't download the repository from GitHub".to_string();
-    let http = reqwest::blocking::Client::builder()
+pub(crate) fn http(seconds: u64) -> Option<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
         .user_agent(concat!("openpaper/", env!("CARGO_PKG_VERSION"), " (paper reader)"))
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(seconds))
         .build()
-        .map_err(|_| offline())?;
-    let resp = http.get(format!("https://codeload.github.com/{name}/tar.gz/{at}")).send().map_err(|_| offline())?;
+        .ok()
+}
+
+/// The repository as it is at `at`: a branch, a commit or `HEAD`.
+pub fn download(name: &str, at: &str, cancel: &AtomicBool) -> Result<Repo, String> {
+    let mut repo = if name.starts_with(HF) { from_hugging_face(name, at, cancel)? } else { from_github(name, at, cancel)? };
+    if repo.files.is_empty() {
+        return Err("This repository has no source code yet".into());
+    }
+    repo.name = name.into();
+    Ok(repo)
+}
+
+fn from_github(name: &str, at: &str, cancel: &AtomicBool) -> Result<Repo, String> {
+    let offline = || "Couldn't download the repository from GitHub".to_string();
+    let resp = http(180).ok_or_else(offline)?.get(format!("https://codeload.github.com/{name}/tar.gz/{at}")).send().map_err(|_| offline())?;
     if resp.status() == 404 {
         return Err("There is no public GitHub repository at this address".into());
     }
     if !resp.status().is_success() {
         return Err(offline());
     }
-    let mut repo = unpack(resp.take(MAX_DOWNLOAD as u64), cancel)?;
-    if repo.files.is_empty() {
-        return Err("This repository has no source code yet".into());
+    unpack(resp.take(MAX_DOWNLOAD as u64), cancel)
+}
+
+const HF_FILES: usize = 400;
+const HF_PAGES_READ: usize = 12;
+
+/// The commit a repository on Hugging Face is at, and its files with their sizes.
+pub(crate) fn hugging_face_tree(name: &str, at: &str) -> Result<(String, Vec<(String, usize)>), String> {
+    let offline = || "Couldn't download the repository from Hugging Face".to_string();
+    let id = name.strip_prefix(HF).ok_or_else(offline)?;
+    let api = if id.starts_with("datasets/") || id.starts_with("spaces/") { format!("https://huggingface.co/api/{id}") } else { format!("https://huggingface.co/api/models/{id}") };
+    let http = http(40).ok_or_else(offline)?;
+    let at = if at == "HEAD" { "main" } else { at };
+    let info = http.get(format!("{api}/revision/{at}")).send().map_err(|_| offline())?;
+    // A private one answers 401, as does one that isn't there.
+    if matches!(info.status().as_u16(), 401 | 403 | 404) {
+        return Err("There is no public Hugging Face repository at this address".into());
     }
-    repo.name = name.into();
-    Ok(repo)
+    let json = |r: reqwest::blocking::Response| -> Option<serde_json::Value> { serde_json::from_slice(&r.error_for_status().ok()?.bytes().ok()?).ok() };
+    let sha = json(info).and_then(|v| v["sha"].as_str().map(String::from)).filter(|s| s.chars().all(|c| c.is_ascii_hexdigit())).ok_or_else(offline)?;
+    let mut next = Some(format!("{api}/tree/{sha}?recursive=true&limit=1000"));
+    let mut files = Vec::new();
+    for _ in 0..HF_PAGES_READ {
+        let Some(url) = next.take() else { break };
+        let resp = http.get(url).send().map_err(|_| offline())?;
+        next = resp.headers().get("link").and_then(|l| l.to_str().ok()).and_then(|l| {
+            let (url, rest) = l.strip_prefix('<')?.split_once('>')?;
+            (rest.contains("next") && url.starts_with("https://huggingface.co/api/")).then(|| url.to_string())
+        });
+        let list = json(resp).ok_or_else(offline)?;
+        files.extend(list.as_array().into_iter().flatten().filter(|f| f["type"] == "file").filter_map(|f| Some((f["path"].as_str()?.to_string(), f["size"].as_u64()? as usize))));
+    }
+    Ok((sha, files))
+}
+
+/// Hugging Face has no archives: its source files are read one by one, a few at a time. Weights and
+/// data are never downloaded.
+fn from_hugging_face(name: &str, at: &str, cancel: &AtomicBool) -> Result<Repo, String> {
+    let (commit, files) = hugging_face_tree(name, at)?;
+    let mut kept = 0;
+    let mut paths: Vec<String> = files
+        .into_iter()
+        .filter(|(p, size)| {
+            let ok = wanted(p, *size) && kept + size <= MAX_KEPT;
+            kept += if ok { *size } else { 0 };
+            ok
+        })
+        .map(|(p, _)| p)
+        .collect();
+    paths.truncate(HF_FILES);
+    let offline = || "Couldn't download the repository from Hugging Face".to_string();
+    let http = http(60).ok_or_else(offline)?;
+    let queue = Mutex::new(paths.into_iter());
+    let repo = Mutex::new(Repo { commit: commit.clone(), ..Repo::default() });
+    let lost = AtomicBool::new(false);
+    std::thread::scope(|threads| {
+        for _ in 0..8 {
+            threads.spawn(|| {
+                while !cancel.load(Ordering::Relaxed) && !lost.load(Ordering::Relaxed) {
+                    let Some(path) = queue.lock().unwrap().next() else { return };
+                    let Ok(mut url) = reqwest::Url::parse(&format!("https://{name}/resolve/{commit}/")) else { return };
+                    if let Ok(mut parts) = url.path_segments_mut() {
+                        parts.pop_if_empty().extend(path.split('/'));
+                    }
+                    let got = http.get(url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes());
+                    let Ok(bytes) = got else {
+                        lost.store(true, Ordering::Relaxed);
+                        return;
+                    };
+                    let Ok(text) = String::from_utf8(bytes.to_vec()) else { continue };
+                    let text = text.replace("\r\n", "\n");
+                    if path.eq_ignore_ascii_case("readme.md") {
+                        repo.lock().unwrap().readme = text;
+                    } else if let Some(text) = if extension(&path) == "ipynb" { notebook(&text) } else { Some(text) } {
+                        repo.lock().unwrap().files.insert(path, text);
+                    }
+                }
+            });
+        }
+    });
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Canceled".into());
+    }
+    if lost.load(Ordering::Relaxed) {
+        return Err(offline());
+    }
+    Ok(repo.into_inner().unwrap())
 }
 
 /// A function, class or settings file.
@@ -419,6 +547,25 @@ pub fn remembered(name: &str, commit: &str) -> Option<Arc<Repo>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_hugging_face_addresses() {
+        for (a, b) in [
+            ("https://huggingface.co/a/b", Some("huggingface.co/a/b")),
+            ("hf.co/a/b.c/tree/main", Some("huggingface.co/a/b.c")),
+            ("https://huggingface.co/spaces/a/b?x=1", Some("huggingface.co/spaces/a/b")),
+            ("huggingface.co/datasets/a/b", Some("huggingface.co/datasets/a/b")),
+            ("https://huggingface.co/papers/2203.04955", None),
+            ("https://huggingface.co/a", None),
+        ] {
+            assert_eq!(repo_of(a).as_deref(), b, "{a}");
+        }
+        assert_eq!(ref_of("https://huggingface.co/spaces/a/b/tree/dev").as_deref(), Some("dev"));
+        assert_eq!(ref_of("https://huggingface.co/a/b/blob/c0de/x.py").as_deref(), Some("c0de"));
+        // What it is named here is read as the same repository again.
+        assert_eq!(repo_of("huggingface.co/spaces/a/b").map(|r| url_of(&r)).as_deref(), Some("https://huggingface.co/spaces/a/b"));
+        assert!(is_code("modeling_x.py") && !is_code("config.yaml") && !is_code("model.safetensors"));
+    }
 
     #[test]
     fn repository_addresses() {

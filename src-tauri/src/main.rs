@@ -162,6 +162,7 @@ fn main() {
             openpaper::commands::guide_make,
             openpaper::commands::code_get,
             openpaper::commands::code_make,
+            openpaper::commands::code_search_repo,
             openpaper::commands::code_find,
             openpaper::commands::code_walk,
             openpaper::commands::code_tree,

@@ -986,7 +986,8 @@ export function DockedAssistantPane({
                 t('What are the main limitations and open questions?'),
               ].map(q => (
                 <button key={q} type="button" className="docked-ai-preset" onClick={() => send(q, null)}>
-                  {q}
+                  <Glyph name="spark" size={13} />
+                  <span>{q}</span>
                 </button>
               ))}
             </div>

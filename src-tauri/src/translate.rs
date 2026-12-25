@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 pub const MODEL: &str = "sonnet";
 /// Bumped whenever the Korean SYSTEM_PROMPT changes the writing style, so older Korean
 /// translations can be redone. 1: plain declarative style, 2: polite formal style with natural
-/// Korean word order. Other languages have a single style.
-pub const STYLE: u32 = 2;
+/// Korean word order, 3: terms of the field stay in English. Other languages have a single style.
+pub const STYLE: u32 = 3;
 const FIRST_BATCH_SENTENCES: usize = 12;
 const FIRST_BATCH_CHARS: usize = 2000;
 const BATCH_SENTENCES: usize = 40;
@@ -288,11 +288,14 @@ fn claude_command(
     if matches!(effort, "low" | "medium" | "high" | "max") {
         cmd.args(["--effort", effort]);
     }
+    // Looking something up is the only thing it may ever do, and only when that was asked for.
+    let web = crate::llm::web_allowed();
+    if web {
+        cmd.args(["--tools", "WebSearch", "--allowedTools", "WebSearch", "--max-turns", "8"]);
+    } else {
+        cmd.args(["--tools", "", "--disallowedTools", "*", "--max-turns", "1"]);
+    }
     cmd.args([
-        "--tools",
-        "",
-        "--disallowedTools",
-        "*",
         "--strict-mcp-config",
         "--mcp-config",
         r#"{"mcpServers":{}}"#,
@@ -301,8 +304,6 @@ fn claude_command(
         "--disable-slash-commands",
         "--no-chrome",
         "--no-session-persistence",
-        "--max-turns",
-        "1",
         "--system-prompt",
         system_prompt,
     ])
@@ -719,6 +720,63 @@ pub fn translate_batch_with_glossary(
     }
 }
 
+/// The English after a Korean term, "정확도(accuracy)", as `(the Korean word, the English)`; `None`
+/// for other parentheses: names (DMControl), explanations, citations, formulas, figure references.
+fn glossed<'a>(before: &'a str, inside: &str) -> Option<(&'a str, String)> {
+    let hangul = |c: char| ('가'..='힣').contains(&c);
+    let word = &before[before
+        .char_indices()
+        .rev()
+        .take_while(|&(_, c)| hangul(c))
+        .last()?
+        .0..];
+    let plain = |s: &str| {
+        !s.is_empty() && s.len() <= 60 && s.chars().all(|c| c.is_ascii_alphabetic() || " -/'".contains(c))
+    };
+    // "Reinforcement Learning, RL" introduces a short form with it.
+    let (term, short) = match inside.split_once(", ") {
+        Some((term, short)) => (term, Some(short)),
+        None => (inside, None),
+    };
+    let lower = term.chars().next()?.is_ascii_lowercase();
+    let short_form = short.is_some_and(|s| {
+        s.len() <= 8 && s.starts_with(|c: char| c.is_ascii_uppercase()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    });
+    let ok = plain(term) && if short.is_some() { short_form } else { lower };
+    ok.then(|| (word, term.to_lowercase()))
+}
+
+/// Leaves the English in parentheses only where a Korean term first appears in the paper. Batches
+/// are translated side by side, so none of them can know what an earlier one already explained.
+/// `order` is the paper's order. Returns whether anything changed.
+pub fn gloss_once(all: &mut HashMap<u32, Vec<String>>, order: &[u32]) -> bool {
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut changed = false;
+    for id in order {
+        for s in all.get_mut(id).into_iter().flatten() {
+            let mut out = String::with_capacity(s.len());
+            let mut rest = s.as_str();
+            while let Some(open) = rest.find('(') {
+                let Some(len) = rest[open..].find(')') else { break };
+                let close = open + len;
+                out.push_str(&rest[..open]);
+                let again = glossed(&rest[..open], &rest[open + 1..close])
+                    .is_some_and(|(word, term)| !seen.insert((word.to_string(), term)));
+                if !again {
+                    out.push_str(&rest[open..=close]);
+                }
+                rest = &rest[close + 1..];
+            }
+            if out.len() + rest.len() != s.len() {
+                out.push_str(rest);
+                *s = out;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// Extracts 8–12 recurring domain terms from a paper's title & opening sections for consistent translation.
 pub fn extract_glossary(
     backend: &crate::llm::Backend,
@@ -729,11 +787,16 @@ pub fn extract_glossary(
     let system = format!(
         "You extract 8 to 12 key technical terms from an English research paper so that a {lang_name} translation uses consistent terminology throughout the paper.\n\
          Input JSON: {{\"title\": string, \"excerpt\": string}}.\n\
-         Reply with ONLY JSON: {{\"glossary\": [{{\"term\": \"English term\", \"translation\": \"{lang_name} translation\"}}]}}.\n\
+         Reply with ONLY JSON: {{\"glossary\": [{{\"term\": \"English term\", \"translation\": \"how the {lang_name} text writes it\"}}]}}.\n\
          Rules:\n\
-         - Pick domain-specific recurring technical terms whose translation might otherwise vary (e.g. \"depth map\" → \"깊이 맵\", \"readout token\" → \"리드아웃 토큰\", \"skip connection\" → \"스킵 연결\").\n\
+         - Pick domain-specific recurring technical terms whose translation might otherwise vary.\n\
          - Do NOT include proper model/dataset names that stay untranslated in English.\n\
-         - Keep each translation concise and natural for {lang_name} ML/CS researchers.",
+         {rule}",
+        rule = if lang == Lang::Ko {
+            "- \"translation\" is the English term itself, unchanged, unless you are certain that Korean researchers say the term in Korean in everyday speech (\"accuracy\" → \"정확도\"). Never write an English term in Hangul letters, never translate it word by word, and add no parentheses."
+        } else {
+            "- Keep each translation concise and natural for ML/CS researchers; when they normally say the term in English, \"translation\" is the English term itself."
+        },
         lang_name = lang.name()
     );
     let excerpt: String = sample_text.chars().take(6000).collect();
@@ -911,6 +974,31 @@ mod tests {
     }
 
     #[test]
+    fn the_english_of_a_korean_term_is_written_once_per_paper() {
+        let mut all: HashMap<u32, Vec<String>> = HashMap::from([
+            (7, vec!["정확도(accuracy)가 높고 강화학습(Reinforcement Learning, RL)을 쓴다.".into()]),
+            (
+                2,
+                vec![
+                    "정확도(accuracy)와 정확도(accuracy)를 잰다.".into(),
+                    "강화학습(Reinforcement Learning, RL)은 환경(DMControl)에서 (Smith et al., 2020) f(x)를 쓴다.".into(),
+                ],
+            ),
+            (9, vec!["환경(DMControl), 식(⟦M1⟧), 결과(그림 2), 비율(5%), fine-tuning(조금 더 학습하는 것), 끝나지 않은 (괄호".into()]),
+        ]);
+        let last = all[&9].clone();
+        assert!(gloss_once(&mut all, &[2, 7, 9]));
+        assert_eq!(all[&2][0], "정확도(accuracy)와 정확도를 잰다.");
+        assert_eq!(
+            all[&2][1],
+            "강화학습(Reinforcement Learning, RL)은 환경(DMControl)에서 (Smith et al., 2020) f(x)를 쓴다."
+        );
+        assert_eq!(all[&7][0], "정확도가 높고 강화학습을 쓴다.");
+        assert_eq!(all[&9], last);
+        assert!(!gloss_once(&mut all, &[2, 7, 9]));
+    }
+
+    #[test]
     fn korean_prompts_are_kept_and_others_are_filled() {
         assert_eq!(
             Mode::Plain.prompt(Lang::Ko),
@@ -921,7 +1009,7 @@ mod tests {
             crate::prompts::PromptId::TranslationEasy.default_markdown(Lang::Ko)
         );
         assert!(Mode::Plain.prompt(Lang::Ko).contains("합니다/입니다체"));
-        assert!(Mode::Easy.prompt(Lang::Ko).contains("파인튜닝(이미 학습된 모델을"));
+        assert!(Mode::Easy.prompt(Lang::Ko).contains("fine-tuning(이미 학습된 모델을"));
         for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::Ko) {
             for mode in [Mode::Plain, Mode::Easy] {
                 let p = mode.prompt(lang);

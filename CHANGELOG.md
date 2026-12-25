@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.6
+- **Updates From Inside the App**: the app looks for a new version by itself and shows a button in the top bar when there is one. Settings → About downloads, checks and installs it, then opens the app again.
+- **A New Right Sidebar**: Translation, AI, Guide and Code are laid out again as quiet cards, the tabs are icons with the open one named, and the sidebar can be dragged to nearly half the window.
+- **Find the Code by Itself**: *Find the code automatically* in the Code tab looks for a repository in the paper, then on its project page, then on the web with your AI. A web result is linked only after you confirm it. Repositories that are only on Hugging Face work too.
+- **Settings Compared, Readable Again**: parameter names stay in English and formulas are drawn. For a paper linked earlier, link the code again to get the English names.
+- **Text Sizes in Points**: Settings has a size of its own for the HTML view, the sidebars and the app.
+- **See-Through Frame**: the bars, the left sidebar and the dock let the desktop show through again, as much as you choose in Settings. The paper stays solid.
+- **Korean Translations Keep English Terms**: technical terms stay in English unless Korean is clearly the natural word, and the English in parentheses appears only the first time in a paper. Translate a paper again to get the new style.
+- **Agent Prompts**: the page fits the settings window at every text size.
+- **Fixed**: equations with arrays, tags and similar LaTeX no longer break in the HTML view.
+
 ## 1.3.5
 - **Icons Instead of Words**: Save, cancel, delete, copy, export, refresh and other buttons whose meaning needs no word are icons across the app, each with its name on hover, and their rows are laid out again to fit. Confirming a deletion still asks in words.
 - **Simpler Selection Popup**: The note field is always open and uses the colour picked above it. Translate and Explain are icons in the question field.

@@ -1,7 +1,7 @@
 // What the AI prepares beside a paper: the reading guide and the links into its code. Both are saved
 // with the paper, made on request, can be stopped, and are shown by the panel and the paper alike.
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { api, errorText, type CodeMap, type Doc, type Guide, type GuideKind, type Lang } from './api'
+import { api, errorText, type CodeMap, type Doc, type Guide, type GuideKind, type Lang, type RepoSearch } from './api'
 
 export const GUIDE_KINDS: { id: GuideKind; label: string }[] = [
   { id: 'problem', label: 'Problem' },
@@ -79,6 +79,53 @@ function aid<T, A extends unknown[]>(name: string, get: (docId: string, lang: La
 
 export const guides = aid<Guide, []>('guide', api.guideGet, (docId, lang, request) => api.guideMake(docId, lang, request))
 export const codeMaps = aid<CodeMap, [repo: string]>('code', api.codeGet, (docId, lang, request, onStep, repo) => api.codeMake(docId, repo, lang, request, onStep))
+
+// ---- Where a repository is ----
+export const onHuggingFace = (repo: string) => repo.startsWith('huggingface.co/')
+const siteOf = (repo: string) => (onHuggingFace(repo) ? `https://${repo}` : `https://github.com/${repo}`)
+export const repoUrl = (map: CodeMap) => `${siteOf(map.repo)}/tree/${map.commit || (onHuggingFace(map.repo) ? 'main' : 'HEAD')}`
+export function fileUrl(map: CodeMap, spot: CodeSpot) {
+  const lines = spot.from > 0 && !spot.path.endsWith('.ipynb') ? `#L${spot.from}-L${spot.to}` : ''
+  return `${siteOf(map.repo)}/blob/${map.commit || (onHuggingFace(map.repo) ? 'main' : 'HEAD')}/${spot.path.split('/').map(encodeURIComponent).join('/')}${lines}`
+}
+
+// ---- Looking for the paper's repository ----
+export type RepoHunt = { request: string | null; step: RepoSearch['step']; found: RepoSearch | null; error: string | null }
+const hunts = new Map<string, RepoHunt>()
+export const useRepoHunt = (docId: string) => useSyncExternalStore(subscribe, () => hunts.get(docId) ?? null)
+export function endHunt(docId: string) {
+  const request = hunts.get(docId)?.request
+  hunts.delete(docId)
+  emit()
+  if (request) void api.askStop(request).catch(() => {})
+}
+/**
+ * Looks in the paper, then on its project page, then on the web with the AI. What the paper itself leads
+ * to and that names the paper is linked at once; anything else waits for the reader to say it is right.
+ */
+export async function huntRepo(docId: string, lang: Lang, webOnly = false) {
+  if (hunts.get(docId)?.request) return
+  const request = `hunt-${Date.now().toString(36)}`
+  const mine = () => hunts.get(docId)?.request === request
+  const put = (h: Partial<RepoHunt>) => {
+    hunts.set(docId, { ...hunts.get(docId)!, ...h })
+    emit()
+  }
+  hunts.set(docId, { request, step: webOnly ? 'web' : 'paper', found: null, error: null })
+  emit()
+  try {
+    const found = await api.codeSearchRepo(docId, lang, webOnly, request, step => mine() && put({ step: step as RepoHunt['step'] }))
+    if (!mine()) return
+    const sure = found.step === 'web' ? [] : found.list.filter(c => c.named && c.code)
+    if (sure.length === 1) {
+      hunts.delete(docId)
+      emit()
+      void codeMaps.make(docId, lang, sure[0]!.repo)
+    } else put({ request: null, found })
+  } catch (e) {
+    if (mine()) put({ request: null, error: errorText(e) })
+  }
+}
 
 /** Loads what is saved for the paper on screen, and again when its text changes. */
 export function useAids(doc: Doc, lang: Lang) {

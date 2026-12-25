@@ -520,6 +520,15 @@ fn write_image_files(dir: &Path, images: &[ImageInput]) -> Result<Vec<PathBuf>, 
         .collect()
 }
 
+thread_local! {
+    /// The call this thread is making may search the web (see [`Backend::complete_web`]).
+    static WEB: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Read where a request is put together, on the thread that asked for it.
+pub(crate) fn web_allowed() -> bool {
+    WEB.with(|w| w.get())
+}
+
 /// A resolved model backend, ready to call. `Debug` leaves the key out.
 #[derive(Clone)]
 pub enum Backend {
@@ -901,6 +910,18 @@ impl Backend {
         self.complete_inner(system, input, cancel, true, None)
     }
 
+    /// A reply the model may search the web for, with a backend that can: Claude Code, Codex,
+    /// Antigravity, Anthropic, Gemini and OpenRouter. Any other answers from what `input` says.
+    pub fn complete_web(&self, system: &str, input: &str, cancel: &AtomicBool) -> Result<String, String> {
+        if let Backend::Chain { chosen, unready, links, switch } = self {
+            return run_chain(chosen, unready, links, switch, cancel, &mut |b, _| b.complete_web(system, input, cancel), &mut |_| {});
+        }
+        WEB.with(|w| w.set(true));
+        let reply = self.stream_with_images(system, input, &[], cancel, |_| {});
+        WEB.with(|w| w.set(false));
+        reply
+    }
+
     /// One call, measured in the usage ledger at the backend that answers (a chain only hands
     /// the call on, so each link measures itself).
     fn complete_inner(
@@ -1112,6 +1133,9 @@ impl Backend {
                     "stream": true,
                 });
                 set_anthropic_effort(&mut body, model, effort);
+                if web_allowed() {
+                    body["tools"] = serde_json::json!([{ "type": "web_search_20250305", "name": "web_search", "max_uses": 5 }]);
+                }
                 let req = |http: &reqwest::blocking::Client| {
                     http.post(format!("{base}/v1/messages"))
                         .header("x-api-key", key)
@@ -1166,6 +1190,9 @@ impl Backend {
                         other => other,
                     };
                     body["reasoning_effort"] = serde_json::Value::String(eff.into());
+                }
+                if web_allowed() && base.starts_with("https://openrouter.ai/") {
+                    body["plugins"] = serde_json::json!([{ "id": "web", "max_results": 5 }]);
                 }
                 let req = |http: &reqwest::blocking::Client| {
                     let mut r = http
@@ -1269,6 +1296,9 @@ fn run_gemini(
                 serde_json::json!({ "thinkingBudget": b }),
             );
         }
+    }
+    if web_allowed() {
+        body["tools"] = serde_json::json!([{ "google_search": {} }]);
     }
     if !cfg.is_empty() {
         body["generationConfig"] = serde_json::Value::Object(cfg);
@@ -1879,7 +1909,7 @@ fn run_codex(
     let mut cmd = codex_command(codex, Some(&dir));
     cmd.current_dir(&dir)
         .args(lockdown)
-        .args(["-c", "web_search=\"disabled\""]);
+        .args(["-c", if web_allowed() { "web_search=\"live\"" } else { "web_search=\"disabled\"" }]);
     let codex_effort = match effort {
         "none" => "low",
         "max" => "xhigh",

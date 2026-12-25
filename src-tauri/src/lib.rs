@@ -1,6 +1,7 @@
 pub mod annotations;
 pub mod arxiv;
 pub mod ask;
+pub mod codefind;
 pub mod codelink;
 pub mod coderepo;
 pub mod commands;

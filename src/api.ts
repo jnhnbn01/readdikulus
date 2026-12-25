@@ -482,8 +482,12 @@ export const api = {
   translationActive: () => invoke<ActiveTranslation[]>('translation_active'),
   cancel: (id: string, mode: Mode, lang: Lang) => invoke<void>('translation_cancel', { id, mode, lang }),
   updateCheck: () => invoke<{ current: string; latest: string | null; available: boolean }>('update_check'),
-  /** Runs the installer detached; it quits this app, replaces it and reopens the new version. */
-  updateInstall: () => invoke<void>('update_install'),
+  /** Downloads the new version, telling the percentage; then the app quits and opens again as that version. */
+  updateInstall: (onPercent: (percent: number) => void) => {
+    const onProgress = new Channel<number>()
+    onProgress.onmessage = onPercent
+    return invoke<void>('update_install', { onProgress })
+  },
   /** Explainer post about a saved paper in `lang`: the saved one unless `fresh`, else a new one streamed over `onDelta`. */
   /** Stops an answer being written; `request` is the id its question was sent with. */
   askStop: (request: string) => invoke<void>('ask_stop', { request }),
@@ -635,11 +639,17 @@ export const api = {
   guideMake: (docId: string, lang: Lang, request: string) =>
     trackAi({ kind: 'guide', doc: docId, title: '' }, () => invoke<Guide>('guide_make', { docId, lang, request }), g => g.gist),
   codeGet: (docId: string, lang: Lang) => invoke<CodeMap | null>('code_get', { docId, lang }),
-  /** Reads a GitHub repository and links it to the paper. `onStep` is told `download`, `pair`, `read` and `settings`. */
+  /** Reads a repository on GitHub or Hugging Face and links it to the paper. `onStep` is told `download`, `pair`, `read` and `settings`. */
   codeMake: (docId: string, repo: string, lang: Lang, request: string, onStep: (step: string) => void) => {
     const channel = new Channel<string>()
     channel.onmessage = onStep
     return trackAi({ kind: 'code', doc: docId, title: repo }, () => invoke<CodeMap>('code_make', { docId, repo, lang, request, onStep: channel }))
+  },
+  /** Looks for the paper's repository; `onStep` is told `paper`, `project` and `web`. */
+  codeSearchRepo: (docId: string, lang: Lang, webOnly: boolean, request: string, onStep: (step: string) => void) => {
+    const channel = new Channel<string>()
+    channel.onmessage = onStep
+    return invoke<RepoSearch>('code_search_repo', { docId, lang, webOnly, request, onStep: channel })
   },
   /** Finds the code of one passage (`12:0`, or `b:40` for an equation) and adds it to the links. */
   codeFind: (docId: string, key: string, lang: Lang, request: string) =>
@@ -868,6 +878,17 @@ export type CodeMap = {
   /** Passages no code was found for. */
   missing: AidSpot[]
 }
+export type RepoFound = {
+  /** `owner/name` on GitHub, or `huggingface.co/…`. */
+  repo: string
+  url: string
+  about: string
+  /** Its README names this paper. */
+  named: boolean
+  /** It has programs, not only weights or data. */
+  code: boolean
+}
+export type RepoSearch = { step: 'paper' | 'project' | 'web'; list: RepoFound[] }
 export type CodePart = { path: string; name: string; head: string; from: number; to: number }
 export type CodeTree = { files: [path: string, lines: number][]; parts: CodePart[] }
 export type CodeFound = { path: string; line: number; text: string }

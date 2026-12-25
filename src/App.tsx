@@ -1,4 +1,5 @@
-import { Glyph } from './Glyph'
+import { Glyph, type GlyphName } from './Glyph'
+import { useUpdate, watchForUpdates } from './update'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, arxivDocId, arxivIdOf, errorText, isOldPdfReading, looksLikeArxivId, looksLikePaperLink, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Meta, type Mode, type PaperNote, type PaperResource, type PromptId, type RefCard, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
 import { createPortal } from 'react-dom'
@@ -33,6 +34,7 @@ import { DockScroll } from './DockScroll'
 import { useSecondaryPaper, type SplitCol } from './useSecondaryPaper'
 import { setUiLang, t, tError, tx, useT } from './i18n'
 import { isLetter, isMac, modKey, shortcut } from './platform'
+import { appearance, setAppearance, useAppearance, inPt, stepPt, ZOOM_MAX, ZOOM_MIN } from './appearance'
 import { dragSplit, stored } from './resize'
 import { listen } from '@tauri-apps/api/event'
 import { matches, shortcutFor } from './keymap'
@@ -48,6 +50,7 @@ import { PDF_ZOOM_EVENT } from './pdfLink'
 import { handoff } from './position'
 import { rankTags, setKnownTags, withTags } from './TagInput'
 import { TranslationPanel } from './TranslationPanel'
+import { PanelTabs } from './PanelTabs'
 import { toggleGlossaryTerms } from './GlossaryTerms'
 import { OPEN_SOURCE_EVENT, setLibraryMode, useLibraryMode } from './libraryMode'
 import type { LibrarySource } from './api'
@@ -147,16 +150,18 @@ function SearchIcon() {
 const DOCK_VIEWS = ['pdf', 'reader', 'roadmap'] as const
 /** Notes made from AI answers are purple, apart from the reader's own marks. */
 const KEPT_COLOR = '#a28ae5'
+/** The dock's full width with a margin; a narrower paper gets the dock without zoom buttons. */
+const DOCK_ROOM = 490
 const TR_SIDE_KEY = 'readdikulus.trSideWidth'
 const nothing = () => {}
 const TR_SIDE_W = 400
 const TR_SIDE_MIN = 260
-const TR_SIDE_MAX = 760
+/** It can take half the window, as long as the paper keeps this much. */
+const TR_SIDE_MAX = 4000
+const PAPER_BESIDE_MIN_W = 340
 
 /** The paper's text size (⌘+ / ⌘−), as a factor of the default, stored per app. */
 const ZOOM_KEY = 'openpaper.textSize'
-const ZOOM_MIN = 0.7
-const ZOOM_MAX = 1.5
 
 /** Parallel bilingual text columns (Original + Translation side by side inside one paper). */
 function BilingualIcon({ width = 16, height = 13 }: { width?: number; height?: number }) {
@@ -347,6 +352,7 @@ type View = 'doc' | 'search' | 'ai' | 'hot' | 'roadmap' | 'zotero' | 'matrix' | 
 type PaperView = 'reader' | 'roadmap' | 'pdf'
 type RightTab = 'translation' | 'ai' | 'guide' | 'code'
 const SIDE_TABS = ['library', 'outline', 'notes'] as const
+const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code' }
 const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Guide', code: 'Code' }
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 const AI_CHAT_KEY = 'readdikulus.aiChat.v1'
@@ -986,12 +992,16 @@ export function App() {
     localStorage.setItem('openpaper.cols', c)
     setColsState(c)
   }
-  // Text size of the paper (⌘+ / ⌘− / ⌘0, Ctrl on Windows): 70–150 % in steps of 10.
+  // Text size of the paper (⌘+ / ⌘− / ⌘0, Ctrl on Windows): one point at a time.
   const [zoom, setZoomState] = useState(() => stored(ZOOM_KEY, 1, ZOOM_MIN, ZOOM_MAX))
-  const [zoomShown, setZoomShown] = useState(0)
+  const { sideFont } = useAppearance()
+  const update = useUpdate()
+  useEffect(() => (DETACHED ? undefined : watchForUpdates()), [])
+  /** Which size the badge in the top bar tells, after a zoom key. */
+  const [zoomShown, setZoomShown] = useState<{ n: number; side: boolean } | null>(null)
   const setZoom = (f: (z: number) => number) =>
     setZoomState(z => {
-      const next = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, f(z))) * 10) / 10
+      const next = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, f(z))) * 1e4) / 1e4
       localStorage.setItem(ZOOM_KEY, String(next))
       return next
     })
@@ -1044,16 +1054,22 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       if (!modKey(e) || e.altKey || !zoomable.current) return
       // By physical key, so ⌘+ works with or without Shift and with any input source; the numpad too.
-      const step = e.code === 'Equal' || e.code === 'NumpadAdd' ? 0.1 : e.code === 'Minus' || e.code === 'NumpadSubtract' ? -0.1 : e.code === 'Digit0' || e.code === 'Numpad0' ? 0 : null
+      const step = e.code === 'Equal' || e.code === 'NumpadAdd' ? 1 : e.code === 'Minus' || e.code === 'NumpadSubtract' ? -1 : e.code === 'Digit0' || e.code === 'Numpad0' ? 0 : null
       if (step === null) return
       e.preventDefault()
-      // In the PDF view they zoom the pages, or the translation's text while the pointer is over it.
-      if (pdfZooms.current && !document.querySelector('.tr-panel:hover, .split-scroll-pane:not(.is-pdf):hover')) {
-        window.dispatchEvent(new CustomEvent(PDF_ZOOM_EVENT, { detail: Math.sign(step) }))
+      // In the PDF view they zoom the pages, or the text of a sidebar while the pointer is over it.
+      const side = !!document.querySelector('.tr-shell:hover, .side:hover')
+      if (side) {
+        setAppearance({ sideFont: step === 0 ? 1 : stepPt('side', appearance().sideFont, step) })
+        setZoomShown(z => ({ n: (z?.n ?? 0) + 1, side }))
         return
       }
-      setZoom(z => (step === 0 ? 1 : z + step))
-      setZoomShown(n => n + 1)
+      if (pdfZooms.current && !document.querySelector('.split-scroll-pane:not(.is-pdf):hover')) {
+        window.dispatchEvent(new CustomEvent(PDF_ZOOM_EVENT, { detail: step }))
+        return
+      }
+      setZoom(z => (step === 0 ? 1 : stepPt('html', z, step)))
+      setZoomShown(z => ({ n: (z?.n ?? 0) + 1, side }))
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -1637,7 +1653,7 @@ export function App() {
   const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? TR_SIDE_MIN : 0))
   /** Room for the PDF and the translation together. */
   const paperW = winW - 60 - (sideHidden ? 0 : sideWNow)
-  const trMax = Math.max(TR_SIDE_MIN, Math.min(TR_SIDE_MAX, paperW - READER_MIN_W))
+  const trMax = Math.max(TR_SIDE_MIN, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
   const trWShown = Math.min(trSideW, trMax)
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
   const [customLayouts, setCustomLayouts] = useState<LayoutPreset[]>(loadCustomLayouts)
@@ -3875,10 +3891,16 @@ export function App() {
           onCloseOthers={closeOtherTabs}
         />
         <div className="bar-right">
-          {zoomShown > 0 && view === 'doc' && doc && (
-            <div key={zoomShown} className="zoom-badge" role="status" aria-label={t('Text size')}>
-              {Math.round(zoom * 100)}%
+          {zoomShown && view === 'doc' && doc && (
+            <div key={zoomShown.n} className="zoom-badge" role="status" aria-label={t('Text size')}>
+              {zoomShown.side ? inPt('side', sideFont) : inPt('html', zoom)} pt
             </div>
+          )}
+          {!DETACHED && (update.phase === 'available' || update.phase === 'installing') && (
+            <button type="button" className="update-pill" onClick={() => setSettingsTab('about')} title={t('A new version is out')}>
+              <Glyph name="download" size={13} />
+              <span>{update.phase === 'installing' ? `${update.percent}%` : t('Update')}</span>
+            </button>
           )}
           <button
             type="button"
@@ -4880,7 +4902,7 @@ export function App() {
               />
             )}
             {rightShown && (
-              <div className="tr-shell">
+              <div className={`tr-shell on-${rightTabNow}`}>
                 <div
                   className="ide-pane-resize"
                   role="separator"
@@ -4893,20 +4915,7 @@ export function App() {
                   }}
                 />
                 <div className="tr-shell-head">
-                  <div className="side-switch" role="tablist" aria-label={t('Right panel')} style={{ '--n': rightTabs.length, '--i': rightTabs.indexOf(rightTabNow) } as React.CSSProperties}>
-                    {rightTabs.map(m => (
-                      <button
-                        key={m}
-                        type="button"
-                        role="tab"
-                        aria-selected={rightTabNow === m}
-                        className={rightTabNow === m ? 'on' : ''}
-                        onClick={() => setRightTab(m)}
-                      >
-                        {m === 'ai' ? 'AI' : t(RIGHT_TAB_LABEL[m])}
-                      </button>
-                    ))}
-                  </div>
+                  <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' ? 'AI' : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
                   <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
                     <CloseIcon size={12} />
                   </button>
@@ -4957,7 +4966,7 @@ export function App() {
                   doc={doc}
                   tr={tr}
                   lang={lang}
-                  zoom={zoom}
+                  zoom={sideFont}
                   trLabel={mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
                   translated={translated}
                   running={!!status?.running}
@@ -5445,7 +5454,7 @@ export function App() {
           <div
             ref={readerDockMorph.dockRef}
             style={readerDockMorph.style}
-            className={`reader-dock${assistant.open && inPaper ? ' is-ask' : ''}${inSplit ? ' is-split' : ''}`}
+            className={`reader-dock${assistant.open && inPaper ? ' is-ask' : ''}${inSplit ? ' is-split' : ''}${paperW - rightPanelsW < DOCK_ROOM ? ' is-tight' : ''}`}
             role="toolbar"
             aria-label={t('Columns')}
           >
@@ -5687,6 +5696,8 @@ export function App() {
           langs={langs}
           lang={lang}
           tocDepth={tocDepth}
+          textSize={zoom}
+          onChangeTextSize={size => setZoom(() => size)}
           onChangeLang={changeLang}
           onChangeTocDepth={changeTocDepth}
           onExportClientPrefs={() => ({
@@ -5696,6 +5707,8 @@ export function App() {
             tocDepth,
             cols,
             swapped,
+            textSize: zoom,
+            appearance: appearance(),
             savedSearches,
             tagColors,
           })}
@@ -5719,6 +5732,11 @@ export function App() {
               localStorage.setItem('openpaper.swapped', prefs.swapped ? '1' : '0')
               setSwapped(prefs.swapped)
             }
+            if (typeof prefs.textSize === 'number') {
+              const size = prefs.textSize
+              setZoom(() => size)
+            }
+            if (prefs.appearance && typeof prefs.appearance === 'object') setAppearance(prefs.appearance)
             if (Array.isArray(prefs.savedSearches)) {
               const next = prefs.savedSearches as SavedSearch[]
               setSavedSearches(next)

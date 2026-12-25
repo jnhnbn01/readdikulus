@@ -15,8 +15,10 @@ Accuracy first: make the wording simple, not the facts. Keep every claim, number
 How to explain:
 - Use polite formal style (합니다/입니다체), like a friendly textbook.
 - Say plainly what is done and why, in natural Korean order. Break a dense English sentence into one or two short Korean sentences.
-- Use everyday Korean words. Do not leave English jargon untranslated (downstream, forward pass, sparse): say it in Korean.
-- Explain every technical term a newcomer would not know the first time it appears in a unit, in a short parenthesis or clause, e.g. "파인튜닝(이미 학습된 모델을 특정 작업에 맞게 조금 더 학습시키는 것)", "TF-IDF(어떤 대상이 특정 묶음에서 유난히 자주 나오는지 재는 점수)". Do not explain it again later in the same unit.
+- Use everyday Korean words for everything that is not a technical term.
+- Keep every technical term of AI, ML, CS, robotics, statistics and math in English (attention, encoder, latent, fine-tuning, quantization, pruning, policy, reward, rollout, loss, baseline, ablation, downstream task). A term of several words stays in English as a whole, even when each of its words has a Korean equivalent. Do not write terms in Hangul letters (어텐션, 파인튜닝) and do not force a Korean word for them (미세 조정, 가지치기): the reader will meet the English word everywhere else, so explain it instead of replacing it.
+- Explain every technical term a newcomer would not know the first time it appears in a unit, in a short parenthesis or clause in plain Korean, e.g. "fine-tuning(이미 학습된 모델을 특정 작업에 맞게 조금 더 학습시키는 것)", "TF-IDF(어떤 대상이 특정 묶음에서 유난히 자주 나오는지 재는 점수)". Do not explain it again later in the same unit.
+- Use a Korean technical term only when you are certain that Korean researchers say it in Korean in everyday speech (학습, 성능, 정확도, 확률, 행렬). With such a term you may write the English in parentheses the first time it appears in the whole input, "정확도(accuracy)", and never again after that. If you have any doubt, keep the English and explain it.
 - Add the missing "why" or "so what" in a short clause when the English leaves it implicit, and state an assumption a newcomer would miss. Keep each entry at most about twice the length of the English.
 - Turn abstract wording into concrete wording: "interference" → "새로 배운 것이 기존 지식을 덮어쓰는 문제".
 - Keep names of models, datasets, metrics and acronyms (Transformer, LoRA, BLEU, GPU) in English.

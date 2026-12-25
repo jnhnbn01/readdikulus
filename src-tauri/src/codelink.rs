@@ -96,9 +96,9 @@ pub struct Setting {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CodeMap {
-    /// `owner/name`.
+    /// `owner/name` on GitHub, or `huggingface.co/…`.
     pub repo: String,
-    /// The commit that was read; links to GitHub stay right after the repository moves on.
+    /// The commit that was read; links to its lines stay right after the repository moves on.
     pub commit: String,
     pub links: Vec<CodeLink>,
     /// The files the links are in, to be read without a connection.
@@ -277,11 +277,12 @@ fn settings_prompt(lang: Lang) -> String {
          Reply with ONLY JSON: {{\"settings\": [{{\"name\": string, \"p\": number, \"paper\": string, \"c\": id, \"code\": string, \"same\": boolean, \"note\": string}}]}}\n\
          Rules:\n\
          - Up to 30: every hyperparameter, size and training setting that the paper gives and that one of the lines sets for the same thing. Never pair values that belong to different things only because their names are alike.\n\
-         - paper and code: only the value, copied exactly as it is written in that passage and in that line.\n\
+         - paper and code: only the value, copied exactly as it is written in that passage and in that line. Math in paper goes between $ signs, like $3 \\times 10^{{-4}}$; words and units stay outside them.\n\
          - When several lines set it, take the one for the experiment the passage is about, or else the default.\n\
          - same: whether both mean the same value (1e-4 and 0.0001, 1M and 1000000; also a rule written the other way round, such as a decay of 0.99 and an update rate of 0.01, which the note then explains).\n\
          - note: when they differ, one short sentence on what can be seen in the lines about why, for example another task's file. Otherwise an empty string.\n\
-         - name: what the setting is, in one to four words. Write name and note in {lang}; keep identifiers as they are.",
+         - name: what the setting is, in one to four words, ALWAYS in English and in the paper's own terms (Learning rate, Batch size, Replay buffer size). Never translate it.\n\
+         - Write note in {lang}, but keep terms of the field in English (batch size, warmup, seed). Identifiers in it go in backticks and math between $ signs.",
         lang = lang.name()
     )
 }
@@ -434,7 +435,8 @@ fn read_settings(reply: &str, facts: &[(Spot, String)], values: &[Value]) -> Vec
         .filter_map(|x| {
             let (at, said) = facts.get(num(&x["p"])?)?;
             let v = values.get(num(&x["c"])?)?;
-            let (name, paper, code, note) = (text(&x["name"]), text(&x["paper"]), text(&x["code"]), text(&x["note"]));
+            let written = |v: &serde_json::Value| v.as_str().map_or_else(|| text(v), |s| tex(s.trim_matches(' ')).trim().to_string());
+            let (name, paper, code, note) = (text(&x["name"]), written(&x["paper"]), text(&x["code"]), written(&x["note"]));
             if name.is_empty() || !says(said, &paper) || !says(&v.text, &code) || !seen.insert((name.to_lowercase(), v.path.clone(), v.line)) {
                 return None;
             }
@@ -444,7 +446,7 @@ fn read_settings(reply: &str, facts: &[(Spot, String)], values: &[Value]) -> Vec
                 ([_], [_]) if note.is_empty() => false,
                 _ => x["same"].as_bool().unwrap_or(false),
             };
-            Some(Setting { name, paper: paper.trim_matches('$').to_string(), code, same, note, at: Some(at.clone()), path: v.path.clone(), line: v.line })
+            Some(Setting { name, paper, code, same, note, at: Some(at.clone()), path: v.path.clone(), line: v.line })
         })
         .take(40)
         .collect();
@@ -542,9 +544,9 @@ fn readme(repo: &Repo) -> String {
     repo.readme.chars().take(README_CHARS).collect()
 }
 
-/// `owner/name`, and the branch or commit to read.
+/// The repository's name, and the branch or commit to read.
 pub fn address(input: &str) -> Result<(String, String), String> {
-    let name = repo_of(input).ok_or("Enter a GitHub repository, like github.com/owner/name")?;
+    let name = repo_of(input).ok_or("Enter a repository, like github.com/owner/name or huggingface.co/owner/name")?;
     Ok((name, ref_of(input).unwrap_or_else(|| "HEAD".into())))
 }
 
@@ -780,9 +782,12 @@ mod tests {
             {"name":"optimizer","p":0,"paper":"AdamW","c":3,"code":"adamw","same":true},
             {"name":"made up","p":0,"paper":"0.5","c":1,"code":"512","same":false},
             {"name":"made up too","p":0,"paper":"256","c":0,"code":"3","same":false},
-            {"name":"batch","p":0,"paper":"256","c":1,"code":"512","same":false}]}"#;
+            {"name":"batch","p":0,"paper":"256","c":1,"code":"512","same":false},
+            {"name":"warmup","p":0,"paper":"$1\times 10^{-4}$ (1M steps)","c":0,"code":"0.0001","same":false,"note":"see `lr`"}]}"#;
         let got = read_settings(reply, &facts, &values);
-        assert_eq!(got.iter().map(|s| (s.name.as_str(), s.same, s.line)).collect::<Vec<_>>(), [("batch", false, 2), ("lr", true, 1), ("steps", true, 3), ("optimizer", true, 4)]);
+        assert_eq!(got.iter().map(|s| (s.name.as_str(), s.same, s.line)).collect::<Vec<_>>(), [("batch", false, 2), ("warmup", false, 1), ("lr", true, 1), ("steps", true, 3), ("optimizer", true, 4)]);
+        // Math keeps both its signs and its backslashes.
+        assert!(got.iter().any(|s| s.paper == "$1\\times 10^{-4}$ (1M steps)"));
     }
 
     #[test]

@@ -540,7 +540,7 @@ fn code_map(state: &AppState, doc_id: &str, lang: Lang) -> Result<crate::codelin
     Ok(crate::codelink::fit(map, &*state.library.doc(doc_id)?))
 }
 
-/// Reads the paper's GitHub repository and links its functions to the paper. Says over `on_step`
+/// Reads the paper's repository and links its functions to the paper. Says over `on_step`
 /// what it is doing (`download`, `pair`, `read`, `settings`); `ask_stop` ends it.
 #[tauri::command]
 pub async fn code_make(
@@ -568,6 +568,29 @@ pub async fn code_make(
         state.library.set_repo(&doc_id, &repo)?;
         coderepo::remember(Arc::new(repo));
         Ok(map)
+    })
+    .await
+}
+
+/// Looks for the paper's repository: in the paper, on its project page, then on the web with the AI.
+/// Says over `on_step` where it is looking (`paper`, `project`, `web`); `ask_stop` ends it.
+#[tauri::command]
+pub async fn code_search_repo(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    lang: Lang,
+    web_only: bool,
+    request: String,
+    on_step: tauri::ipc::Channel<String>,
+) -> Result<crate::codefind::Search, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let _usage = crate::usage::scope(Some(&doc_id), "code");
+        let doc = state.library.doc(&doc_id)?;
+        crate::codefind::find(|| state.backend(), &doc, lang, web_only, running.cancel(), |s| {
+            let _ = on_step.send(s.to_string());
+        })
     })
     .await
 }
@@ -893,27 +916,25 @@ pub fn summarize(
 /// Current version and the newest GitHub release. Network errors mean "no update known".
 #[tauri::command]
 pub async fn update_check() -> Result<update::UpdateInfo, String> {
-    blocking(|| Ok(update::check())).await
+    blocking(update::check).await
 }
 
-/// Installs the latest release into the folder this app lives in. On macOS the installer quits,
-/// replaces and reopens the app. On Windows the setup program runs once the app has quit, so the
-/// app quits itself here. Runs off the main thread: Windows downloads the setup program first.
+/// Downloads the latest release, telling the percentage as it goes, and quits: a script waiting for
+/// that puts the new app in this one's place and opens it.
 #[tauri::command]
-pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
-    blocking(|| {
-        let exe =
-            std::env::current_exe().map_err(|_| "Couldn't find where the app is".to_string())?;
-        update::install_latest(&exe, &std::env::temp_dir().join(update::LOG_NAME))
+pub async fn update_install(app: tauri::AppHandle, on_progress: tauri::ipc::Channel<u32>) -> Result<(), String> {
+    blocking(move || {
+        let exe = std::env::current_exe().map_err(|_| "Couldn't find where the app is".to_string())?;
+        update::install_latest(&exe, &std::env::temp_dir().join(update::LOG_NAME), &|percent| {
+            let _ = on_progress.send(percent);
+        })
     })
     .await?;
-    if cfg!(windows) {
-        // Give the reply a moment to reach the window before quitting.
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            app.exit(0);
-        });
-    }
+    // The reply reaches the window first.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        app.exit(0);
+    });
     Ok(())
 }
 
@@ -1137,6 +1158,7 @@ pub fn start_translation(
     let have = state.library.translations(&id, mode, lang);
     let all_units = doc.units();
     let paper_total = all_units.len();
+    let order: Vec<u32> = all_units.iter().map(|u| u.id).collect();
     let base = if redo { 0 } else { have.len() };
     let pending: Vec<model::Unit> = all_units
         .into_iter()
@@ -1213,6 +1235,10 @@ pub fn start_translation(
                         ) {
                             Ok(units) => {
                                 let _ = state.library.add_translations(&id, mode, lang, &units);
+                                // While redoing, what comes earlier may still be the old text.
+                                if !redo {
+                                    let _ = state.library.gloss_once(&id, mode, lang, &order);
+                                }
                                 if let Some(job) =
                                     state.jobs().get_mut(&(id.clone(), mode, lang))
                                 {
@@ -1231,6 +1257,9 @@ pub fn start_translation(
                 });
             }
         })));
+        if redo {
+            let _ = state.library.gloss_once(&id, mode, lang, &order);
+        }
         let mut error = first_error.into_inner().unwrap_or_else(|e| e.into_inner());
         if crashed.is_err() {
             cancel.store(true, Ordering::Relaxed);
@@ -2291,7 +2320,13 @@ pub async fn translation_retry_unit(
         state
             .library
             .add_translations(&id, mode, lang, std::slice::from_ref(&translated))?;
-        Ok(translated.sentences)
+        let order: Vec<u32> = doc.units().iter().map(|u| u.id).collect();
+        state.library.gloss_once(&id, mode, lang, &order)?;
+        Ok(state
+            .library
+            .translations(&id, mode, lang)
+            .remove(&unit_id)
+            .unwrap_or(translated.sentences))
     })
     .await
 }

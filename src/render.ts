@@ -24,6 +24,7 @@ const KATEX_MACROS: Record<string, string> = {
   '\\rrbracket': ']\\!]',
   '\\xspace': '',
   '\\protect': '',
+  '\\mbox': '\\text',
 }
 
 function clampByte(n: number): string {
@@ -68,6 +69,63 @@ function colorModelToCss(model: string, spec: string): string | null {
   return null
 }
 
+/** The `{…}` group that starts at `at`, without its braces, and where it ends. */
+function group(s: string, at: number): { body: string; end: number } | null {
+  if (s[at] !== '{') return null
+  let depth = 0
+  for (let i = at; i < s.length; i++) {
+    if (s[i] === '\\') i++
+    else if (s[i] === '{') depth++
+    else if (s[i] === '}' && --depth === 0) return { body: s.slice(at + 1, i), end: i + 1 }
+  }
+  return null
+}
+
+/** An array's columns in the letters KaTeX knows: `*{3}{c}` is written out, `p{2cm}` is a left column, `@{…}` goes. */
+function plainColumns(spec: string): string {
+  let out = ''
+  for (let i = 0; i < spec.length; i++) {
+    const c = spec[i]!
+    const next = () => {
+      while (spec[i + 1] === ' ') i++
+      const g = group(spec, i + 1)
+      if (g) i = g.end - 1
+      return g?.body ?? ''
+    }
+    if (c === '*') {
+      const times = Math.min(40, Number(next()) || 1)
+      out += plainColumns(next()).repeat(times)
+    } else if ('@!><'.includes(c)) next()
+    else if ('pmbwW'.includes(c)) {
+      next()
+      if (c === 'w' || c === 'W') next()
+      out += 'l'
+    } else if ('lcr|:'.includes(c)) out += c
+    else if (/[A-Za-z]/.test(c)) out += 'l'
+  }
+  return out
+}
+
+/**
+ * What LaTeX allows after `\\begin{array}` and KaTeX doesn't: a vertical position (`[t]`, or the empty
+ * `[]` that LaTeXML writes for every array) and column types beyond l, c and r.
+ */
+function plainEnvironments(source: string): string {
+  // `[t]` would show as text in these.
+  let s = source.replace(/(\\begin\s*\{(?:aligned|alignedat|gathered|split)\})\s*\[\s*[tbc]?\s*\]/g, '$1')
+  s = s.replace(/\\(begin|end)\s*\{(?:tabular|tabularx|array)\*?\}/g, '\\$1{array}')
+  const open = /\\begin\{array\}\s*(?:\[[^\]]*\]\s*)?(?=\{)/g
+  let out = ''
+  let at = 0
+  for (let m = open.exec(s); m; m = open.exec(s)) {
+    const cols = group(s, open.lastIndex)
+    if (!cols) break
+    out += `${s.slice(at, m.index)}\\begin{array}{${plainColumns(cols.body)}}`
+    at = open.lastIndex = cols.end
+  }
+  return out + s.slice(at)
+}
+
 /**
  * Normalizes LaTeXML / xcolor / PGF macros that KaTeX does not understand (such as
  * `\color[rgb]{.5,.5,.5}`, `\definecolor[named]{...}{...}{...}`, and `\pgfsys@color@...{...}`)
@@ -88,7 +146,26 @@ export function sanitizeTex(source: string): string {
   // Normalize `\hspace*{...}` and drop `\vspace*{...}` inside math.
   s = s.replace(/\\hspace\*\s*(\{[^{}]*\})/g, '\\hspace$1')
   s = s.replace(/\\vspace\*?\s*\{[^{}]*\}/g, '')
-  return s
+  // Line-breaking hints, and boxes that only change the size of what is in them.
+  s = s.replace(/\\(?:penalty|hskip|kern)(?![a-zA-Z])(?=\s*(?:\\|\}|$))/g, '').replace(/\\penalty\s*-?\d+/g, '')
+  s = s.replace(/\\(?:scalebox\s*\{[^{}]*\}(?:\s*\[[^\]]*\])?|resizebox\*?\s*\{[^{}]*\}\s*\{[^{}]*\})\s*(?=\{)/g, '\\text')
+  // Leftovers of PDF fonts: control characters, private-use glyphs and variation selectors.
+  s = s.replace(/[\t\n\r]/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\ue000-\uf8ff\ufe00-\ufe0f]/g, '')
+  return plainEnvironments(s)
+}
+
+/** Draws TeX; a second `_` or `^` on one symbol, an error in TeX, goes on an empty one after it. */
+function draw(source: string, options: katex.KatexOptions): string {
+  let s = source
+  for (let tries = 0; ; tries++) {
+    try {
+      return katex.renderToString(s, { ...options, throwOnError: true, macros: { ...KATEX_MACROS } })
+    } catch (e) {
+      const { message = '', position } = e as { message?: string; position?: number }
+      if (tries >= 12 || position === undefined || !/Double (?:sub|super)script/.test(message)) throw e
+      s = `${s.slice(0, position)}{}${s.slice(position)}`
+    }
+  }
 }
 
 export function tex(source: string, display: boolean): string {
@@ -97,13 +174,7 @@ export function tex(source: string, display: boolean): string {
   if (html === undefined) {
     const cleaned = sanitizeTex(source)
     try {
-      html = katex.renderToString(cleaned, {
-        displayMode: display,
-        throwOnError: true,
-        output: 'html',
-        strict: 'ignore',
-        macros: { ...KATEX_MACROS },
-      })
+      html = draw(cleaned, { displayMode: display, output: 'html', strict: 'ignore' })
     } catch {
       // Fallback: strip any remaining internal LaTeX `@`-macros (e.g. `\foo@bar{...}`) before giving up.
       const stripped = cleaned.replace(/\\[a-zA-Z]*@[a-zA-Z@]*(?:\[[^\]]*\])?(?:\s*\{[^{}]*\})*/g, '')

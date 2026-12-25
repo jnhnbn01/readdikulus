@@ -71,7 +71,7 @@ button:disabled { cursor: default; opacity: .5; }
 .start-menu span { font-size: var(--fs-2); color: var(--muted); }
 
 /* Reader: each row pairs the English original (left) with the translation (right). */
-/* --zoom is the reader's text size (⌘+ / ⌘−, 70–150 %). It scales the paper's text, not the app around it. */
+/* --zoom is the reader's text size (⌘+ / ⌘−, 10–24 pt). It scales the paper's text, not the app around it. */
 /* The gap between the two columns: drag it to give one language more room. */
 .row { position: relative; display: grid; grid-template-columns: var(--left) minmax(0, 1fr); gap: var(--gap, 56px); }
 .row > * { margin: 0 0 1em; min-width: 0; }
@@ -1583,112 +1583,34 @@ table.img-grid-table td.has-img { padding: 4px; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Agent Prompt Harnesses (unified with Settings cards, .seg-control, and Ask AI .asst-input) */
-.prompt-harness {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  height: 100%;
-  min-height: 0;
-}
-.prompt-pane-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-right: 32px;
-}
-.prompt-pane-head .settings-pane-title {
-  margin: 0;
-}
-.prompt-seg {
-  flex-wrap: wrap;
-  max-width: 100%;
-  border-radius: var(--r-2);
-}
+/* Agent prompts: which one, its text in all the room there is, and a line to change it by. */
+.prompt-harness { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 0; }
+.prompt-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding-right: 34px; }
+.prompt-pane-head .settings-pane-title { position: static; padding: 0; background: none; }
+.prompt-seg { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
 .prompt-seg button {
-  height: 26px;
-  padding: 0 9px;
-  font-size: var(--fs-2);
+  display: inline-flex; align-items: center; gap: 6px; height: calc(28px * var(--fz, 1)); padding: 0 12px; border: 0; border-radius: 999px; background: var(--hover);
+  font-size: var(--fs-2); font-weight: 500; white-space: nowrap; color: var(--text-2); transition: background .14s ease, color .14s ease;
 }
-.prompt-custom-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
-}
-.prompt-viewer-card {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-  flex: 1 1 auto;
-  min-height: 280px;
-}
-.prompt-viewer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px 6px 12px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg) 55%, var(--paper));
-}
-.prompt-viewer-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.prompt-filename {
-  font-family: var(--mono);
-  font-size: var(--fs-2);
-  color: var(--muted);
-}
-.prompt-viewer-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.prompt-viewer-actions .ann-card-icon-btn:disabled {
-  opacity: 0.32;
-  cursor: default;
-}
+.prompt-seg button:hover { color: var(--text); }
+.prompt-seg button.on { background: var(--ink); color: var(--on-ink); }
+.prompt-custom-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.prompt-seg button.on .prompt-custom-dot { background: currentColor; }
+.prompt-viewer-card { flex: 1 1 0; min-height: 180px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-3); background: var(--side); }
+.prompt-viewer-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 0 16px; }
+.prompt-viewer-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.prompt-filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-1); color: var(--muted); }
+.prompt-viewer-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.prompt-viewer-actions .ann-card-icon-btn:disabled { opacity: .32; cursor: default; }
 .prompt-raw-view {
-  margin: 0;
-  padding: 12px 14px;
-  font-family: var(--mono);
-  font-size: var(--fs-2);
-  line-height: 1.56;
-  color: var(--text);
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow-y: auto;
-  flex: 1 1 auto;
-  min-height: 180px;
-  max-height: 340px;
-  user-select: text;
-  -webkit-user-select: text;
+  flex: 1 1 0; min-height: 0; margin: 0; padding: 6px 16px 18px; overflow-y: auto; font-family: var(--mono); font-size: var(--fs-2); line-height: 1.65; color: var(--text-2);
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; user-select: text; -webkit-user-select: text;
 }
-.prompt-viewer-foot {
-  border-top: 1px solid var(--line);
-  background: var(--paper);
-}
-.prompt-composer {
-  padding: 7px 8px;
-}
-.prompt-composer textarea {
-  font-size: var(--fs-3);
-  min-height: 30px;
-  max-height: 96px;
-}
-.prompt-composer button {
-  cursor: pointer;
-}
-.prompt-composer button:disabled {
-  cursor: default;
-}
+.prompt-viewer-foot { flex: none; padding: 0 8px 8px; }
+.prompt-viewer-foot .prompt-composer { padding: 5px 5px 5px 12px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow-1); }
+.prompt-composer textarea { min-height: 30px; max-height: 96px; font-size: var(--fs-3); }
+.prompt-composer button { cursor: pointer; }
+.prompt-composer button:disabled { cursor: default; }
 .prompt-spin-dot {
   width: 12px;
   height: 12px;
@@ -1705,10 +1627,11 @@ table.img-grid-table td.has-img { padding: 4px; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  margin: 0 0 6px;
   padding: 7px 12px;
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--r-2);
   font-size: var(--fs-2);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 .prompt-status.ok {
   background: color-mix(in srgb, var(--accent) 7%, var(--paper));

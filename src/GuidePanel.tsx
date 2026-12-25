@@ -9,7 +9,8 @@ import { inline, tex } from './render'
 /** A note with its `$…$` math drawn. */
 export function Note({ text, className }: { text: string; className?: string }) {
   const math: string[] = []
-  const marked = text.replace(/\$([^$\n]{1,200})\$/g, (_, m: string) => `⟦M${math.push(m) - 1}⟧`)
+  // What is in backticks is code, dollar signs and all.
+  const marked = text.replace(/`[^`\n]*`|\$([^$\n]{1,200})\$/g, (all, m?: string) => (m === undefined ? all : `⟦M${math.push(m) - 1}⟧`))
   return <span className={className} dangerouslySetInnerHTML={{ __html: inline(marked, math) }} />
 }
 
@@ -72,9 +73,12 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
   return (
     <div className="gd-panel">
       {guide.gist && (
-        <p className="gd-gist">
-          <Note text={guide.gist} />
-        </p>
+        <section className="pn-card gd-gist">
+          <h3>{t('In short')}</h3>
+          <p>
+            <Note text={guide.gist} />
+          </p>
+        </section>
       )}
       <div className="gd-bar">
         <button type="button" className={`tr-easy${marks ? ' on' : ''}`} aria-pressed={marks} onClick={() => setGuideMarks(!marks)}>
@@ -110,10 +114,11 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
               }}
             >
               {t(k.label)}
+              <small>{k.n}</small>
             </button>
           ))}
       </div>
-      <ol className="gd-points" ref={list}>
+      <ol className="pn-card gd-points" ref={list}>
         {points.map((p, n) => (
           <li key={p.at.key} className={`k-${p.kind}${at === n ? ' on' : ''}`}>
             <div>
@@ -125,6 +130,7 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
                   onJump(`sentence:${p.at.key}`)
                 }}
               >
+                <small>{t(GUIDE_KINDS.find(k => k.id === p.kind)?.label ?? '')}</small>
                 <Note text={p.note} />
               </button>
               {p.evidence && (
@@ -139,7 +145,7 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
       {guide.terms.length > 0 && (
         <section>
           <h3>{t('Symbols and abbreviations')}</h3>
-          <dl className="gd-terms">
+          <dl className="pn-card gd-terms">
             {guide.terms.map((x, i) => (
               <div key={i}>
                 <dt>

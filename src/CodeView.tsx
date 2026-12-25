@@ -2,7 +2,7 @@ import { AskLogo } from './BlockCopy'
 // The lines of a paper's repository: a few of them in a link, or a whole file to walk around in.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, type CodeFound, type CodeMap, type CodePart, type CodeTree, type Lang } from './api'
-import { closeFile, goInCode, openFile, placeOf, useCodeView, type CodeSpot } from './aids'
+import { closeFile, fileUrl, goInCode, openFile, placeOf, useCodeView, type CodeSpot } from './aids'
 import { askAboutBlock } from './BlockCopy'
 import { Note } from './GuidePanel'
 import { highlightCode } from './highlightCode'
@@ -323,7 +323,7 @@ export function CodeBrowser({ docId, lang, map, onJump }: { docId: string; lang:
             {spot.path.includes('/') && <small>{spot.path.slice(0, spot.path.lastIndexOf('/') + 1)}</small>}
             {fileOf(spot.path)}
           </span>
-          <button type="button" className="ann-card-icon-btn" onClick={() => void api.openExternalUrl(githubUrl(map, spot)).catch(() => {})} title={t('Open on GitHub')} aria-label={t('Open on GitHub')}>
+          <button type="button" className="ann-card-icon-btn" onClick={() => void api.openExternalUrl(fileUrl(map, spot)).catch(() => {})} title={t('Open in the browser')} aria-label={t('Open in the browser')}>
             <ExternalIcon size={12} />
           </button>
           <button type="button" className="ann-card-icon-btn" onClick={() => closeFile(docId)} title={t('All files')} aria-label={t('All files')}>
@@ -449,9 +449,4 @@ function Files({ files, linked, flat, onOpen }: { files: [string, number][]; lin
       })}
     </div>
   )
-}
-
-export function githubUrl(map: CodeMap, spot: CodeSpot) {
-  const lines = spot.from > 0 && !spot.path.endsWith('.ipynb') ? `#L${spot.from}-L${spot.to}` : ''
-  return `https://github.com/${map.repo}/blob/${map.commit || 'HEAD'}/${spot.path.split('/').map(encodeURIComponent).join('/')}${lines}`
 }

@@ -5,14 +5,22 @@
  * the work sits on it as a single sheet of paper. Ink is for actions, cobalt only for selection and
  * links, and the serif only for the paper's own words — its titles and original text.
  */
+
+/* Type: six sizes, three weights (400 / 500 / 600), times the size chosen in Settings: --ui-font for
+   the app, --side-font for the sidebars. The paper has its own, --zoom, and takes neither. */
+:root { --fz: var(--ui-font, 1); }
+.side, .tr-shell { --fz: var(--side-font, 1); font-size: var(--fs-4); }
+.reader { --fz: 1; font-size: var(--fs-4); }
+:root, .side, .tr-shell, .reader {
+  --fs-1: calc(11px * var(--fz));
+  --fs-2: calc(12px * var(--fz));
+  --fs-3: calc(13px * var(--fz));
+  --fs-4: calc(15px * var(--fz));
+  --fs-5: calc(18px * var(--fz));
+  --fs-6: calc(22px * var(--fz));
+}
+
 :root {
-  /* Type: six sizes, three weights (400 / 500 / 600). */
-  --fs-1: 11px;
-  --fs-2: 12px;
-  --fs-3: 13px;
-  --fs-4: 15px;
-  --fs-5: 18px;
-  --fs-6: 22px;
   --sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Segoe UI', 'Malgun Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI', sans-serif;
   --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;

@@ -284,7 +284,7 @@ export function PromptHarnessPane({
         </div>
       </div>
 
-      <div className="seg-control prompt-seg" role="tablist" aria-label={t('Agent prompts')}>
+      <div className="prompt-seg" role="tablist" aria-label={t('Agent prompts')}>
         {ALL_PROMPT_IDS.map(id => {
           const item = docs.find(d => d.id === id)
           return (
@@ -307,7 +307,7 @@ export function PromptHarnessPane({
         })}
       </div>
 
-      <div className="settings-card prompt-viewer-card">
+      <div className="prompt-viewer-card">
         <div className="prompt-viewer-bar">
           <div className="prompt-viewer-meta">
             <code className="prompt-filename">{active?.filename ?? `${lang}/${activeId}.md`}</code>

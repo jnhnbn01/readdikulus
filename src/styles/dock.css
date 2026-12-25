@@ -21,6 +21,9 @@
   transition: width .28s cubic-bezier(.22, 1, .36, 1), padding .24s ease, border-radius .24s ease;
   animation: dock-in .18s ease-out;
 }
+/* See-through like the rest of the frame, but never so much that the paper's words mix with its own:
+   what is behind is blurred, and the dock keeps at least half its colour. */
+:root.glass .reader-dock { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
 .reader-dock.is-ask { padding: 5px 6px 5px 14px; min-height: 42px; }
 .dock-tools { display: flex; align-items: center; gap: 4px; min-width: 0; animation: dock-tools-restore .3s cubic-bezier(.22, 1, .36, 1); }
 .reader-dock-scroll { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
@@ -70,6 +73,13 @@
 .dock-zoom-group button { min-width: 28px; padding: 0 6px !important; }
 .dock-zoom-group button.zoom-pct { min-width: 46px; font-variant-numeric: tabular-nums; }
 .dock-badge-count { font-size: var(--fs-1); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Beside a wide side panel: the zoom goes (⌘+ and ⌘− still do it), and everything moves closer. */
+.reader-dock.is-tight .pdf-zoom, .reader-dock.is-tight .dock-sep { display: none; }
+.reader-dock.is-tight .reader-dock-scroll { gap: 2px; }
+.reader-dock.is-tight .dock-pdf { padding: 0 4px; }
+.reader-dock.is-tight .dock-seg button.icon { width: 30px; }
+.reader-dock.is-tight .dock-icon-btn, .reader-dock.is-tight .dock-ai-trigger { width: 29px; }
 
 /* How the paper is shown: a tray whose plate slides to the chosen view, --i of three. */
 .reader-dock .dock-seg { position: relative; gap: 0; padding: 3px; background: var(--hover); }
@@ -142,8 +152,8 @@
 .dock-cite-styles button:hover:not(:disabled) { background: var(--paper); color: var(--text); }
 .dock-cite-styles button.copied { background: var(--ink); color: var(--on-ink); }
 
-/* ---- Section marks on the right edge ---- */
-.edge-toc { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); z-index: 31; display: flex; align-items: center; padding: 10px 2px; }
+/* ---- Section marks on the paper's right edge ---- */
+.edge-toc { position: fixed; right: calc(var(--right-panels-w, 0px) + 14px); top: 50%; transform: translateY(-50%); z-index: 31; display: flex; align-items: center; padding: 10px 2px; }
 .edge-toc-rail { display: flex; flex-direction: column; align-items: flex-end; padding: 8px 4px; min-width: 38px; max-height: min(56vh, calc(100vh - 250px)); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 .edge-toc-rail::-webkit-scrollbar { display: none; }
 .edge-toc-rail.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px); mask-image: linear-gradient(to bottom, transparent 0, #000 24px); }

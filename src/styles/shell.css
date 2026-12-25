@@ -21,6 +21,9 @@
   transition: grid-template-columns .2s var(--ease-out);
   background: var(--ground);
 }
+/* The frame lets the window's glass through, as much as Settings says; the sheet (.main-col) stays solid. */
+:root.glass body { background: none; }
+:root.glass .app { background: color-mix(in srgb, var(--ground) calc(100% - var(--glass, 0%)), transparent); }
 .app.folded { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr); }
 .app.folded .side { visibility: hidden; padding: 0; }
 .app.folding .side { opacity: .35; }
@@ -75,6 +78,9 @@
 /* Always in reach at the end of the strip. */
 .tabs-inline > .tab-new { position: sticky; right: 0; z-index: 1; background: var(--ground); box-shadow: 4px 0 0 var(--ground); }
 .tabs-inline > .tab-new:hover { background: color-mix(in srgb, var(--text) 7%, var(--ground)); }
+/* A second layer of the ground would show as a patch on glass: blur the tabs that pass under it instead. */
+:root.glass .tabs-inline > .tab-new { background: none; box-shadow: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+:root.glass .tabs-inline > .tab-new:hover { background: var(--hover); }
 .tabs-inline::-webkit-scrollbar { display: none; }
 /* The slot holds the least width a tab may have: a tab wider than its slot would lie over the next one.
    Past that the strip scrolls. The library tab keeps its whole name. */

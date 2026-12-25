@@ -110,24 +110,31 @@
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #86a8ff 24%, transparent); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-pin { color: #86a8ff; }
 
-/* The translation beside the PDF. */
 /* The right sidebar: the translation beside the PDF, and the AI chat. */
-.tr-shell { position: sticky; top: 0; z-index: 30; display: flex; flex-direction: column; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); border-left: 1px solid var(--line); background: var(--bg); }
+.tr-shell { position: sticky; top: 0; z-index: 30; display: flex; flex-direction: column; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); border-left: 1px solid var(--line); background: var(--side); }
+/* The translation is the paper itself, so it is on the paper's own ground. */
+.tr-shell.on-translation { background: var(--bg); }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell:not(.on-translation) { background: var(--side); }
 .tr-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tr-panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); }
-/* The section marks stand at the window's right edge, beside the translation. */
-.tr-shell > :is(.tr-panel, .docked-ai-pane) { margin-right: 40px; }
-.with-split .tr-shell > :is(.docked-ai-pane) { margin-right: 0; }
-.tr-bar { flex: none; display: flex; align-items: center; justify-content: space-between; margin-right: 40px; padding: 8px 8px 0 16px; font-size: var(--fs-2); color: var(--muted); }
+.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; height: calc(38px + 14px * var(--fz, 1)); padding: 0 8px 0 12px; }
+.tr-bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 12px 0 18px; font-size: var(--fs-2); color: var(--muted); }
 .tr-easy { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .tr-more { margin-left: auto; margin-right: 6px; }
 .tr-easy { transition: background .14s ease, color .14s ease; }
 .tr-easy:hover { color: var(--text); }
 .tr-easy.on { background: var(--accent-soft); color: var(--accent); }
-.tr-shell-head .side-switch { flex: 1; margin: 0; }
+.panel-tabs { flex: 0 1 auto; min-width: 0; margin: 0; border-radius: 999px; }
+/* The plate under the open tab, where PanelTabs measured it: --x and --w. */
+.panel-tabs::before { left: 0; width: var(--w, 0); border-radius: 999px; transform: translateX(var(--x, 0)); transition: transform .24s var(--ease-out), width .24s var(--ease-out); }
+.panel-tabs button { flex: none; gap: 6px; min-width: calc(42px * var(--fz, 1)); height: calc(28px * var(--fz, 1)); padding: 0 12px; border-radius: 999px; }
+.panel-tabs button.on { padding: 0 15px 0 12px; }
+.panel-tabs svg { flex: none; }
+.panel-tabs button.on svg { color: var(--accent); }
+.panel-tabs span { animation: pane-in .2s ease; }
+.tr-shell-head > .ann-card-icon-btn { margin-left: auto; }
 .tr-panel-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 18px; text-align: center; text-wrap: balance; font-size: var(--fs-3); color: var(--muted); }
-.tr-panel .reader.in-split-pane { padding: 6px 18px 90px; }
+.tr-panel .reader.in-split-pane { padding: 6px max(18px, calc((100% - 720px) / 2)) 90px; }
 /* Pictures, tables and the reference list are on the page next to it. */
 .tr-panel :is(.cols-head, .reader-progress-track, .paper-resources, .figure-media, .table-wrap, .ref-block, .code, .block-copyable > .block-copy, .row-bm-btn) { display: none; }
 /* Their copy buttons stay, in a row over the caption; an equation's show when it is pointed at. */

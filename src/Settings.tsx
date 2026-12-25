@@ -1,8 +1,10 @@
+import { checkForUpdate, installUpdate, useUpdate } from './update'
 import { Glyph } from './Glyph'
 import { defaultView, setDefaultView } from './defaultView'
 import { keepsAnswers, setKeepsAnswers } from './keepAnswers'
 import { useEffect, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
+import { APPEARANCE, hasGlass, setAppearance, useAppearance, inPt, stepPt, ZOOM_MAX, ZOOM_MIN, type TextArea } from './appearance'
 import { api, errorText, type KeychainStatus, type Lang, type Language, type PromptId } from './api'
 import { copyToClipboard } from './citations'
 import { t, useT } from './i18n'
@@ -141,10 +143,29 @@ function WandIcon({ size = 13 }: { size?: number }) {
   )
 }
 
+/** A text size: smaller, how large it is now (a click puts it back to 100%), larger. */
+function SizeStepper({ label, area, value, min, max, onChange }: { label: string; area: TextArea; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <div className="size-stepper" role="group" aria-label={label}>
+      <button type="button" disabled={value <= min + 0.001} onClick={() => onChange(stepPt(area, value, -1))} title={t('Smaller')} aria-label={t('Smaller')}>
+        <span className="size-a small">A</span>
+      </button>
+      <button type="button" className="size-now" onClick={() => onChange(1)} title={t('Back to {n} pt', { n: inPt(area, 1) })}>
+        {inPt(area, value)} pt
+      </button>
+      <button type="button" disabled={value >= max - 0.001} onClick={() => onChange(stepPt(area, value, 1))} title={t('Larger')} aria-label={t('Larger')}>
+        <span className="size-a">A</span>
+      </button>
+    </div>
+  )
+}
+
 function GeneralSettingsPane({
   langs,
   lang,
   tocDepth,
+  textSize,
+  onChangeTextSize,
   onChangeLang,
   onChangeTocDepth,
   onExportClientPrefs,
@@ -156,6 +177,9 @@ function GeneralSettingsPane({
   langs: Language[]
   lang: Lang
   tocDepth: number
+  /** Size of the paper's text in the HTML view, as a factor. */
+  textSize: number
+  onChangeTextSize: (size: number) => void
   onChangeLang: (next: Lang) => void
   onChangeTocDepth: (depth: number) => void
   onExportClientPrefs: () => Record<string, unknown>
@@ -165,6 +189,7 @@ function GeneralSettingsPane({
   onSecretsImported: () => void
 }) {
   useT()
+  const look = useAppearance()
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [readerLight, setReaderLight] = useState<boolean>(initialReaderLight)
   const [openAs, setOpenAs] = useState(defaultView)
@@ -305,6 +330,27 @@ function GeneralSettingsPane({
           </button>
         </div>
 
+        {hasGlass && (
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <b>{t('Window transparency')}</b>
+              <span>{t('How much of the desktop shows through the bars, the left sidebar and the dock below the paper. The paper itself always stays solid.')}</span>
+            </div>
+            <div className="settings-slider">
+              <input
+                type="range"
+                min={APPEARANCE.glass.min}
+                max={APPEARANCE.glass.max}
+                step={5}
+                value={look.glass}
+                onChange={e => setAppearance({ glass: Number(e.target.value) })}
+                aria-label={t('Window transparency')}
+              />
+              <output>{look.glass}%</output>
+            </div>
+          </div>
+        )}
+
         <div className="settings-row">
           <div className="settings-row-info">
             <b>{t('Open papers as')}</b>
@@ -389,6 +435,31 @@ function GeneralSettingsPane({
               </button>
             ))}
           </div>
+        </div>
+      </div>
+
+      <div className="settings-group-label">{t('Font size')}</div>
+      <div className="settings-card">
+        <div className="settings-row">
+          <div className="settings-row-info">
+            <b>{t('HTML view')}</b>
+            <span>{t('The paper’s text and its translation in two columns. {plus} and {minus} change it too.', { plus: shortcut('+'), minus: shortcut('−') })}</span>
+          </div>
+          <SizeStepper label={t('HTML view')} area="html" value={textSize} min={ZOOM_MIN} max={ZOOM_MAX} onChange={onChangeTextSize} />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-info">
+            <b>{t('Sidebars')}</b>
+            <span>{t('The left sidebar, and the translation, AI, guide and code on the right.')}</span>
+          </div>
+          <SizeStepper label={t('Sidebars')} area="side" value={look.sideFont} min={APPEARANCE.sideFont.min} max={APPEARANCE.sideFont.max} onChange={sideFont => setAppearance({ sideFont })} />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-info">
+            <b>{t('App UI')}</b>
+            <span>{t('Tabs, menus, dialogs and the other views.')}</span>
+          </div>
+          <SizeStepper label={t('App UI')} area="ui" value={look.uiFont} min={APPEARANCE.uiFont.min} max={APPEARANCE.uiFont.max} onChange={uiFont => setAppearance({ uiFont })} />
         </div>
       </div>
 
@@ -522,16 +593,9 @@ function GeneralSettingsPane({
 
 function AboutSettingsPane() {
   useT()
-  const [appVersion, setAppVersion] = useState<string>('')
+  const [appVersion, setAppVersion] = useState<string>(__APP_VERSION__)
   const [emailCopied, setEmailCopied] = useState(false)
-  const [updateState, setUpdateState] = useState<
-    | { state: 'idle' }
-    | { state: 'checking' }
-    | { state: 'up-to-date' }
-    | { state: 'available'; version: string }
-    | { state: 'installing' }
-    | { state: 'error'; text: string }
-  >({ state: 'idle' })
+  const update = useUpdate()
 
   useEffect(() => {
     let dead = false
@@ -545,28 +609,7 @@ function AboutSettingsPane() {
     }
   }, [])
 
-  const checkUpdate = async () => {
-    setUpdateState({ state: 'checking' })
-    try {
-      const u = await api.updateCheck()
-      if (u.available) {
-        setUpdateState({ state: 'available', version: u.latest ? `v${u.latest.replace(/^v/, '')}` : '' })
-      } else {
-        setUpdateState({ state: 'up-to-date' })
-      }
-    } catch (e) {
-      setUpdateState({ state: 'error', text: errorText(e) })
-    }
-  }
-
-  const installUpdate = async () => {
-    setUpdateState({ state: 'installing' })
-    try {
-      await api.updateInstall()
-    } catch (e) {
-      setUpdateState({ state: 'error', text: errorText(e) })
-    }
-  }
+  const newer = update.version ? t('Update to {version}', { version: `v${update.version}` }) : t('Update to the latest version')
 
   return (
     <div className="settings-pane-body">
@@ -579,7 +622,7 @@ function AboutSettingsPane() {
         <div className="about-hero-body">
           <div className="about-hero-title">
             <BrandWord />
-            <span className="about-ver-pill">{appVersion ? `v${appVersion}` : 'v1.3.5'}</span>
+            <span className="about-ver-pill">{`v${appVersion}`}</span>
           </div>
           <p className="about-hero-sub">{t('AI-native research paper reader & knowledge IDE for macOS')}</p>
         </div>
@@ -591,33 +634,31 @@ function AboutSettingsPane() {
           <div className="settings-row-info">
             <b>{t('App updates')}</b>
             <span>
-              {updateState.state === 'up-to-date'
+              {update.phase === 'latest'
                 ? t('You are on the latest version.')
-                : updateState.state === 'available'
-                  ? (updateState.version ? t('Update to {version}', { version: updateState.version }) : t('Update to the latest version'))
-                  : updateState.state === 'error'
-                    ? updateState.text
-                    : appVersion
-                      ? t('Current version: v{version}', { version: appVersion })
-                      : 'v1.3.5'}
+                : update.phase === 'available'
+                  ? newer
+                  : update.phase === 'installing'
+                    ? t('The app closes and opens again as the new version.')
+                    : t('Current version: v{version}', { version: appVersion })}
             </span>
+            {update.error && <span className="settings-msg err">{update.error}</span>}
           </div>
           <div className="settings-row-actions">
-            {updateState.state === 'available' ? (
+            {update.phase === 'available' ? (
               <button type="button" className="primary" onClick={() => void installUpdate()}>
                 {t('Update and restart')}
               </button>
+            ) : update.phase === 'installing' ? (
+              <div className="update-progress" role="progressbar" aria-label={t('Updating…')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={update.percent}>
+                <span className="tr-dock-bar">
+                  <span style={{ width: `${update.percent}%` }} />
+                </span>
+                <small>{update.percent}%</small>
+              </div>
             ) : (
-              <button
-                type="button"
-                disabled={updateState.state === 'checking' || updateState.state === 'installing'}
-                onClick={() => void checkUpdate()}
-              >
-                {updateState.state === 'checking'
-                  ? t('Checking…')
-                  : updateState.state === 'installing'
-                    ? t('Updating…')
-                    : t('Check for updates')}
+              <button type="button" disabled={update.phase === 'checking'} onClick={() => void checkForUpdate()}>
+                {update.phase === 'checking' ? t('Checking…') : t('Check for updates')}
               </button>
             )}
           </div>
@@ -708,6 +749,8 @@ export function SettingsDialog({
   langs,
   lang,
   tocDepth,
+  textSize,
+  onChangeTextSize,
   onChangeLang,
   onChangeTocDepth,
   onExportClientPrefs,
@@ -724,6 +767,9 @@ export function SettingsDialog({
   langs: Language[]
   lang: Lang
   tocDepth: number
+  /** Size of the paper's text in the HTML view, as a factor. */
+  textSize: number
+  onChangeTextSize: (size: number) => void
   onChangeLang: (next: Lang) => void
   onChangeTocDepth: (depth: number) => void
   onExportClientPrefs: () => Record<string, unknown>
@@ -737,6 +783,7 @@ export function SettingsDialog({
 }) {
   useT()
   const [tab, setTab] = useState<SettingsTab>(initialTab)
+  const update = useUpdate()
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -783,11 +830,12 @@ export function SettingsDialog({
               >
                 {item.icon}
                 <span>{item.label}</span>
+                {item.id === 'about' && !!update.version && <span className="settings-dot" aria-hidden="true" />}
               </button>
             ))}
           </nav>
         </aside>
-        <section className="settings-pane">
+        <section className={`settings-pane${tab === 'prompts' ? ' fills' : ''}`}>
           <button className="modal-close settings-close" onClick={onClose} aria-label={t('Close')}>
             <CloseIcon size={14} />
           </button>
@@ -796,6 +844,8 @@ export function SettingsDialog({
               langs={langs}
               lang={lang}
               tocDepth={tocDepth}
+              textSize={textSize}
+              onChangeTextSize={onChangeTextSize}
               onChangeLang={onChangeLang}
               onChangeTocDepth={onChangeTocDepth}
               onExportClientPrefs={onExportClientPrefs}

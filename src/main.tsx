@@ -14,6 +14,7 @@ import './styles/aids.css'
 import './styles/icons.css'
 import { App } from './App'
 import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from './theme'
+import { applyAppearance } from './appearance'
 import { isMac } from './platform'
 import { setUiLang } from './i18n'
 
@@ -66,6 +67,7 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, { error: stri
 // Before the first paint, so a dark-mode reader never sees a white flash.
 applyTheme(initialTheme())
 applyReaderLight(initialReaderLight())
+applyAppearance()
 // macOS draws the window buttons over the app; styles/shell.css leaves room for them only there.
 document.documentElement.classList.toggle('mac', isMac)
 // The interface follows the translation language picked in the sidebar (Korean by default).
