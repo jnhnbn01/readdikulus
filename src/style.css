@@ -2966,7 +2966,8 @@ select:focus-visible,
 .bottom-panel {
   flex: none; position: relative; display: flex; flex-direction: column; min-height: 0;
   background: var(--bg); border-top: 1px solid var(--line);
-  z-index: 20;
+  /* Over the marks on the paper's edge. */
+  z-index: 32;
 }
 .bp-resize { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; z-index: 2; }
 .bp-resize:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }

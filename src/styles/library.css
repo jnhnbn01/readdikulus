@@ -197,7 +197,7 @@ button.zotero-tag:hover { color: var(--accent); }
 .zotero-cite-keyfmt select { border: 0; border-radius: var(--r-1); background: var(--hover); padding: 4px 6px; font: inherit; font-size: var(--fs-1); color: var(--text); }
 
 /* Selection bar */
-.zotero-batch-bar { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 45; display: inline-flex; align-items: center; gap: 4px; padding: 5px 6px 5px 16px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow); }
+.zotero-batch-bar { position: fixed; left: 50%; bottom: calc(44px + var(--bottom-h, 0px)); transform: translateX(-50%); z-index: 45; display: inline-flex; align-items: center; gap: 4px; padding: 5px 6px 5px 16px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow); }
 .zotero-batch-count { padding-right: 6px; font-size: var(--fs-2); font-weight: 500; white-space: nowrap; }
 .zotero-batch-link, .zotero-batch-btn { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border: 0; border-radius: 999px; background: none; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); white-space: nowrap; }
 .zotero-batch-link { color: var(--muted); }

@@ -567,6 +567,7 @@ function TabStrip({
             {showDropBefore && <span className="tab-drop-line" aria-hidden="true" />}
             <div
               data-tab-id={tab.id}
+              data-tauri-drag-region="false"
               className={`tab${tab.id === active ? ' active' : ''}${tab.view === 'zotero' ? ' is-zotero' : ''}${isSplitTab ? ' is-split' : ''}${isDragging ? ' dragging' : ''}${tab.preview ? ' is-preview' : ''}${tab.pinned ? ' is-pinned' : ''}${tearing === tab.id ? ' tearing' : ''}`}
               onPointerDown={e => startTabDrag(tab.id, e)}
               onAuxClick={e => e.button === 1 && tabs.length > 1 && !tab.pinned && onClose(tab.id)}
@@ -3861,9 +3862,9 @@ export function App() {
         } as React.CSSProperties
       }
     >
-      <header className="bar tab-bar" data-tauri-drag-region>
-        <div className="topbar-left" data-tauri-drag-region>
-          <div className="brand" data-tauri-drag-region>
+      <header className="bar tab-bar" data-tauri-drag-region="deep">
+        <div className="topbar-left">
+          <div className="brand">
             <span className="brand-mark" aria-hidden="true">
               <BrandMark size={20} />
             </span>

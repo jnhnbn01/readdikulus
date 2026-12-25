@@ -383,7 +383,7 @@ export function QuickModelMenu({
         <ChevronDownIcon size={12} className="caret" />
       </button>
       {open && (
-        <div className="quick-model-menu" role="menu">
+        <div className="quick-model-menu" role="menu" data-tauri-drag-region="false">
           <div className="quick-model-head">
             <span>{status ? t(status.label) : t('Model')}</span>
             {loading && <small>{t('Loading…')}</small>}

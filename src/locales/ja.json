@@ -1103,6 +1103,8 @@
   "Show or hide sidebar": "サイドバーの表示・非表示",
   "Show sidebar": "サイドバーを表示",
   "Show sidebar ({shortcut})": "サイドバーを表示（{shortcut}）",
+  "Show two pages side by side": "2ページずつ表示",
+  "Show one page at a time": "1ページずつ表示",
   "Show the original and the translation side by side": "原文と翻訳を並べて表示",
   "Show the translation beside the PDF": "PDFの横に翻訳を表示",
   "Sidebar width": "サイドバーの幅",

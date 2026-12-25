@@ -1103,6 +1103,8 @@
   "Show or hide sidebar": "ui",
   "Show sidebar": "ui",
   "Show sidebar ({shortcut})": "ui",
+  "Show two pages side by side": "ui",
+  "Show one page at a time": "ui",
   "Show the original and the translation side by side": "ui",
   "Show the translation beside the PDF": "ui",
   "Sidebar width": "ui",

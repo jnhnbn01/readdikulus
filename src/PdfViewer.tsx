@@ -59,6 +59,9 @@ type Place = { pageIndex: number; y: number }
 type RefHit = { id: string; label: string; rect: DOMRect; target: LinkTarget; dest?: { pageIndex: number; x: number | null; y: number | null } }
 
 const SCALE_KEY = 'readdikulus.pdfScale'
+const SPREAD_KEY = 'readdikulus.pdfSpread'
+/** Two pages at once have a size of their own. */
+const scaleKey = (spread: boolean) => (spread ? `${SCALE_KEY}.spread` : SCALE_KEY)
 const placeKey = (id: string) => `readdikulus.pdfpos.${id}`
 /** Finding a paper's sentences in its PDF takes up to half a second, so it is kept while the paper is loaded. */
 const indexCache = new WeakMap<Doc, PdfIndex>()
@@ -75,6 +78,19 @@ function findSentences(doc: Doc) {
     s.found.catch(() => searches.delete(doc))
   }
   return s
+}
+
+/** pdf.js's `SpreadMode`: one page in a row, or pages 1–2, 3–4 … */
+const SPREAD_NONE = 0
+const SPREAD_ODD = 1
+
+function TwoPagesIcon() {
+  return (
+    <svg width="17" height="15" viewBox="0 0 17 15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8.5 1.8H3A1.4 1.4 0 0 0 1.6 3.2v8.6A1.4 1.4 0 0 0 3 13.2h11a1.4 1.4 0 0 0 1.4-1.4V3.2A1.4 1.4 0 0 0 14 1.8H8.5Zm0 0v11.4" />
+      <path d="M4 5.2h2.2M4 7.7h2.2M10.8 5.2H13M10.8 7.7H13" strokeWidth="1.1" strokeOpacity=".7" />
+    </svg>
+  )
 }
 
 /** The id a sticky note has until something is written in it. */
@@ -199,6 +215,9 @@ export function PdfViewer({
   docRef.current = doc
   const [page, setPage] = useState(1)
   const [scale, setScale] = useState(1)
+  /** Two pages side by side; two papers side by side leave no room for it. */
+  const [spread, setSpread] = useState(() => !split && localStorage.getItem(SPREAD_KEY) === '1')
+  const spreadRef = useRef(spread)
   const [finding, setFinding] = useState(false)
   const [findFocus, setFindFocus] = useState(0)
   const [annPop, setAnnPop] = useState<AnnPop | null>(null)
@@ -684,13 +703,14 @@ export function PdfViewer({
         bus.on('pagesinit', () => {
           if (dead) return
           // A column in split view is too narrow for the size kept for a whole window.
-          view.currentScaleValue = split ? 'page-width' : (localStorage.getItem(SCALE_KEY) ?? 'auto')
+          if (spreadRef.current) view.spreadMode = SPREAD_ODD
+          view.currentScaleValue = split ? 'page-width' : (localStorage.getItem(scaleKey(spreadRef.current)) ?? 'auto')
           setReady(made)
         })
         bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
         bus.on('scalechanging', (e: { scale: number; presetValue?: string }) => {
           setScale(e.scale)
-          if (!split) localStorage.setItem(SCALE_KEY, e.presetValue ?? e.scale.toFixed(3))
+          if (!split) localStorage.setItem(scaleKey(spreadRef.current), e.presetValue ?? e.scale.toFixed(3))
           setTools(null)
           setAnnPop(null)
         })
@@ -950,6 +970,31 @@ export function PdfViewer({
       el.removeEventListener('gesturechange', change)
     }
   }, [ready, zoom, inUse])
+
+  // ---- One page or two ----
+  /** Where the single page was left. The line at the top of two pages is the left one's, so a page on the right would be lost. */
+  const single = useRef<{ made: Engine; top: number; at: Place } | null>(null)
+  const toggleSpread = useCallback(() => {
+    const made = engine.current
+    const box = container.current
+    if (!made || !box) return
+    const { view } = made
+    const kept = single.current
+    const at = kept?.made === made && Math.abs(kept.top - box.scrollTop) < 2 ? kept.at : here()
+    const on = !spreadRef.current
+    spreadRef.current = on
+    setSpread(on)
+    localStorage.setItem(SPREAD_KEY, on ? '1' : '0')
+    setTools(null)
+    setAnnPop(null)
+    setPreview(null)
+    view.spreadMode = on ? SPREAD_ODD : SPREAD_NONE
+    view.currentScaleValue = localStorage.getItem(scaleKey(on)) ?? 'auto'
+    // Still at the line that was at the top.
+    const to = at && toScreen(at.pageIndex, [0, at.y, 1, at.y])
+    if (to) box.scrollTop += to.top - box.getBoundingClientRect().top
+    single.current = on && at ? { made, top: box.scrollTop, at } : null
+  }, [here, toScreen])
 
   // ---- What is under the pointer ----
   const linkData = useRef(new Map<number, Promise<Map<string, { dest?: unknown; url?: string }>>>())
@@ -1475,6 +1520,18 @@ export function PdfViewer({
                 +
               </button>
             </span>
+            {!split && (
+              <button
+                type="button"
+                className={`dock-btn dock-icon-btn${spread ? ' active' : ''}`}
+                aria-pressed={spread}
+                onClick={toggleSpread}
+                title={spread ? t('Show one page at a time') : t('Show two pages side by side')}
+                aria-label={t('Show two pages side by side')}
+              >
+                <TwoPagesIcon />
+              </button>
+            )}
           </>,
           controls
         )}

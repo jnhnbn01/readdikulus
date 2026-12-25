@@ -152,9 +152,10 @@
 .dock-cite-styles button:hover:not(:disabled) { background: var(--paper); color: var(--text); }
 .dock-cite-styles button.copied { background: var(--ink); color: var(--on-ink); }
 
-/* ---- Section marks on the paper's right edge ---- */
-.edge-toc { position: fixed; right: calc(var(--right-panels-w, 0px) + 14px); top: 50%; transform: translateY(-50%); z-index: 31; display: flex; align-items: center; padding: 10px 2px; }
-.edge-toc-rail { display: flex; flex-direction: column; align-items: flex-end; padding: 8px 4px; min-width: 38px; max-height: min(56vh, calc(100vh - 250px)); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+/* ---- Section marks on the paper's right edge ----
+   In the middle of the sheet, which ends where the bottom panel begins. */
+.edge-toc { position: fixed; right: calc(var(--right-panels-w, 0px) + 14px); top: calc(var(--topbar-h, 0px) + (100vh - var(--chrome-h, 0px)) / 2); transform: translateY(-50%); z-index: 31; display: flex; align-items: center; padding: 10px 2px; }
+.edge-toc-rail { display: flex; flex-direction: column; align-items: flex-end; padding: 8px 4px; min-width: 38px; max-height: min(56vh, calc(100vh - var(--chrome-h, 0px) - 90px)); overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 .edge-toc-rail::-webkit-scrollbar { display: none; }
 .edge-toc-rail.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px); mask-image: linear-gradient(to bottom, transparent 0, #000 24px); }
 .edge-toc-rail.fade-bottom { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 24px); mask-image: linear-gradient(to top, transparent 0, #000 24px); }
@@ -164,7 +165,7 @@
 .edge-toc-bar { display: block; border-radius: 999px; background: var(--placeholder); transform-origin: right center; transition: width .12s cubic-bezier(.22, 1, .36, 1), height .12s ease, background .12s ease, opacity .12s ease; }
 .edge-toc-bar-btn.active .edge-toc-bar, .edge-toc-bar-btn.crest .edge-toc-bar { background: var(--accent); }
 .edge-toc-pop {
-  position: absolute; right: calc(100% + 4px); top: 50%; transform: translateY(-50%) translateX(6px); width: 256px; max-height: min(68vh, 520px); overflow-y: auto;
+  position: absolute; right: calc(100% + 4px); top: 50%; transform: translateY(-50%) translateX(6px); width: 256px; max-height: min(68vh, 520px, calc(100vh - var(--chrome-h, 0px) - 24px)); overflow-y: auto;
   padding: 8px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease;
 }
 .edge-toc:hover .edge-toc-pop, .edge-toc:focus-within .edge-toc-pop { opacity: 1; pointer-events: auto; transform: translateY(-50%); }
