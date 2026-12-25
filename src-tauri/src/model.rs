@@ -61,6 +61,10 @@ pub struct Doc {
     /// came from a web page or an older version of the app.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reader: u32,
+    /// Set once every picture is known to be with its own figure of the paper's web page. Versions
+    /// before 1.3.8 could shift them by one when they put cleared pictures back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pictures: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -250,6 +254,7 @@ impl Builder {
             math: self.math,
             anchors: self.anchors,
             reader: self.reader,
+            pictures: false,
         }
     }
 }

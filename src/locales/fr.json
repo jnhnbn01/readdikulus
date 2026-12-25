@@ -1762,5 +1762,18 @@
   "The update couldn't be verified, so it wasn't installed": "La mise à jour n’a pas pu être vérifiée et n’a pas été installée",
   "No newer release found": "Aucune version plus récente",
   "This release has no download for this Mac": "Cette version n’a pas de téléchargement pour ce Mac",
-  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "Impossible d’écrire dans le dossier de l’app. Déplacez Readdikulus dans Applications et réessayez"
+  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "Impossible d’écrire dans le dossier de l’app. Déplacez Readdikulus dans Applications et réessayez",
+  "Used for everything without a model of its own.": "Pour tout ce qui n’a pas son propre modèle.",
+  "Questions": "Questions",
+  "The AI chat, notes made from answers, and explanations of selected text.": "Le chat IA, les notes tirées des réponses et les explications du texte sélectionné.",
+  "Paper translation and the glossary.": "La traduction des articles et le glossaire.",
+  "Guide and roadmap": "Guide et feuille de route",
+  "The reading guide, roadmaps and summaries.": "Le guide de lecture, les feuilles de route et les résumés.",
+  "Finding a paper's code and linking it to the text.": "Trouver le code d’un article et le relier au texte.",
+  "Research": "Recherche",
+  "The AI finder, comparisons, surveys and experiment plans.": "La recherche IA, les comparaisons, les surveys et les plans d’expériences.",
+  "What the model is for": "Usage du modèle",
+  "Use the default": "Utiliser le modèle par défaut",
+  "Same as the default": "Comme le modèle par défaut",
+  "Turn off to pick a model and reasoning effort just for this.": "Désactivez pour choisir un modèle et un niveau de raisonnement propres à cet usage."
 }

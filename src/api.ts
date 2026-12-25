@@ -21,7 +21,7 @@ export type Block =
   | { kind: 'equation'; tex: string[]; /** The equation as the PDF prints it, when `tex` is only an approximation. */ image?: string; /** `tex` was read from the picture by the AI. */ read?: boolean }
   | { kind: 'table'; caption: Unit | null; rows: string[][] }
 
-export type Doc = { id: string; title: string; source: string; blocks: Block[]; math: string[]; anchors?: Record<string, number>; reader?: number }
+export type Doc = { id: string; title: string; source: string; blocks: Block[]; math: string[]; anchors?: Record<string, number>; reader?: number; /** Every picture is known to be with its own figure of the web version. */ pictures?: boolean }
 
 /** `read`: checked as read in the sidebar. */
 export type Meta = { id: string; title: string; source: string; addedAt: number; units: number; read?: boolean }
@@ -87,7 +87,16 @@ export type LlmSettings = {
   efforts: Record<string, string>
   /** Backup slots, in order, that take over when the chosen backend hits a limit or can't run. */
   backups: string[]
+  /** Kinds of work with a model of their own; the others use the choice above. */
+  roles?: Partial<Record<Role, RoleChoice>>
 }
+
+/** Kinds of work that can have a model of their own, as in Rust's `llm::ROLES`. */
+export type Role = 'ask' | 'translate' | 'guide' | 'code' | 'research'
+/** An empty `model` or `effort` means the slot's default. */
+export type RoleChoice = { slot: string; model: string; effort: string }
+/** `''`: the main choice. */
+export type RoleOrMain = Role | ''
 
 /** `model` is used until one is picked; empty means the user must pick one. */
 export type Preset = { id: string; name: string; base: string; needsKey: boolean; model: string }
@@ -142,11 +151,37 @@ export type Roadmap = {
 }
 
 /** A model to pick. `name` and `note` come from Codex's own list; API lists have ids only. */
-export type ModelOption = { id: string; name?: string; note?: string }
+/** `efforts`: the reasoning efforts it takes, when the source says so. */
+export type ModelOption = { id: string; name?: string; note?: string; efforts?: string[] }
 
 /** Key and model slot of the current choice, as in Rust's `Settings::slot`. */
 export function slotOf(s: LlmSettings): string {
   return s.provider === 'openai' ? `openai:${s.preset}` : s.provider
+}
+
+/** The settings as `role` uses them, with its own backend, model and effort when it has them. */
+export function settingsFor(s: LlmSettings, role: RoleOrMain): LlmSettings {
+  const own = role && s.roles?.[role]
+  if (!own) return s
+  const viaApi = own.slot.startsWith('openai:')
+  return {
+    ...s,
+    provider: viaApi ? 'openai' : (own.slot as Provider),
+    preset: viaApi ? own.slot.slice('openai:'.length) : s.preset,
+    models: { ...s.models, [own.slot]: own.model },
+    efforts: { ...s.efforts, [own.slot]: own.effort },
+  }
+}
+
+/** `s` after `patch` was made to what `role` uses. A role that had no model of its own gets one. */
+export function patchFor(s: LlmSettings, role: RoleOrMain, patch: Partial<LlmSettings>): LlmSettings {
+  if (!role) return { ...s, ...patch }
+  const was = settingsFor(s, role)
+  const next = { ...was, ...patch }
+  const slot = slotOf(next)
+  // A backend picked anew starts with the model last used on it.
+  const from = slot === slotOf(was) ? next : s
+  return { ...s, baseUrl: next.baseUrl, roles: { ...s.roles, [role]: { slot, model: from.models[slot] ?? '', effort: from.efforts?.[slot] ?? '' } } }
 }
 
 export type Hit = {
@@ -421,6 +456,19 @@ export const isOldPdfReading = (d: Doc) =>
   !d.reader &&
   ((d.id.startsWith('pdf-') && !d.source.startsWith('arXiv:')) || d.source.startsWith('zotero/') || d.source.endsWith('(PDF)'))
 
+/** Made from the paper's web version, whose figures are the authors' own pictures, not cut from the PDF. */
+export const isWebReading = (d: Doc) => !d.reader && /^arXiv:\S+$/.test(d.source)
+
+/** Pictures were cleared, or never checked against the web version, where older versions of the app mixed them up. */
+export const wantsPictures = (d: Doc) =>
+  (isWebReading(d) && !d.pictures && d.blocks.some(b => b.kind === 'figure')) ||
+  d.blocks.some(
+    b =>
+      // An algorithm or a table set as a figure has none to begin with.
+      (b.kind === 'figure' && b.images.length === 0 && !(d.pictures && /^\W*(algorithm|table|listing)\b/i.test(b.caption?.sentences[0] ?? ''))) ||
+      (b.kind === 'table' && b.rows.some(r => r.some(c => c.includes('⟦IMG:⟧'))))
+  )
+
 export const api = {
   languages: () => invoke<Language[]>('languages'),
   list: () => invoke<Meta[]>('library_list'),
@@ -438,14 +486,16 @@ export const api = {
       addToZotero,
     }),
   search: (query: string, start: number) => invoke<SearchPage>('arxiv_search', { query, start }),
-  llmStatus: () => invoke<LlmStatus>('llm_status'),
+  llmStatus: (role: RoleOrMain = '') => invoke<LlmStatus>('llm_status', { role }),
+  /** The main choice's status, under `''`, and that of every role with a model of its own. */
+  llmStatuses: () => invoke<Partial<Record<RoleOrMain, LlmStatus>>>('llm_statuses'),
   llmSettings: () => invoke<LlmConfig>('llm_settings'),
   llmSetSettings: (settings: LlmSettings) => invoke<LlmConfig>('llm_set_settings', { settings }),
   /** Saves the API key of the current choice; an empty key removes it. */
-  llmSetKey: (key: string) => invoke<LlmConfig>('llm_set_key', { key }),
-  llmModels: () => invoke<ModelOption[]>('llm_models'),
-  llmOpenKeyPage: () => invoke<void>('llm_open_key_page'),
-  llmBackup: () => invoke<LlmBackup | null>('llm_backup'),
+  llmSetKey: (key: string, role: RoleOrMain = '') => invoke<LlmConfig>('llm_set_key', { key, role }),
+  llmModels: (role: RoleOrMain = '') => invoke<ModelOption[]>('llm_models', { role }),
+  llmOpenKeyPage: (role: RoleOrMain = '') => invoke<void>('llm_open_key_page', { role }),
+  llmBackup: (role: RoleOrMain = '') => invoke<LlmBackup | null>('llm_backup', { role }),
   /** Quick translation of a selected word or short passage, read in its sentence. */
   gloss: (text: string, context: string, lang: Lang) =>
     trackAi(
@@ -460,7 +510,7 @@ export const api = {
       () => invoke<{ title: string; note: string }>('answer_note', { docId, ...from, lang }),
       r => r.note
     ),
-  llmTest: () => invoke<{ reply: string; ms: number }>('llm_test'),
+  llmTest: (role: RoleOrMain = '') => invoke<{ reply: string; ms: number }>('llm_test', { role }),
   /** `mode`: the AI search tab; `roadmap` always answers with a roadmap. */
   recommend: (request: string, history: { role: string; text: string }[], lang: Lang, mode: AiMode = 'search') =>
     invoke<{ reply: string; picks: { hit: Hit; why: string }[]; roadmap?: string }>('ai_recommend', { request, history, lang, mode }),

@@ -151,6 +151,17 @@
   border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); overflow: hidden;
   animation: pop-in .12s var(--ease-out);
 }
+.role-tabs { display: flex; }
+.role-tabs button.icon-seg { position: relative; flex: 1 1 0; width: auto; }
+.role-tabs button.on svg { color: var(--accent); }
+.role-own { position: absolute; top: 4px; right: calc(50% - 13px); width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.role-pick { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+.role-pick .role-tabs button.icon-seg { flex: none; width: 34px; }
+.role-pick > span { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-2); color: var(--muted); }
+.role-pick b { font-size: var(--fs-3); font-weight: 600; color: var(--text); }
+.role-follow { margin-bottom: 14px; }
+.quick-model-head .link { font-size: inherit; }
+.effort-pills.compact .effort-pill { padding: 0 6px; }
 .quick-model-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; font-size: var(--fs-1); font-weight: 500; color: var(--muted); }
 .quick-model-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .quick-model-list button {

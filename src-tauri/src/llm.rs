@@ -171,6 +171,25 @@ pub struct Settings {
     /// limit or can't run.
     #[serde(default)]
     pub backups: Vec<String>,
+    /// Models of their own for some kinds of work, by role (see [`ROLES`]). A role without an entry
+    /// uses the choice above.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub roles: HashMap<String, Choice>,
+}
+
+/// Kinds of work that can have a model of their own: questions about a paper, translation, the guide
+/// with roadmaps and summaries, linking a paper to its code, and work across papers.
+pub const ROLES: &[&str] = &["ask", "translate", "guide", "code", "research"];
+
+/// The model of one role. An empty `model` or `effort` means the slot's default.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Choice {
+    pub slot: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub effort: String,
 }
 
 fn default_preset() -> String {
@@ -211,6 +230,18 @@ impl Settings {
             s.preset = p.to_string();
         }
         Some(s)
+    }
+
+    /// These settings as `role` uses them: with its own backend, model and effort when it has them.
+    pub fn for_role(&self, role: &str) -> Settings {
+        let own = self.roles.get(role).and_then(|c| Some((c, self.with_slot(&c.slot)?)));
+        let Some((choice, mut s)) = own else {
+            return self.clone();
+        };
+        let slot = s.slot();
+        s.models.insert(slot.clone(), choice.model.clone());
+        s.efforts.insert(slot, choice.effort.clone());
+        s
     }
 
     pub fn model(&self) -> String {
@@ -328,9 +359,9 @@ const REST: Duration = Duration::from_secs(20 * 60);
 pub struct Switch {
     /// Slot → (try again after, why it stopped).
     resting: HashMap<String, (Instant, String)>,
-    /// The backup that answered the last call and why the chosen backend didn't, or `None` when
-    /// the chosen backend answered.
-    serving: Option<(String, String)>,
+    /// By chosen slot: the backup that answered its last call and why it didn't itself. Nothing for
+    /// a slot that answered.
+    serving: HashMap<String, (String, String)>,
 }
 
 impl Switch {
@@ -358,7 +389,7 @@ impl Store {
 
     /// The backup that answered the last call, while it is one of the saved backups.
     pub fn serving(&self, s: &Settings) -> Option<Backup> {
-        let (slot, reason) = self.switch.lock().unwrap().serving.clone()?;
+        let (slot, reason) = self.switch.lock().unwrap().serving.get(&s.slot()).cloned()?;
         if slot == s.slot() || !s.backups.contains(&slot) {
             return None;
         }
@@ -731,8 +762,11 @@ fn run_chain(
             Ok(text) => {
                 let mut sw = switch.lock().unwrap();
                 sw.resting.remove(slot);
-                sw.serving =
-                    (slot != chosen).then(|| (slot.clone(), reason.clone().unwrap_or_default()));
+                if slot == chosen {
+                    sw.serving.remove(chosen);
+                } else {
+                    sw.serving.insert(chosen.to_string(), (slot.clone(), reason.clone().unwrap_or_default()));
+                }
                 return Ok(text);
             }
             Err(e) if !last && !sent && !cancel.load(Ordering::Relaxed) && switchable(&e) => {
@@ -972,8 +1006,7 @@ impl Backend {
                 model,
                 effort,
             } => {
-                let eff = if effort == "xhigh" { "max" } else { effort.as_str() };
-                translate::run_claude_with(path, model, eff, system, input, cancel)
+                translate::run_claude_with(path, model, effort, system, input, cancel)
             }
             Backend::Antigravity {
                 path,
@@ -1091,8 +1124,7 @@ impl Backend {
                 model,
                 effort,
             } => {
-                let eff = if effort == "xhigh" { "max" } else { effort.as_str() };
-                translate::run_claude_stream(path, model, eff, system, input, images, cancel, on_delta)
+                translate::run_claude_stream(path, model, effort, system, input, images, cancel, on_delta)
             }
             Backend::Codex {
                 path,
@@ -1545,6 +1577,9 @@ pub struct ModelOption {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The reasoning efforts it takes, when the source says so (Codex).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<String>,
 }
 
 impl ModelOption {
@@ -1553,6 +1588,7 @@ impl ModelOption {
             id,
             name: None,
             note: None,
+            efforts: Vec::new(),
         }
     }
 }
@@ -1686,7 +1722,7 @@ fn gemini_model_list(body: &str) -> Vec<ModelOption> {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(|s| s.chars().take(120).collect());
-            Some(ModelOption { id, name, note })
+            Some(ModelOption { id, name, note, efforts: Vec::new() })
         })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1713,6 +1749,34 @@ fn codex_models() -> Vec<ModelOption> {
         .unwrap_or_default()
 }
 
+/// The efforts a model in Codex's list takes, out of those the app offers.
+fn codex_efforts(model: &serde_json::Value) -> Vec<String> {
+    let levels: Vec<&str> = model["supported_reasoning_levels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l["effort"].as_str().or(l.as_str()))
+        .collect();
+    EFFORT_SUFFIXES.iter().filter(|e| levels.contains(e)).map(|e| e.to_string()).collect()
+}
+
+/// `effort` if `model` takes it, else the nearest one below, else its lowest. For a model Codex says
+/// nothing about, `max` and `none` become the levels every version knows.
+fn codex_effort(effort: &str, takes: &[String]) -> String {
+    let rank = |e: &str| EFFORT_SUFFIXES.iter().position(|x| *x == e);
+    let Some(want) = rank(effort) else { return String::new() };
+    if takes.is_empty() {
+        return match effort {
+            "none" => "low",
+            "max" => "xhigh",
+            other => other,
+        }
+        .into();
+    }
+    let fits = takes.iter().filter(|e| rank(e).is_some_and(|r| r <= want)).max_by_key(|e| rank(e));
+    fits.or(takes.first()).cloned().unwrap_or_default()
+}
+
 fn codex_model_list(body: &str) -> Vec<ModelOption> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
         return Vec::new();
@@ -1734,6 +1798,7 @@ fn codex_model_list(body: &str) -> Vec<ModelOption> {
             model_ok(&id).then(|| ModelOption {
                 name: text(m, "display_name"),
                 note: text(m, "description"),
+                efforts: codex_efforts(m),
                 id,
             })
         })
@@ -1910,12 +1975,12 @@ fn run_codex(
     cmd.current_dir(&dir)
         .args(lockdown)
         .args(["-c", if web_allowed() { "web_search=\"live\"" } else { "web_search=\"disabled\"" }]);
-    let codex_effort = match effort {
-        "none" => "low",
-        "max" => "xhigh",
-        "low" | "medium" | "high" | "xhigh" => effort,
-        _ => "",
+    let takes = if effort.is_empty() {
+        Vec::new()
+    } else {
+        codex_models().into_iter().find(|m| m.id == model).map(|m| m.efforts).unwrap_or_default()
     };
+    let codex_effort = codex_effort(effort, &takes);
     if !codex_effort.is_empty() {
         cmd.args(["-c", &format!("model_reasoning_effort=\"{codex_effort}\"")]);
     }
@@ -2178,12 +2243,10 @@ fn resolve_antigravity_args_with_known(
             .unwrap_or(supported[0]);
         return (Some(format!("{model}-{chosen}")), None);
     }
-    // Standalone model (e.g. `gemini-pro-orchestrator`) or custom model id.
-    let eff = if !effort.is_empty() {
-        Some(effort)
-    } else {
-        None
-    };
+    // A model `agy` lists without a level (e.g. `gemini-pro-orchestrator`) fails with `--effort`; a
+    // custom model id may take it.
+    let no_levels = model.starts_with("gemini-pro-orchestrator") || known_ids.iter().any(|id| id == model);
+    let eff = (!effort.is_empty() && !no_levels).then_some(effort);
     (Some(model.to_string()), eff)
 }
 
@@ -2220,6 +2283,7 @@ fn parse_antigravity_models(output: &str) -> Vec<ModelOption> {
             id: id.to_string(),
             name,
             note: None,
+            efforts: Vec::new(),
         });
     }
     out
@@ -2640,7 +2704,8 @@ mod tests {
     #[test]
     fn codex_cache_lists_only_visible_models() {
         let body = r#"{"models":[
-            {"slug":"gpt-a","display_name":"GPT-A","visibility":"list","description":"Workhorse."},
+            {"slug":"gpt-a","display_name":"GPT-A","visibility":"list","description":"Workhorse.",
+             "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"max"},{"effort":"ultra"}]},
             {"slug":"gpt-hidden","display_name":"Hidden","visibility":"hide"},
             {"slug":"bad name;rm","visibility":"list"},
             {"slug":"gpt-b","visibility":"list"}
@@ -2651,6 +2716,11 @@ mod tests {
         assert_eq!(list[0].name.as_deref(), Some("GPT-A"));
         assert_eq!(list[0].note.as_deref(), Some("Workhorse."));
         assert_eq!(list[1].name, None);
+        assert_eq!(list[0].efforts, ["low", "high", "max"]);
+        assert!(list[1].efforts.is_empty());
+        let fit = |e: &str| super::codex_effort(e, &list[0].efforts);
+        assert_eq!((fit("max"), fit("xhigh"), fit("none"), fit("")), ("max".into(), "high".into(), "low".into(), String::new()));
+        assert_eq!(super::codex_effort("max", &[]), "xhigh");
         assert!(super::codex_model_list("not json").is_empty());
     }
 
@@ -2685,6 +2755,22 @@ mod tests {
         assert!(!s.needs_key());
         s.preset = "no-such-preset".into();
         assert_eq!(s.openai_base(), "https://api.openai.com/v1");
+    }
+
+    #[test]
+    fn a_role_uses_its_own_model_and_the_rest_the_default() {
+        let mut s: Settings = serde_json::from_str(r#"{"provider":"antigravity","models":{"antigravity":"gemini-4-neon","claude-code":"opus"},"efforts":{"antigravity":"xhigh","claude-code":"max"}}"#).unwrap();
+        assert_eq!(s.for_role("translate"), s);
+        s.roles.insert("translate".into(), Choice { slot: "claude-code".into(), model: "haiku".into(), effort: "low".into() });
+        s.roles.insert("code".into(), Choice { slot: "claude-code".into(), ..Choice::default() });
+        s.roles.insert("guide".into(), Choice { slot: "gone".into(), ..Choice::default() });
+        let of = |r: &str| { let x = s.for_role(r); (x.slot(), x.model(), x.effort()) };
+        assert_eq!(of("translate"), ("claude-code".into(), "haiku".into(), "low".into()));
+        // Nothing picked means the backend's default, not what the main choice has for it.
+        assert_eq!(of("code"), ("claude-code".into(), "sonnet".into(), String::new()));
+        for r in ["ask", "guide", ""] {
+            assert_eq!(of(r), ("antigravity".into(), "gemini-4-neon".into(), "xhigh".into()));
+        }
     }
 
     #[test]
@@ -2915,7 +3001,7 @@ mod tests {
         let mut tried = Vec::new();
         assert_eq!(run(&links, &switch, &mut tried, limited).unwrap(), "from b");
         assert_eq!(tried, ["a", "b"]);
-        let serving = switch.lock().unwrap().serving.clone().unwrap();
+        let serving = switch.lock().unwrap().serving.values().next().cloned().unwrap();
         assert_eq!(serving.0, "openai:opengateway");
         assert!(serving.1.contains("usage limit"));
         // While it rests, the chosen backend isn't tried at all.
@@ -2927,7 +3013,7 @@ mod tests {
         let mut tried = Vec::new();
         let ok = |m: &str, _: &mut dyn FnMut(&str)| Ok::<_, String>(format!("from {m}"));
         assert_eq!(run(&links, &switch, &mut tried, ok).unwrap(), "from a");
-        assert_eq!(switch.lock().unwrap().serving, None);
+        assert!(switch.lock().unwrap().serving.is_empty());
     }
 
     #[test]
@@ -3197,7 +3283,7 @@ mod tests {
         // Standalone model passes --effort through when set
         assert_eq!(
             resolve_antigravity_args_with_known("gemini-pro-orchestrator", "high", false, &known),
-            (Some("gemini-pro-orchestrator".into()), Some("high".into()))
+            (Some("gemini-pro-orchestrator".into()), None)
         );
     }
 

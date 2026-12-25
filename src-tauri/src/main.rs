@@ -134,6 +134,7 @@ fn main() {
             openpaper::commands::arxiv_search,
             openpaper::commands::ai_recommend,
             openpaper::commands::llm_status,
+            openpaper::commands::llm_statuses,
             openpaper::commands::llm_settings,
             openpaper::commands::llm_set_settings,
             openpaper::commands::llm_set_key,

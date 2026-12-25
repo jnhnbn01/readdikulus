@@ -30,7 +30,7 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
 - **Research Workspace**
   - Status bar, outline explorer, quick open (`⌘P`) and go-to-symbol (`⌘⇧O`), focus mode, layout presets, bottom panel (Problems / Tasks / AI activity), reading board, preview & pinned tabs, tear-off windows, and an opt-in Library Q&A.
 - **Flexible LLM Backends**
-  - Unified CLI providers (`Claude CLI`, `Codex CLI`, `Antigravity CLI`) with independent **Model** and **Reasoning Effort** selection, plus direct API support (Gemini, Anthropic, OpenAI, OpenRouter, DeepSeek, Ollama, custom OpenAI-compatible endpoints) and automatic backup failover.
+  - Unified CLI providers (`Claude CLI`, `Codex CLI`, `Antigravity CLI`) with independent **Model** and **Reasoning Effort** selection, separately for questions, translation, guides, code and research if you like, plus direct API support (Gemini, Anthropic, OpenAI, OpenRouter, DeepSeek, Ollama, custom OpenAI-compatible endpoints) and automatic backup failover.
 - **macOS Native Polish & Cache Management**
   - Native behind-window `NSVisualEffectView` Liquid Glass translucency, multi-tab workspace (`⌘T`, `⌘W`, `⌘1–9`, `⌘,` for Settings, `⌘+`/`⌘−`/`⌘0` zoom), bottom-right floating translation progress dock, and unified Settings dialog with per-category disk/cache management (including figure cache clearing with automatic background restoration).
 

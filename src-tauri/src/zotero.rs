@@ -6280,6 +6280,7 @@ mod tests {
             math: vec![],
             anchors: HashMap::new(),
             reader: 0,
+            pictures: false,
         };
         library.save(&doc).unwrap();
         let words = ["We", "assem", "ble", "f", "eatures", "from", "deep", "er", "la", "yers."];

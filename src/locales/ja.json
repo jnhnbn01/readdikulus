@@ -1762,5 +1762,18 @@
   "The update couldn't be verified, so it wasn't installed": "アップデートを検証できなかったため、インストールしませんでした",
   "No newer release found": "新しいリリースはありません",
   "This release has no download for this Mac": "このリリースにはこのMac用のダウンロードがありません",
-  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "アプリのあるフォルダーに書き込めません。Readdikulusをアプリケーションに移動して再試行してください"
+  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "アプリのあるフォルダーに書き込めません。Readdikulusをアプリケーションに移動して再試行してください",
+  "Used for everything without a model of its own.": "個別に選んでいないすべての作業に使います。",
+  "Questions": "質問",
+  "The AI chat, notes made from answers, and explanations of selected text.": "AIチャット、回答から作るメモ、選択した文の説明。",
+  "Paper translation and the glossary.": "論文の翻訳と用語集。",
+  "Guide and roadmap": "ガイドとロードマップ",
+  "The reading guide, roadmaps and summaries.": "読解ガイド、ロードマップ、要約。",
+  "Finding a paper's code and linking it to the text.": "論文のコードを探し、本文と結び付けます。",
+  "Research": "リサーチ",
+  "The AI finder, comparisons, surveys and experiment plans.": "AI論文検索、比較、サーベイ、実験計画。",
+  "What the model is for": "モデルの用途",
+  "Use the default": "デフォルトを使う",
+  "Same as the default": "デフォルトと同じ",
+  "Turn off to pick a model and reasoning effort just for this.": "オフにすると、これ専用のモデルと推論レベルを選べます。"
 }

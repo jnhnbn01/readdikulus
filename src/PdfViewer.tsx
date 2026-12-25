@@ -5,7 +5,7 @@ import type { EventBus, PDFViewer as PdfJsViewer } from 'pdfjs-dist/legacy/web/p
 import { api, errorText, type Annotation, type Block, type CreateAnnotationInput, type Doc, type Lang, type PdfPageRects, type UpdateAnnotationInput } from './api'
 import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
 import { matchAnnotationsToDoc, ZOTERO_COLORS } from './Annotations'
-import { BlockCopy, blockTools } from './BlockCopy'
+import { BlockCopy, blockTools, webFigures } from './BlockCopy'
 import { latestBookmark, loadBookmarks, stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
 import { CLOSE_DELAY, OPEN_DELAY, PreviewCard, refText, type Preview } from './HoverPreview'
@@ -229,7 +229,7 @@ export function PdfViewer({
   const [preview, setPreview] = useState<Preview | null>(null)
   const [back, setBack] = useState<Place[]>([])
   const [tools, setTools] = useState<{ region: Region; rect: Rect } | null>(null)
-  const [lightbox, setLightbox] = useState<string | null>(null)
+  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null)
   const [section, setSection] = useState<number | null>(null)
   const refIndex = useMemo(() => buildReferenceIndex(doc), [doc])
   const annMap = useMemo(() => matchAnnotationsToDoc(doc, annotations), [doc, annotations])
@@ -1114,6 +1114,16 @@ export function PdfViewer({
     }
     return p
   }, [])
+  /** Enlarges a block: the figure's own picture, or the cut from the PDF followed by the figure's pieces. */
+  const enlarge = useCallback(
+    async (block: number, picture: ((scale: number) => Promise<HTMLCanvasElement>) | null) => {
+      const own = webFigures(doc)?.get(block) ?? []
+      const cut = own.length !== 1 && picture ? [(await picture(4)).toDataURL('image/png')] : []
+      const images = [...cut, ...own]
+      if (images.length) setLightbox({ images, index: 0 })
+    },
+    [doc]
+  )
   // The translation beside the PDF copies and enlarges the same pictures.
   useEffect(() => {
     if (split || !ready || !index) return
@@ -1123,16 +1133,13 @@ export function PdfViewer({
         const region = index.regions.find(r => r.blocks.includes(block))
         return region ? async scale => cropPage(ready.pdf, region.pageIndex, (await trimmed(region)) ?? region.rect, scale) : null
       },
-      enlarge: async block => {
-        const canvas = await mine.of(block)?.(4)
-        if (canvas) setLightbox(canvas.toDataURL('image/png'))
-      },
+      enlarge: block => enlarge(block, mine.of(block)),
     }
     pdfPictures.set(mine)
     return () => {
       if (pdfPictures.get() === mine) pdfPictures.set(null)
     }
-  }, [split, ready, index, doc.id, trimmed])
+  }, [split, ready, index, doc.id, trimmed, enlarge])
   const hoverRegion = useRef<Region | null>(null)
   const pointed = useRef('')
 
@@ -1470,8 +1477,9 @@ export function PdfViewer({
             region.blocks.map(i => doc.blocks[i]!),
             doc.math,
             picture,
-            async () => setLightbox((await picture(4)).toDataURL('image/png')),
-            { docId: doc.id, indices: region.blocks }
+            () => enlarge(region.blocks[0]!, picture),
+            { docId: doc.id, indices: region.blocks },
+            webFigures(doc)?.get(region.blocks[0]!)
           )}
         />
       </div>
@@ -1604,7 +1612,7 @@ export function PdfViewer({
             : undefined
         }
       />
-      {lightbox && <FigureLightbox images={[lightbox]} index={0} onChange={() => {}} onClose={() => setLightbox(null)} />}
+      {lightbox && <FigureLightbox images={lightbox.images} index={lightbox.index} onChange={index => setLightbox(lb => (lb ? { ...lb, index } : null))} onClose={() => setLightbox(null)} />}
     </div>
   )
 }

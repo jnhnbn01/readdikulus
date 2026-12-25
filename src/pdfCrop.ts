@@ -58,5 +58,27 @@ export async function trimToInk(pdf: PDFDocumentProxy, pageIndex: number, rect: 
   ]
 }
 
+/** Longest side given to a drawing that has no pixels of its own. */
+const SVG_SIDE = 2400
+
+/** A saved picture of any format as PNG, the one format the clipboard takes, on white paper. */
+export async function pictureToPng(src: string): Promise<Blob> {
+  const img = new Image()
+  img.src = src
+  await img.decode()
+  const w = img.naturalWidth || 800
+  const h = img.naturalHeight || 600
+  const scale = src.startsWith('data:image/svg') ? SVG_SIDE / Math.max(w, h) : 1
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w * scale))
+  canvas.height = Math.max(1, Math.round(h * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('no canvas')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  return toPng(canvas)
+}
+
 export const toPng = (canvas: HTMLCanvasElement) =>
   new Promise<Blob>((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('empty picture'))), 'image/png'))

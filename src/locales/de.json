@@ -1762,5 +1762,18 @@
   "The update couldn't be verified, so it wasn't installed": "Das Update konnte nicht überprüft werden und wurde nicht installiert",
   "No newer release found": "Keine neuere Version gefunden",
   "This release has no download for this Mac": "Diese Version hat keinen Download für diesen Mac",
-  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "In den Ordner der App kann nicht geschrieben werden. Verschiebe Readdikulus nach Programme und versuche es erneut"
+  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "In den Ordner der App kann nicht geschrieben werden. Verschiebe Readdikulus nach Programme und versuche es erneut",
+  "Used for everything without a model of its own.": "Für alles ohne eigenes Modell.",
+  "Questions": "Fragen",
+  "The AI chat, notes made from answers, and explanations of selected text.": "Der KI-Chat, Notizen aus Antworten und Erklärungen zu markiertem Text.",
+  "Paper translation and the glossary.": "Übersetzung der Papers und das Glossar.",
+  "Guide and roadmap": "Leitfaden und Leseplan",
+  "The reading guide, roadmaps and summaries.": "Der Leitfaden, Lesepläne und Zusammenfassungen.",
+  "Finding a paper's code and linking it to the text.": "Den Code eines Papers finden und mit dem Text verknüpfen.",
+  "Research": "Recherche",
+  "The AI finder, comparisons, surveys and experiment plans.": "Die KI-Suche, Vergleiche, Surveys und Versuchspläne.",
+  "What the model is for": "Wofür das Modell ist",
+  "Use the default": "Standard verwenden",
+  "Same as the default": "Wie der Standard",
+  "Turn off to pick a model and reasoning effort just for this.": "Ausschalten, um dafür ein eigenes Modell und einen eigenen Denkaufwand zu wählen."
 }

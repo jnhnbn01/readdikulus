@@ -285,7 +285,7 @@ fn claude_command(
     } else {
         cmd.arg("json");
     }
-    if matches!(effort, "low" | "medium" | "high" | "max") {
+    if matches!(effort, "low" | "medium" | "high" | "xhigh" | "max") {
         cmd.args(["--effort", effort]);
     }
     // Looking something up is the only thing it may ever do, and only when that was asked for.

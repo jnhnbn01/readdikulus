@@ -11,10 +11,11 @@ import { applyPos, loadPos, posKey, readPos, takeHandoff } from './position'
 import { inline, tex } from './render'
 import { buildReferenceIndex, linkCitationsInHtml, resolveGroundedCitation, type ReferenceIndex } from './references'
 import { dragSplit, stored } from './resize'
-import { CloseIcon, ExternalIcon } from './Icons'
+import { CheckIcon, CloseIcon, ExternalIcon } from './Icons'
+import { pictureToPng } from './pdfCrop'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
-import { askAboutBlock, BlockCopy, blockTools, equationCopies, equationPictures, PaperId, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
+import { askAboutBlock, BlockCopy, blockTools, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
 import { HoverPreview } from './HoverPreview'
 import { TextMarks, usePaperMarks } from './PaperMarks'
 import { GlossaryTerms } from './GlossaryTerms'
@@ -327,11 +328,23 @@ export function FigureLightbox({
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [images.length, index, onChange, onClose])
+  const [copied, setCopied] = useState<number | null>(null)
+  useEffect(() => {
+    if (copied === null) return
+    const timer = window.setTimeout(() => setCopied(null), 1400)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  const copy = async () => {
+    if (await copyPicture(pictureToPng(images[index]!))) setCopied(index)
+  }
 
   return (
     <div className="lightbox-back" onClick={e => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
       <button type="button" className="lightbox-close" onClick={onClose} aria-label={t('Close')}>
         <CloseIcon size={12} />
+      </button>
+      <button type="button" className="lightbox-close lightbox-copy" onClick={() => void copy()} title={t('Copy as an image')} aria-label={t('Copy as an image')}>
+        {copied === index ? <CheckIcon size={15} /> : <OptionIcon icon="image" />}
       </button>
       {images.length > 1 && (
         <button
@@ -397,6 +410,7 @@ const BlockView = memo(function BlockView({
   onZoomImage: (images: string[], index: number) => void
 }) {
   const paperId = useContext(PaperId)
+  const web = useContext(WebFigures)
   switch (block.kind) {
     case 'heading': {
       const refBlock = refIndex.byBlockIndex.get(blockIndex)
@@ -490,7 +504,12 @@ const BlockView = memo(function BlockView({
           <SideTools block={block} blockIndex={blockIndex} math={math} />
           <BlockCopy
             title={t('Figure')}
-            options={[]}
+            // One in several pieces is copied piece by piece, enlarged.
+            options={
+              block.images.length === 1 && (!web || web.has(blockIndex))
+                ? [{ label: t('Image'), icon: 'image', title: t('Copy as an image'), run: () => copyPicture(pictureToPng(block.images[0]!)) }]
+                : []
+            }
             ask={{
               label: t('Ask AI about this figure'),
               run: () =>
@@ -638,11 +657,12 @@ export const SidePictures = createContext<PdfPictures | 'none' | null>(null)
 function SideTools({ block, blockIndex, math }: { block: Block; blockIndex: number; math: string[] }) {
   const pictures = useContext(SidePictures)
   const paperId = useContext(PaperId)
+  const web = useContext(WebFigures)
   if (!pictures) return null
   const from = pictures === 'none' ? null : pictures
   return (
     <div className="side-tools">
-      <BlockCopy {...blockTools([block], math, from?.of(blockIndex) ?? null, async () => from?.enlarge(blockIndex), paperId ? { docId: paperId, indices: [blockIndex] } : null)} />
+      <BlockCopy {...blockTools([block], math, from?.of(blockIndex) ?? null, async () => from?.enlarge(blockIndex), paperId ? { docId: paperId, indices: [blockIndex] } : null, web?.get(blockIndex))} />
     </div>
   )
 }
@@ -1709,6 +1729,7 @@ export function Reader({
 
   return (
     <PaperId.Provider value={doc.id}>
+    <WebFigures.Provider value={webFigures(doc)}>
     <div
       className={`reader${swapped ? ' swapped' : ''}${cols === 'both' ? '' : ` only-${cols}`}${pane !== 'single' ? ' in-split-pane' : ''}`}
       ref={root}
@@ -1826,6 +1847,7 @@ export function Reader({
         />
       )}
     </div>
+    </WebFigures.Provider>
     </PaperId.Provider>
   )
 }

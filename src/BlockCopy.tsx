@@ -1,11 +1,11 @@
 import { askForCode, CODE_ICON, useHasCode } from './aids'
 import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, errorText, type Block } from './api'
+import { api, errorText, isWebReading, type Block, type Doc } from './api'
 import { copyText } from './clipboard'
 import { CheckIcon } from './Icons'
 import { t, useT } from './i18n'
 import { Logo, type LogoId } from './logos'
-import { toPng } from './pdfCrop'
+import { pictureToPng, toPng } from './pdfCrop'
 
 /** Table rows as GitHub Markdown; the first row is the header. Pipes and line breaks are escaped. */
 export function tableToMarkdown(rows: string[][], math: string[]): string {
@@ -158,7 +158,7 @@ const useAskLogo = () =>
     () => askLogo
   )
 
-function OptionIcon({ icon }: { icon: 'image' | 'enlarge' }) {
+export function OptionIcon({ icon }: { icon: 'image' | 'enlarge' }) {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {icon === 'image' ? (
@@ -244,6 +244,38 @@ export function BlockCopy({ options, title, ask, code, icons = false }: { option
 
 /** The paper the blocks below belong to. */
 export const PaperId = createContext<string | null>(null)
+/** That paper's own figure pictures (see `webFigures`). */
+export const WebFigures = createContext<WebPictures | null>(null)
+
+/** Copies a picture that is still being made: WebKit only allows the copy inside the click, so the promise goes in as it is. */
+export async function copyPicture(png: Promise<Blob>): Promise<boolean> {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The pictures of each figure, by block index. */
+type WebPictures = ReadonlyMap<number, string[]>
+const webFigureCache = new WeakMap<Doc, WebPictures>()
+
+/**
+ * The figures' own pictures from the paper's web version; null for a paper read from its PDF, and for one
+ * whose pictures haven't been checked yet (`Doc.pictures`).
+ */
+export function webFigures(doc: Doc): WebPictures | null {
+  if (!isWebReading(doc) || !doc.pictures) return null
+  const known = webFigureCache.get(doc)
+  if (known) return known
+  const out = new Map<number, string[]>()
+  doc.blocks.forEach((b, i) => {
+    if (b.kind === 'figure' && b.images.length && b.images.every(s => s.startsWith('data:'))) out.set(i, b.images)
+  })
+  webFigureCache.set(doc, out)
+  return out
+}
 
 /** Copies text that is still being made. WebKit only allows it when the promise is handed over inside the click. */
 async function copyLater(text: Promise<string>): Promise<boolean> {
@@ -301,14 +333,7 @@ export function equationCopies(blocks: Block[], from: { docId: string; indices: 
       label: t('Image'),
       icon: 'image',
       title: t('Copy as an image'),
-      run: async () => {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': fetch(image).then(r => r.blob()) })])
-          return true
-        } catch {
-          return false
-        }
-      },
+      run: () => copyPicture(pictureToPng(image)),
     },
   ]
 }
@@ -318,16 +343,20 @@ export const equationPictures = (blocks: Block[]) => blocks.flatMap(b => (b.kind
 
 /**
  * What can be done with a figure, a table or equations shown from the PDF. `picture` draws it at a
- * scale; without one it can't be copied as an image or enlarged.
+ * scale; without one it can't be enlarged. `pieces`: the figure's pictures in the web version, if any.
+ * A figure that is one such picture is copied from there, since the place found for it in the PDF can
+ * be a little off. One in several pieces is cut from the PDF, the only place that has them laid out.
  */
 export function blockTools(
   blocks: Block[],
   math: string[],
   picture: ((scale: number) => Promise<HTMLCanvasElement>) | null,
   enlarge: () => Promise<void>,
-  from: { docId: string; indices: number[] } | null
+  from: { docId: string; indices: number[] } | null,
+  pieces: string[] = []
 ): Parameters<typeof BlockCopy>[0] {
   const first = blocks[0]!
+  const whole = pieces.length === 1 ? pieces[0]! : null
   const tex = blocks.flatMap(b => (b.kind === 'equation' ? b.tex : []))
   const caption = first.kind === 'figure' || first.kind === 'table' ? (first.caption?.sentences.join(' ').trim() ?? '') : ''
   const options: CopyOption[] =
@@ -340,21 +369,15 @@ export function blockTools(
             { label: 'CSV', text: () => tableToCsv(first.rows, math) },
           ]
         : []
-  if (picture) {
+  const fromPdf = picture && (() => picture(4).then(toPng))
+  if (whole || fromPdf)
     options.push({
       label: t('Image'),
       icon: 'image',
       title: t('Copy as an image'),
-      run: async () => {
-        try {
-          // The promise goes in as it is: WebKit only allows the copy inside the click.
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture(4).then(toPng) })])
-          return true
-        } catch {
-          return false
-        }
-      },
+      run: () => copyPicture(whole ? pictureToPng(whole).catch(e => (fromPdf ? fromPdf() : Promise.reject(e))) : fromPdf!()),
     })
+  if (picture) {
     if (first.kind !== 'equation')
       options.push({
         label: t('Enlarge'),
@@ -409,7 +432,7 @@ export function blockTools(
         askAboutBlock({
           question: t('Explain this figure: what it shows, how to read it, and what it means for the paper.'),
           quote: caption || t('(figure without a caption)'),
-          images: picture ? [(await picture(2.5)).toDataURL('image/png')] : first.kind === 'figure' ? first.images : [],
+          images: whole ? [whole] : picture ? [(await picture(2.5)).toDataURL('image/png')] : first.kind === 'figure' ? first.images : [],
         }),
     },
   }

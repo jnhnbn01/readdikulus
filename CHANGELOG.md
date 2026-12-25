@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.8
+- **A Model for Each Kind of Work**: questions, translation, guide and roadmap, code and research can each have a model and reasoning effort of their own in Settings → Model. Whatever you leave alone follows the default.
+- **The Model Menu Follows the AI You Are Using**: the menu in the top bar shows the model of the open tab (Translation, AI, Guide or Code), and its row of icons switches between the kinds of work.
+- **Cleaner Figure Copies**: for a paper that has a web version, copying, enlarging or asking about a figure in the PDF view uses the web version's picture instead of cutting it out of the page. A figure made of several pictures is still cut from the page. The enlarged view has a copy button too.
+- **Fixed, Pictures With the Wrong Figure**: in papers with algorithm boxes or other figures without a picture, the app could put the pictures of later figures one place too early, in the HTML view as well. Papers you already have are checked against arXiv and corrected once, when you open them online. Figures with a row of labels under them no longer lose their picture.
+- **Fixed, Reasoning Effort**: switching to a model without the chosen level now picks the nearest lower one instead of going back to the default, and quick changes no longer undo each other. Claude CLI offers Extra high, Codex offers the levels each model really has, and Antigravity's Orchestrator, which takes no level, no longer fails when one was set.
+- **Fixed**: the right sidebar can no longer be made so narrow that its tabs lie under the close button, at any text size.
+- **Fixed**: copying an equation as an image.
+
 ## 1.3.7.1
 - **Zotero Highlights No Longer Go Missing**: a paper with several PDFs in Zotero, as after merging duplicates, showed only the highlights of one of them. Now those of all its PDFs appear, and new ones go to the PDF you already mark in Zotero.
 - **Follows a PDF You Remove in Zotero**: when the PDF a paper was linked to is deleted there, the paper moves to the one that is left. Papers linked to no PDF at all find theirs again.

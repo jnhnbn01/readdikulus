@@ -1,7 +1,7 @@
 import { Glyph, type GlyphName } from './Glyph'
 import { useUpdate, watchForUpdates } from './update'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api, arxivDocId, arxivIdOf, errorText, isOldPdfReading, looksLikeArxivId, looksLikePaperLink, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Meta, type Mode, type PaperNote, type PaperResource, type PromptId, type RefCard, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
+import { api, arxivDocId, arxivIdOf, errorText, isOldPdfReading, looksLikeArxivId, looksLikePaperLink, wantsPictures, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Role, type RoleOrMain, type Meta, type Mode, type PaperNote, type PaperResource, type PromptId, type RefCard, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
 import { createPortal } from 'react-dom'
 import { Reader, type Cols } from './Reader'
 import { SearchResults, type SearchState } from './Search'
@@ -156,6 +156,8 @@ const TR_SIDE_KEY = 'readdikulus.trSideWidth'
 const nothing = () => {}
 const TR_SIDE_W = 400
 const TR_SIDE_MIN = 260
+/** Around the tabs in its head: the padding, the gap and the close button. */
+const TR_HEAD_REST = 12 + 6 + 26 + 8
 /** It can take half the window, as long as the paper keeps this much. */
 const TR_SIDE_MAX = 4000
 const PAPER_BESIDE_MIN_W = 340
@@ -353,6 +355,7 @@ type PaperView = 'reader' | 'roadmap' | 'pdf'
 type RightTab = 'translation' | 'ai' | 'guide' | 'code'
 const SIDE_TABS = ['library', 'outline', 'notes'] as const
 const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code' }
+const RIGHT_TAB_ROLE: Record<RightTab, Role> = { translation: 'translate', ai: 'ask', guide: 'guide', code: 'code' }
 const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Guide', code: 'Code' }
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 const AI_CHAT_KEY = 'readdikulus.aiChat.v1'
@@ -1016,6 +1019,9 @@ export function App() {
   const app = useRef<HTMLDivElement>(null)
   // The translation beside the PDF is read, not glanced at: it has a width of its own.
   const [trSideW, setTrSideW] = useState(() => stored(TR_SIDE_KEY, TR_SIDE_W, TR_SIDE_MIN, TR_SIDE_MAX))
+  /** As narrow as the right sidebar gets: its tabs and the close button stay side by side. */
+  const [tabsW, setTabsW] = useState(0)
+  const trMin = Math.max(TR_SIDE_MIN, tabsW + TR_HEAD_REST)
   const [sideW, setSideW] = useState(() => stored('openpaper.sideWidth', SIDE_W, SIDE_MIN, SIDE_MAX))
   const [folded, setFolded] = useState(() => localStorage.getItem('openpaper.sideFolded') === '1')
   const fold = (f: boolean) => {
@@ -1079,7 +1085,7 @@ export function App() {
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
-    const max = sideMaxFor(window.innerWidth, rightShown ? TR_SIDE_MIN : 0)
+    const max = sideMaxFor(window.innerWidth, rightShown ? trMin : 0)
     let w = sideWNow
     let fold = false
     dragSplit(
@@ -1129,7 +1135,7 @@ export function App() {
     dragSplit(
       e,
       x => {
-        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(window.innerWidth - x)))
+        w = Math.min(trMax, Math.max(trMin, Math.round(window.innerWidth - x)))
         el.style.setProperty('--right-panels-w', `${w}px`)
       },
       () => {
@@ -1207,7 +1213,7 @@ export function App() {
 
   // Translation and AI search need a working model backend (Claude Code by default); say so up
   // front instead of on first use.
-  const [llm, setLlm] = useState<LlmStatus | null>(null)
+  const [llms, setLlms] = useState<Partial<Record<RoleOrMain, LlmStatus>>>({})
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null)
   const [settingsPrompt, setSettingsPrompt] = useState<PromptId>('translation')
   const [promptFeedbackTarget, setPromptFeedbackTarget] = useState<'left' | 'right' | null>(null)
@@ -1222,7 +1228,7 @@ export function App() {
     if (!inTauri) return
     void api.setWindowAppearance(initialTheme() === 'dark').catch(() => {})
   }, [])
-  const checkLlm = useCallback(() => void api.llmStatus().then(setLlm).catch(() => {}), [])
+  const checkLlm = useCallback(() => void api.llmStatuses().then(setLlms).catch(() => {}), [])
   useEffect(() => {
     void checkLlm()
     window.addEventListener('focus', checkLlm)
@@ -1611,6 +1617,23 @@ export function App() {
   /** The chat is in the right sidebar: opening it in the dock as well would show it twice. */
   const aiSide = rightShown && rightTabNow === 'ai'
   const { open: dockChat, setOpen: setDockChat } = assistant
+  /** What the AI on screen does, so the model in the top bar is the one that answers there. */
+  const aiRole: Role =
+    dockChat || aiSide
+      ? 'ask'
+      : view === 'doc'
+        ? rightShown
+          ? RIGHT_TAB_ROLE[rightTabNow]
+          : paperView === 'roadmap'
+            ? 'guide'
+            : 'ask'
+        : view === 'zotero'
+          ? 'ask'
+          : 'research'
+  /** A role without a model of its own uses the main one. */
+  const llmKey: RoleOrMain = llms[aiRole] ? aiRole : ''
+  const llm = llms[llmKey] ?? null
+  const askLlm = llms.ask ?? llms[''] ?? null
   useLayoutEffect(() => {
     if (!aiSide || !dockChat) return
     setDockChat(false)
@@ -1651,11 +1674,11 @@ export function App() {
     const to = view === 'doc' && doc && stepGuide(doc.id, lang, by)
     if (to) jumpInPaper(to)
   }
-  const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? TR_SIDE_MIN : 0))
+  const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? trMin : 0))
   /** Room for the PDF and the translation together. */
   const paperW = winW - 60 - (sideHidden ? 0 : sideWNow)
-  const trMax = Math.max(TR_SIDE_MIN, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
-  const trWShown = Math.min(trSideW, trMax)
+  const trMax = Math.max(trMin, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
+  const trWShown = Math.min(Math.max(trSideW, trMin), trMax)
   const [activeBlock, setActiveBlock] = useState<number | null>(null)
   const [customLayouts, setCustomLayouts] = useState<LayoutPreset[]>(loadCustomLayouts)
   const togglePinRef = useRef<(id: number) => void>(() => {})
@@ -2151,12 +2174,17 @@ export function App() {
     if (!watchBackup) return
     const timer = window.setInterval(() => {
       void api
-        .llmBackup()
-        .then(b => setLlm(prev => (prev && JSON.stringify(prev.backup) !== JSON.stringify(b) ? { ...prev, backup: b } : prev)))
+        .llmBackup(llmKey)
+        .then(b =>
+          setLlms(all => {
+            const prev = all[llmKey]
+            return prev && JSON.stringify(prev.backup) !== JSON.stringify(b) ? { ...all, [llmKey]: { ...prev, backup: b } } : all
+          })
+        )
         .catch(() => {})
     }, 4000)
     return () => window.clearInterval(timer)
-  }, [watchBackup])
+  }, [watchBackup, llmKey])
 
   const [reloadingDoc, setReloadingDoc] = useState(false)
   const [dockPop, setDockPop] = useState<{ kind: 'refresh' | 'cite'; side: 'left' | 'right'; anchorX: number } | null>(null)
@@ -2387,14 +2415,10 @@ export function App() {
       setOtherHas(other.running || Object.keys(other.units).length > 0)
       setStatus(s)
       setTr(s.units)
-      // If figure or table images were previously cleared from cache, re-fetch them smoothly in the background.
+      // Pictures that were cleared from the cache, or may be with the wrong figure, are fetched in the background.
       if (
         !restoredFigsRef.current.has(id) &&
-        d.blocks.some(
-          b =>
-            (b.kind === 'figure' && b.images.length === 0) ||
-            (b.kind === 'table' && b.rows.some(r => r.some(c => c.includes('⟦IMG:⟧'))))
-        )
+        wantsPictures(d)
       ) {
         restoredFigsRef.current.add(id)
         void api
@@ -3368,9 +3392,13 @@ export function App() {
   }, [])
   const problems = useMemo<Problem[]>(() => {
     const out: Problem[] = []
-    if (llm?.problem)
+    // Two kinds of work on the same backend have the same problem: said once.
+    const seen = new Set<string>()
+    for (const [role, llm] of Object.entries(llms)) {
+      if (!llm?.problem || seen.has(`${llm.label}:${llm.problem}`)) continue
+      seen.add(`${llm.label}:${llm.problem}`)
       out.push({
-        id: 'llm',
+        id: `llm${role}`,
         severity: llm.backup ? 'warning' : 'error',
         message:
           llm.problem === 'missing'
@@ -3386,6 +3414,7 @@ export function App() {
         actionLabel: t('Open settings'),
         onAction: () => setSettingsTab('model'),
       })
+    }
     if (doc && status?.error) out.push({ id: 'tr-error', severity: 'error', message: tError(status.error), detail: doc.title })
     if (doc && status && !status.running && status.total > 0 && status.done < status.total) {
       const missing = doc.blocks.reduce((n, b) => (b.kind === 'para' || b.kind === 'heading' ? n + (tr[String(b.unit.id)] ? 0 : 1) : n), 0)
@@ -3403,7 +3432,7 @@ export function App() {
       out.push({ id: 'zotero-offline', severity: 'info', message: t('{n} Zotero changes waiting to sync', { n: offlineQueue.pending }) })
     if (error) out.push({ id: 'error', severity: 'error', message: error })
     return out
-  }, [llm, doc, status, tr, offlineQueue.syncError, offlineQueue.pending, offlineQueue.online, error])
+  }, [llms, doc, status, tr, offlineQueue.syncError, offlineQueue.pending, offlineQueue.online, error])
   const titleOf = useCallback((id: string) => papers.find(p => p.id === id)?.title ?? reading[id]?.title ?? null, [papers, reading])
   const quickPapers = useMemo(() => {
     const byId = new Map(papers.map(p => [p.id, p]))
@@ -3659,7 +3688,7 @@ export function App() {
   // Compact column labels for the dock: the source is English; the translation shows the target code.
   const langCode = (lang.split(/[-_]/)[0] || lang).toUpperCase()
   const remaining = total - translated
-  const activeLogo = modelLogo(llm?.backup ?? llm)
+  const activeLogo = modelLogo(askLlm?.backup ?? askLlm)
   useEffect(() => setAskLogo(activeLogo), [activeLogo])
 
   const [theme, setTheme] = useState<Theme>(initialTheme)
@@ -3917,7 +3946,7 @@ export function App() {
             <SearchIcon />
             <kbd>{shortcut('K')}</kbd>
           </button>
-          <QuickModelMenu status={llm} onOpenSettings={() => setSettingsTab('model')} onChanged={checkLlm} />
+          <QuickModelMenu status={llm} role={aiRole} onOpenSettings={() => setSettingsTab('model')} onChanged={checkLlm} />
           {view === 'doc' && doc && (
             <button
               type="button"
@@ -4920,7 +4949,7 @@ export function App() {
                   }}
                 />
                 <div className="tr-shell-head">
-                  <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' ? 'AI' : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
+                  <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' ? 'AI' : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} onWidth={setTabsW} />
                   <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
                     <CloseIcon size={12} />
                   </button>
@@ -4931,7 +4960,7 @@ export function App() {
                     ask={assistant}
                     keeper={keeper}
                     docTitle={doc.title}
-                    modelLogoId={modelLogo(llm?.backup ?? llm)}
+                    modelLogoId={modelLogo(askLlm?.backup ?? askLlm)}
                     onJumpRef={refLabel => {
                       showPaper()
                       setJumpTo(prev => ({ id: `ref:${refLabel}`, seq: (prev?.seq ?? 0) + 1 }))
@@ -5895,7 +5924,7 @@ export function App() {
             <FloatingAssistant
               ask={assistant}
               docTitle={shownDoc?.title ?? null}
-              modelLogoId={modelLogo(llm?.backup ?? llm)}
+              modelLogoId={modelLogo(askLlm?.backup ?? askLlm)}
               onJumpRef={
                 shownDoc
                   ? refLabel => {

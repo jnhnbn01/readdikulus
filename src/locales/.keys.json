@@ -1762,5 +1762,18 @@
   "The update couldn't be verified, so it wasn't installed": "ui",
   "No newer release found": "ui",
   "This release has no download for this Mac": "ui",
-  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "ui"
+  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "ui",
+  "Used for everything without a model of its own.": "ui",
+  "Questions": "ui",
+  "The AI chat, notes made from answers, and explanations of selected text.": "ui",
+  "Paper translation and the glossary.": "ui",
+  "Guide and roadmap": "ui",
+  "The reading guide, roadmaps and summaries.": "ui",
+  "Finding a paper's code and linking it to the text.": "ui",
+  "Research": "ui",
+  "The AI finder, comparisons, surveys and experiment plans.": "ui",
+  "What the model is for": "ui",
+  "Use the default": "ui",
+  "Same as the default": "ui",
+  "Turn off to pick a model and reasoning effort just for this.": "ui"
 }

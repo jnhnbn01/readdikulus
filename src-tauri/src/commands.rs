@@ -80,9 +80,9 @@ impl AppState {
         })
     }
 
-    /// The model backend chosen in Model settings.
-    pub fn backend(&self) -> Result<llm::Backend, String> {
-        llm::backend(&self.llm.settings(), &self.llm)
+    /// The model backend chosen in Model settings for a kind of work (see [`llm::ROLES`]).
+    pub fn backend(&self, role: &str) -> Result<llm::Backend, String> {
+        llm::backend(&self.llm.settings().for_role(role), &self.llm)
     }
 
     /// The translation jobs. A worker that panicked while holding the lock must not take every
@@ -220,9 +220,9 @@ pub async fn arxiv_search(query: String, start: usize) -> Result<search::Page, S
 
 /// Whether the chosen model backend can run (installed, logged in, key and model set).
 #[tauri::command]
-pub async fn llm_status(state: State<'_, Arc<AppState>>) -> Result<llm::Status, String> {
+pub async fn llm_status(state: State<'_, Arc<AppState>>, role: Option<String>) -> Result<llm::Status, String> {
     let state = state.inner().clone();
-    blocking(move || Ok(llm::status(&state.llm.settings(), &state.llm))).await
+    blocking(move || Ok(llm::status(&settings_for(&state, &role), &state.llm))).await
 }
 
 #[derive(Serialize)]
@@ -242,6 +242,23 @@ pub struct LlmSettings {
     presets: Vec<PresetInfo>,
     /// Last four characters of each saved key, by slot. The keys themselves never leave Rust.
     key_hints: HashMap<String, String>,
+}
+
+/// The status of the main choice (under `""`) and of every role with a model of its own.
+#[tauri::command]
+pub async fn llm_statuses(state: State<'_, Arc<AppState>>) -> Result<HashMap<String, llm::Status>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let s = state.llm.settings();
+        let roles = std::iter::once(String::new()).chain(s.roles.keys().cloned());
+        Ok(roles.map(|r| (r.clone(), llm::status(&s.for_role(&r), &state.llm))).collect())
+    })
+    .await
+}
+
+/// The settings as `role` uses them; those of the main choice without one.
+fn settings_for(state: &AppState, role: &Option<String>) -> llm::Settings {
+    state.llm.settings().for_role(role.as_deref().unwrap_or(""))
 }
 
 fn llm_settings_now(state: &AppState) -> LlmSettings {
@@ -288,6 +305,9 @@ pub fn llm_set_settings(
         .into_iter()
         .filter(|slot| settings.with_slot(slot).is_some() && seen.insert(slot.clone()))
         .collect();
+    let mut roles = std::mem::take(&mut settings.roles);
+    roles.retain(|role, c| llm::ROLES.contains(&role.as_str()) && settings.with_slot(&c.slot).is_some());
+    settings.roles = roles;
     state.llm.save_settings(&settings)?;
     state.llm.reset_switch();
     Ok(llm_settings_now(&state))
@@ -295,14 +315,14 @@ pub fn llm_set_settings(
 
 /// The backup answering calls for now, if the chosen backend stopped. Cheap: no CLI checks.
 #[tauri::command(async)]
-pub fn llm_backup(state: State<'_, Arc<AppState>>) -> Option<llm::Backup> {
-    state.llm.serving(&state.llm.settings())
+pub fn llm_backup(state: State<'_, Arc<AppState>>, role: Option<String>) -> Option<llm::Backup> {
+    state.llm.serving(&settings_for(&state, &role))
 }
 
 /// Saves (or with an empty `key`, removes) the API key of the current choice.
 #[tauri::command]
-pub fn llm_set_key(state: State<'_, Arc<AppState>>, key: String) -> Result<LlmSettings, String> {
-    let slot = state.llm.settings().slot();
+pub fn llm_set_key(state: State<'_, Arc<AppState>>, key: String, role: Option<String>) -> Result<LlmSettings, String> {
+    let slot = settings_for(&state, &role).slot();
     state
         .llm
         .set_key(&slot, Some(key.as_str()).filter(|k| !k.trim().is_empty()))?;
@@ -311,9 +331,9 @@ pub fn llm_set_key(state: State<'_, Arc<AppState>>, key: String) -> Result<LlmSe
 
 /// Models the current API endpoint lists. Empty for the CLIs.
 #[tauri::command]
-pub async fn llm_models(state: State<'_, Arc<AppState>>) -> Result<Vec<llm::ModelOption>, String> {
+pub async fn llm_models(state: State<'_, Arc<AppState>>, role: Option<String>) -> Result<Vec<llm::ModelOption>, String> {
     let state = state.inner().clone();
-    blocking(move || llm::models(&state.llm.settings(), &state.llm)).await
+    blocking(move || llm::models(&settings_for(&state, &role), &state.llm)).await
 }
 
 #[derive(Serialize)]
@@ -325,10 +345,10 @@ pub struct LlmTest {
 
 /// One tiny call through the chosen backend (never a backup), to check the whole path works.
 #[tauri::command]
-pub async fn llm_test(state: State<'_, Arc<AppState>>) -> Result<LlmTest, String> {
+pub async fn llm_test(state: State<'_, Arc<AppState>>, role: Option<String>) -> Result<LlmTest, String> {
     let state = state.inner().clone();
     blocking(move || {
-        let backend = llm::backend_one(&state.llm.settings(), &state.llm)?;
+        let backend = llm::backend_one(&settings_for(&state, &role), &state.llm)?;
         let started = std::time::Instant::now();
         let reply = backend.complete(
             "Reply with the single word OK.",
@@ -357,7 +377,7 @@ pub async fn ai_recommend(
     let roadmap = mode.as_deref() == Some("roadmap");
     blocking(move || {
         let _usage = crate::usage::scope(None, if roadmap { "roadmap" } else { "search" });
-        recommend::recommend(&state.backend()?, &request, &history, lang, roadmap)
+        recommend::recommend(&state.backend("research")?, &request, &history, lang, roadmap)
     })
     .await
 }
@@ -391,7 +411,7 @@ pub async fn answer_note(
     let state = state.inner().clone();
     blocking(move || {
         let _usage = crate::usage::scope(doc_id.as_deref(), "note");
-        ask::note(&state.backend()?, &passage, &before, &question, &answer, lang)
+        ask::note(&state.backend("ask")?, &passage, &before, &question, &answer, lang)
     })
     .await
 }
@@ -407,7 +427,7 @@ pub async fn gloss_selection(
     let state = state.inner().clone();
     blocking(move || {
         let _usage = crate::usage::scope(None, "gloss");
-        ask::gloss(&state.backend()?, &text, &context, lang)
+        ask::gloss(&state.backend("ask")?, &text, &context, lang)
     })
     .await
 }
@@ -469,7 +489,7 @@ pub async fn equation_tex(state: State<'_, Arc<AppState>>, doc_id: String, block
         };
         let picture = crate::llm::ImageInput::from_data_url(image).ok_or("Couldn't read the picture of this equation")?;
         let _usage = crate::usage::scope(Some(&doc_id), "equation");
-        let lines = vec![ask::read_equation(&state.backend()?, &picture, &tex.join(" "), &AtomicBool::new(false))?];
+        let lines = vec![ask::read_equation(&state.backend("ask")?, &picture, &tex.join(" "), &AtomicBool::new(false))?];
         state.library.set_equation_tex(&doc_id, block, image, &lines)?;
         Ok(lines)
     })
@@ -495,7 +515,7 @@ pub async fn guide_make(state: State<'_, Arc<AppState>>, doc_id: String, lang: L
     blocking(move || {
         let doc = state.library.doc(&doc_id)?;
         let _usage = crate::usage::scope(Some(&doc_id), "guide");
-        let guide = crate::guide::make(&state.backend()?, &doc, lang, running.cancel())?;
+        let guide = crate::guide::make(&state.backend("guide")?, &doc, lang, running.cancel())?;
         state.library.set_guide(&doc_id, lang, &guide)?;
         Ok(guide)
     })
@@ -560,7 +580,7 @@ pub async fn code_make(
             let _ = on_step.send(s.to_string());
         };
         let (name, at) = crate::codelink::address(&repo)?;
-        let backend = state.backend()?;
+        let backend = state.backend("code")?;
         step("download");
         let repo = coderepo::download(&name, &at, running.cancel())?;
         let map = crate::codelink::make(&backend, &doc, &repo, lang, running.cancel(), step)?;
@@ -588,7 +608,7 @@ pub async fn code_search_repo(
     blocking(move || {
         let _usage = crate::usage::scope(Some(&doc_id), "code");
         let doc = state.library.doc(&doc_id)?;
-        crate::codefind::find(|| state.backend(), &doc, lang, web_only, running.cancel(), |s| {
+        crate::codefind::find(|| state.backend("code"), &doc, lang, web_only, running.cancel(), |s| {
             let _ = on_step.send(s.to_string());
         })
     })
@@ -604,7 +624,7 @@ pub async fn code_find(state: State<'_, Arc<AppState>>, doc_id: String, key: Str
         let _usage = crate::usage::scope(Some(&doc_id), "code");
         let doc = state.library.doc(&doc_id)?;
         let repo = code_repo(&state, &doc_id, &code_map(&state, &doc_id, lang)?, running.cancel())?;
-        let link = crate::codelink::find(&state.backend()?, &doc, &repo, &key, lang, running.cancel())?;
+        let link = crate::codelink::find(&state.backend("code")?, &doc, &repo, &key, lang, running.cancel())?;
         let map = state.library.change_code(&doc_id, lang, |m| {
             // The link's place is one in the paper as it is now.
             *m = crate::codelink::fit(m.clone(), &doc);
@@ -624,7 +644,7 @@ pub async fn code_walk(state: State<'_, Arc<AppState>>, doc_id: String, key: Str
         let _usage = crate::usage::scope(Some(&doc_id), "code");
         let doc = state.library.doc(&doc_id)?;
         let map = code_map(&state, &doc_id, lang)?;
-        let steps = crate::codelink::walk(&state.backend()?, &doc, &map, &key, lang, running.cancel())?;
+        let steps = crate::codelink::walk(&state.backend("code")?, &doc, &map, &key, lang, running.cancel())?;
         let at = map.links.iter().find(|l| l.at.key == key).map(|l| (l.at.text.clone(), l.path.clone(), l.from));
         let map = state.library.change_code(&doc_id, lang, |m| {
             if let Some(l) = m.links.iter_mut().find(|l| at.as_ref().is_some_and(|(t, p, f)| *t == l.at.text && *p == l.path && *f == l.from)) {
@@ -695,7 +715,7 @@ pub async fn library_ask(
     blocking(move || {
         let _usage = crate::usage::scope(None, "library");
         let sources = library_excerpts(&state, &question, lang);
-        let backend = state.backend()?;
+        let backend = state.backend("ask")?;
         let reply = ask::ask_library_stream(&backend, &sources, &question, &history, lang, running.cancel(), |d| {
             let _ = on_event.send(AskEvent::Delta { text: d.to_string() });
         })?;
@@ -806,7 +826,7 @@ pub fn ask_paper_stream(
     let ann = doc_id
         .map(|id| paper_annotation_snippets(state, id))
         .unwrap_or_default();
-    let backend = state.backend()?;
+    let backend = state.backend("ask")?;
     let reply = ask::ask_stream(
         &backend,
         doc.as_deref(),
@@ -854,7 +874,7 @@ pub async fn paper_roadmap(
         }
         let _usage = crate::usage::scope(Some(&doc_id), "roadmap");
         let doc = state.library.doc(&doc_id)?;
-        let made = roadmap::build(&state.backend()?, &doc, lang, |step| {
+        let made = roadmap::build(&state.backend("guide")?, &doc, lang, |step| {
             let _ = on_event.send(RoadmapEvent::Step { step });
         })?;
         state.library.set_roadmap(&doc_id, lang, &made)?;
@@ -905,7 +925,7 @@ pub fn summarize(
         .doc(doc_id)
         .map_err(|_| "Couldn't find the paper".to_string())?;
     let ann = paper_annotation_snippets(state, doc_id);
-    let reply = ask::summarize_stream(&state.backend()?, &doc, &ann, lang, cancel, on_delta)?;
+    let reply = ask::summarize_stream(&state.backend("guide")?, &doc, &ann, lang, cancel, on_delta)?;
     state.library.set_summary(doc_id, lang, &reply)?;
     Ok(SummaryReply {
         reply,
@@ -968,13 +988,12 @@ pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), Strin
 /// Opens the page where the user creates an API key for the chosen backend.
 #[tauri::command]
 pub fn llm_open_key_page(
+    role: Option<String>,
     app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let page = state
-        .llm
-        .settings()
+    let page = settings_for(&state, &role)
         .key_page()
         .ok_or_else(|| "This service has no key page".to_string())?;
     app.opener()
@@ -1153,7 +1172,7 @@ pub fn start_translation(
     lang: Lang,
     redo: bool,
 ) -> Result<(), String> {
-    let backend = state.backend()?;
+    let backend = state.backend("translate")?;
     let doc = state.library.doc(&id)?;
     let have = state.library.translations(&id, mode, lang);
     let all_units = doc.units();
@@ -2172,7 +2191,7 @@ pub async fn ai_compare_papers(
     let running = ask::Running::start(request);
     blocking(move || {
         let _usage = crate::usage::scope(None, "compare");
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         let mut inputs: Vec<ask::ComparePaperInput> = Vec::with_capacity(papers.len());
         for p in papers.into_iter().take(6) {
             let text = match state.library.doc(&p.id) {
@@ -2270,7 +2289,7 @@ pub async fn glossary_extract(
     blocking(move || {
         let _usage = crate::usage::scope(Some(&doc_id), "glossary");
         let doc = state.library.doc(&doc_id)?;
-        let backend = state.backend()?;
+        let backend = state.backend("translate")?;
         let sample = ask::doc_digest(&doc);
         let extracted = translate::extract_glossary(&backend, &doc.title, &sample, lang)?;
         state.library.set_glossary(&doc_id, lang, &extracted)?;
@@ -2300,7 +2319,7 @@ pub async fn translation_retry_unit(
             .ok_or_else(|| "Paragraph not found".to_string())?;
         let headings = doc.heading_ids();
         let glossary = state.library.glossary(&id, lang);
-        let backend = state.backend()?;
+        let backend = state.backend("translate")?;
         let mut session = llm::WorkerSession::new(&backend);
         let cancel = AtomicBool::new(false);
         let out = translate::translate_batch_with_glossary(
@@ -2553,7 +2572,7 @@ pub async fn prompt_revise(
 ) -> Result<prompts::PromptRevision, String> {
     let state = state.inner().clone();
     blocking(move || {
-        let backend = state.backend()?;
+        let backend = state.backend("")?;
         prompts::revise_with_agent(id, &feedback, lang, &backend)
     })
     .await
@@ -2651,7 +2670,7 @@ pub async fn matrix_extract_row(
             .library
             .doc(&doc_id)
             .map_err(|_| "Paper is not downloaded locally yet — open it once first".to_string())?;
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         matrix::extract_row(&backend, &doc, &columns, lang)
     })
     .await
@@ -2808,7 +2827,7 @@ pub async fn synthesis_draft(
         let prefer_tables = matches!(kind_str, "experiment" | "analysis" | "review");
         let papers = gather_paper_contexts(&state, &paper_ids, prefer_tables);
         let snippets = gather_evidence_snippets(&state, &paper_ids);
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         synthesis::draft_with_agent(
             &backend,
             &topic,
@@ -2834,7 +2853,7 @@ pub async fn synthesis_verify(
     blocking(move || {
         let papers = gather_paper_contexts(&state, &paper_ids, true);
         let snippets = gather_evidence_snippets(&state, &paper_ids);
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         synthesis::verify_with_agent(&backend, &markdown, &papers, &snippets, lang)
     })
     .await
@@ -2882,7 +2901,7 @@ pub async fn experiment_generate(
     blocking(move || {
         let papers = gather_paper_contexts(&state, &paper_ids, true);
         let snippets = gather_evidence_snippets(&state, &paper_ids);
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         experiment::generate_with_agent(
             &backend,
             &topic,
@@ -2908,7 +2927,7 @@ pub async fn experiment_verify(
     blocking(move || {
         let papers = gather_paper_contexts(&state, &paper_ids, true);
         let snippets = gather_evidence_snippets(&state, &paper_ids);
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         experiment::verify_with_agent(&backend, &markdown, &papers, &snippets, lang)
     })
     .await
@@ -3086,7 +3105,7 @@ pub async fn graph_ai_classify(
     let lang = Lang::from_code(&lang).ok_or_else(|| format!("Unsupported language: {lang}"))?;
     let state = state.inner().clone();
     blocking(move || {
-        let backend = state.backend()?;
+        let backend = state.backend("research")?;
         graph::ai_classify_domains(&state.app_data, &backend, &papers, lang)
     })
     .await

@@ -1,6 +1,6 @@
-import { Glyph } from './Glyph'
+import { Glyph, type GlyphName } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
-import { api, errorText, slotOf, type LlmBackup, type LlmConfig, type LlmSettings, type LlmStatus, type ModelOption, type Preset, type Provider } from './api'
+import { api, errorText, patchFor, settingsFor, slotOf, type LlmBackup, type LlmConfig, type LlmSettings, type LlmStatus, type ModelOption, type Preset, type Provider, type RoleOrMain } from './api'
 import { Logo, type LogoId } from './logos'
 import { isMac } from './platform'
 import { ChevronDownIcon, ChevronRightIcon } from './Icons'
@@ -16,6 +16,31 @@ const PROVIDERS: { id: Provider; name: string; sub: string; logo: LogoId }[] = [
 ]
 
 const OPENGATEWAY = 'opengateway'
+
+/** What a model can be picked for. The first is used wherever nothing of its own is picked. */
+const ROLES: { id: RoleOrMain; name: string; sub: string; icon: GlyphName }[] = [
+  { id: '', name: 'Default', sub: 'Used for everything without a model of its own.', icon: 'cards' },
+  { id: 'ask', name: 'Questions', sub: 'The AI chat, notes made from answers, and explanations of selected text.', icon: 'spark' },
+  { id: 'translate', name: 'Translation', sub: 'Paper translation and the glossary.', icon: 'translate' },
+  { id: 'guide', name: 'Guide and roadmap', sub: 'The reading guide, roadmaps and summaries.', icon: 'guide' },
+  { id: 'code', name: 'Code', sub: "Finding a paper's code and linking it to the text.", icon: 'code' },
+  { id: 'research', name: 'Research', sub: 'The AI finder, comparisons, surveys and experiment plans.', icon: 'search' },
+]
+
+/** Icons only: what the model below is for. A dot marks the ones with a model of their own. */
+function RoleTabs({ value, settings, onChange }: { value: RoleOrMain; settings: LlmSettings; onChange: (role: RoleOrMain) => void }) {
+  useT()
+  return (
+    <div className="seg-control role-tabs" role="radiogroup" aria-label={t('What the model is for')}>
+      {ROLES.map(r => (
+        <button key={r.id || 'main'} type="button" role="radio" aria-checked={value === r.id} className={`icon-seg${value === r.id ? ' on' : ''}`} title={t(r.name)} aria-label={t(r.name)} onClick={() => onChange(r.id)}>
+          <Glyph name={r.icon} size={15} />
+          {r.id && settings.roles?.[r.id] && <i className="role-own" aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 const PRESET_LOGO: Record<string, LogoId> = {
   opengateway: 'opengateway',
@@ -78,10 +103,10 @@ type GroupedModel = ModelOption & { efforts: EffortLevel[] }
 
 function defaultEffortsFor(provider: Provider, modelId: string): EffortLevel[] {
   const lower = modelId.toLowerCase()
-  if (provider === 'claude-code') return ['low', 'medium', 'high', 'max']
+  if (provider === 'claude-code') return ['low', 'medium', 'high', 'xhigh', 'max']
   if (provider === 'codex') return ['low', 'medium', 'high', 'xhigh']
   if (provider === 'antigravity') {
-    if (lower === 'gemini-4-neon' || lower === 'gemini-4-hydrogen') return ['low', 'medium', 'high', 'xhigh']
+    if (lower === 'gemini-4-neon' || lower === 'gemini-4-hydrogen' || lower === 'gemini-helium') return ['low', 'medium', 'high', 'xhigh']
     if (lower === 'gemini-4-carbon' || lower === 'claude-sonnet-5-5' || lower === 'claude-opus-5-5') return ['low', 'medium', 'high']
     if (!lower) return ['low', 'medium', 'high', 'xhigh']
     return ['low', 'medium', 'high']
@@ -104,6 +129,17 @@ function defaultEffortsFor(provider: Provider, modelId: string): EffortLevel[] {
   }
   return []
 }
+
+/** `want` if the model takes it, else the nearest level below, else its lowest; empty when it takes none. */
+function nearestEffort(want: EffortLevel, allowed: EffortLevel[]): EffortLevel {
+  if (!want || allowed.includes(want)) return want
+  const at = EFFORT_ORDER.indexOf(want)
+  return allowed.filter(e => EFFORT_ORDER.indexOf(e) < at).pop() ?? allowed[0] ?? ''
+}
+
+/** The levels to show: also the one in use, when a model list still loading doesn't have it. */
+const withCurrent = (efforts: EffortLevel[], current: EffortLevel): EffortLevel[] =>
+  !current || efforts.includes(current) ? efforts : EFFORT_ORDER.filter(e => e === current || efforts.includes(e))
 
 /**
  * Deduplicates `Model × Effort` variants (such as `gemini-4-neon-low/medium/high/xhigh`) into
@@ -132,8 +168,8 @@ function groupModels(provider: Provider, known: ModelOption[], listed: ModelOpti
       if (!entry.note && m.note) entry.note = m.note
       if (fromKnown && cleanName) entry.name = cleanName
     }
-    if (effort && !entry.efforts.includes(effort)) {
-      entry.efforts.push(effort)
+    for (const e of [effort, ...((m.efforts ?? []) as EffortLevel[])]) {
+      if (e && !entry.efforts.includes(e)) entry.efforts.push(e)
     }
   }
 
@@ -142,7 +178,9 @@ function groupModels(provider: Provider, known: ModelOption[], listed: ModelOpti
 
   return order.map(id => {
     const entry = byBase.get(id)!
-    const efforts = entry.efforts.length
+    // Antigravity lists a model once per level, so one listed without any takes none.
+    const none = collapseSuffix && !!id && listed.some(m => m.id === id)
+    const efforts = entry.efforts.length || none
       ? EFFORT_ORDER.filter(e => entry.efforts.includes(e))
       : defaultEffortsFor(provider, entry.id)
     return { ...entry, efforts }
@@ -265,22 +303,29 @@ function EffortPills({
   )
 }
 
-/** Compact header dropdown for 1-click model & reasoning effort switching. */
+/** Compact header dropdown for 1-click model & reasoning effort switching, for each kind of work. */
 export function QuickModelMenu({
   status,
+  role: active,
   onOpenSettings,
   onChanged,
 }: {
   status: LlmStatus | null
+  /** What the AI on screen does: the menu opens on its model. */
+  role: RoleOrMain
   onOpenSettings: () => void
   onChanged: () => void
 }) {
   useT()
   const [open, setOpen] = useState(false)
+  const [role, setRole] = useState<RoleOrMain>(active)
   const [config, setConfig] = useState<LlmConfig | null>(null)
-  const [listed, setListed] = useState<ModelOption[]>([])
+  const [listed, setListed] = useState<{ slot: string; models: ModelOption[] }>({ slot: '', models: [] })
   const [loading, setLoading] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  // The settings with every pick so far, saved or not, so a quick second pick builds on the first.
+  const latest = useRef<LlmSettings | null>(null)
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     if (!open) return
@@ -296,78 +341,73 @@ export function QuickModelMenu({
     }
   }, [open])
 
+  useEffect(() => setRole(active), [active, open])
+
+  const show = (cfg: LlmConfig) => {
+    latest.current = cfg.settings
+    setConfig(cfg)
+  }
   useEffect(() => {
     if (!open) return
     let live = true
-    setLoading(true)
-    api
-      .llmSettings()
-      .then(cfg => {
-        if (!live) return
-        setConfig(cfg)
-        const p = cfg.settings.provider
-        const canFetch = p === 'codex' || p === 'antigravity' || p === 'anthropic' || p === 'gemini' || p === 'openai'
-        if (!canFetch) {
-          setListed([])
-          setLoading(false)
-          return
-        }
-        return api
-          .llmModels()
-          .then(list => live && setListed(list))
-          .catch(() => live && setListed([]))
-          .finally(() => live && setLoading(false))
-      })
-      .catch(() => live && setLoading(false))
+    void queue.current
+      .then(() => api.llmSettings())
+      .then(cfg => live && show(cfg))
+      .catch(() => {})
     return () => {
       live = false
     }
   }, [open])
 
+  const s = config && settingsFor(config.settings, role)
+  const slot = s ? slotOf(s) : ''
+  useEffect(() => {
+    if (!open || !slot || slot === 'claude-code') return setLoading(false)
+    let live = true
+    setLoading(true)
+    api
+      .llmModels(role)
+      .then(models => live && setListed({ slot, models }))
+      .catch(() => {})
+      .finally(() => live && setLoading(false))
+    return () => {
+      live = false
+    }
+    // Roles on the same backend have the same list.
+  }, [open, slot])
+
   const shown = status?.backup ?? status
-  const activeProvider: Provider = config?.settings.provider ?? status?.provider ?? 'claude-code'
-  const activePreset = config?.settings.preset ?? status?.preset ?? ''
-  const slot = config ? slotOf(config.settings) : status ? slotKey(status.provider, status.preset) : ''
-  const rawModel = config ? effectiveModel(slot, config.settings.models[slot] ?? '') : (shown?.model ?? '')
-  const rawEffort = config ? (config.settings.efforts?.[slot] ?? '') : (shown?.effort ?? '')
-  const { baseModel: currentBase, effort: currentEffort } = resolveModelAndEffort(activeProvider, rawModel, rawEffort)
-  const text = shown ? modelName(shown) : t('Model')
+  const now = shown ? resolveModelAndEffort(shown.provider, shown.model, shown.effort ?? '').effort : ''
   const warn = status?.problem && !status.backup
 
-  const options = groupModels(activeProvider, KNOWN[slot] ?? [], listed)
-  if (currentBase && !options.some(o => o.id === currentBase)) {
-    options.unshift({ id: currentBase, efforts: defaultEffortsFor(activeProvider, currentBase) })
+  const picked = s ? resolveModelAndEffort(s.provider, effectiveModel(slot, s.models[slot] ?? ''), s.efforts?.[slot] ?? '') : null
+  const options = s ? groupModels(s.provider, KNOWN[slot] ?? [], listed.slot === slot ? listed.models : []) : []
+  if (s && picked?.baseModel && !options.some(o => o.id === picked.baseModel)) {
+    options.unshift({ id: picked.baseModel, efforts: defaultEffortsFor(s.provider, picked.baseModel) })
   }
-  const activeOption = options.find(o => o.id === currentBase)
-  const availableEfforts = activeOption?.efforts ?? defaultEffortsFor(activeProvider, currentBase)
+  const efforts = picked ? withCurrent(options.find(o => o.id === picked.baseModel)?.efforts ?? [], picked.effort) : []
 
-  const saveQuick = async (nextModel: string, nextEffort: EffortLevel, closeAfter: boolean) => {
-    if (closeAfter) setOpen(false)
-    const cfg = config ?? (await api.llmSettings().catch(() => null))
-    if (!cfg) return
-    const at = slotOf(cfg.settings)
-    const models = { ...cfg.settings.models }
-    const efforts = { ...(cfg.settings.efforts ?? {}) }
-    if (nextModel.trim()) models[at] = nextModel.trim()
-    else delete models[at]
-    if (nextEffort) efforts[at] = nextEffort
-    else delete efforts[at]
-    const updated = await api.llmSetSettings({ ...cfg.settings, models, efforts }).catch(() => null)
-    if (updated) setConfig(updated)
-    onChanged()
+  const save = (next: LlmSettings) => {
+    latest.current = next
+    setConfig(c => c && { ...c, settings: next })
+    queue.current = queue.current
+      .then(() => api.llmSetSettings(next))
+      .catch(() => api.llmSettings())
+      .then(cfg => {
+        if (latest.current === next) show(cfg)
+        onChanged()
+      })
+      .catch(() => {})
   }
-
-  const pickModel = (id: string) => {
-    const nextOption = options.find(o => o.id === id)
-    const nextAllowed = nextOption?.efforts ?? defaultEffortsFor(activeProvider, id)
-    const nextEffort = currentEffort && nextAllowed.includes(currentEffort) ? currentEffort : ''
-    void saveQuick(id, nextEffort, false)
+  const pick = (model: string, effort: EffortLevel) => {
+    const base = latest.current
+    if (!base) return
+    const mine = settingsFor(base, role)
+    const at = slotOf(mine)
+    save(patchFor(base, role, { models: { ...mine.models, [at]: model.trim() }, efforts: { ...mine.efforts, [at]: effort } }))
   }
 
-  const pickEffort = (level: EffortLevel) => {
-    void saveQuick(currentBase, level, false)
-  }
-
+  const own = !!role && !!config?.settings.roles?.[role]
   return (
     <div className="quick-model" ref={box}>
       <button
@@ -378,28 +418,29 @@ export function QuickModelMenu({
         title={t('Switch model')}
       >
         {shown && <Logo id={modelLogo(shown)} size={13} />}
-        <span className="quick-model-label">{text}</span>
-        {currentEffort && <span className="quick-effort-badge">{effortLabel(currentEffort)}</span>}
+        <span className="quick-model-label">{shown ? modelName(shown) : t('Model')}</span>
+        {now && <span className="quick-effort-badge">{effortLabel(now)}</span>}
         <ChevronDownIcon size={12} className="caret" />
       </button>
-      {open && (
+      {open && config && s && picked && (
         <div className="quick-model-menu" role="menu" data-tauri-drag-region="false">
+          <RoleTabs value={role} settings={config.settings} onChange={setRole} />
           <div className="quick-model-head">
-            <span>{status ? t(status.label) : t('Model')}</span>
-            {loading && <small>{t('Loading…')}</small>}
+            <span>{t(ROLES.find(r => r.id === role)!.name)} · {backendName(slot, config.presets)}</span>
+            {loading ? (
+              <small>{t('Loading…')}</small>
+            ) : own ? (
+              <button type="button" className="link" onClick={() => latest.current && role && save(withoutRole(latest.current, role))}>{t('Use the default')}</button>
+            ) : (
+              role && <small>{t('Same as the default')}</small>
+            )}
           </div>
           <div className="quick-model-list">
             {options.map(m => {
-              const on = m.id === currentBase
+              const on = m.id === picked.baseModel
               return (
-                <button
-                  key={m.id || 'default'}
-                  role="menuitemradio"
-                  aria-checked={on}
-                  className={on ? 'on' : ''}
-                  onClick={() => pickModel(m.id)}
-                >
-                  <Logo id={modelLogo({ provider: activeProvider, preset: activePreset, model: m.id })} size={13} />
+                <button key={m.id || 'default'} role="menuitemradio" aria-checked={on} className={on ? 'on' : ''} onClick={() => pick(m.id, nearestEffort(picked.effort, m.efforts))}>
+                  <Logo id={modelLogo({ provider: s.provider, preset: s.preset, model: m.id })} size={13} />
                   <span className="qm-name">{m.name ? t(m.name) : m.id}</span>
                   {on && <span className="qm-chk" aria-hidden="true">✓</span>}
                 </button>
@@ -409,10 +450,10 @@ export function QuickModelMenu({
               <div className="qm-empty">{t('No models available yet')}</div>
             )}
           </div>
-          {availableEfforts.length > 0 && (
+          {efforts.length > 0 && (
             <div className="qm-effort">
               <span className="qm-effort-label">{t('Reasoning effort')}</span>
-              <EffortPills efforts={availableEfforts} value={currentEffort} compact onChange={pickEffort} />
+              <EffortPills efforts={efforts} value={picked.effort} compact onChange={level => pick(picked.baseModel, level)} />
             </div>
           )}
           <button
@@ -429,6 +470,17 @@ export function QuickModelMenu({
       )}
     </div>
   )
+}
+
+/** `s` with `role` back on the main choice. */
+function withoutRole(s: LlmSettings, role: Exclude<RoleOrMain, ''>): LlmSettings {
+  const roles = { ...s.roles }
+  delete roles[role]
+  return { ...s, roles }
+}
+
+function backendName(slot: string, presets: Preset[]): string {
+  return t(PROVIDERS.find(p => p.id !== 'openai' && p.id === slot)?.name ?? presets.find(p => `openai:${p.id}` === slot)?.name ?? slot)
 }
 
 /** One line for the notice above the reader when the chosen backend can't run. */
@@ -737,8 +789,9 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
   const [status, setStatus] = useState<LlmStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [key, setKey] = useState('')
-  const [model, setModel] = useState('')
-  const [effort, setEffort] = useState<EffortLevel>('')
+  const [role, setRole] = useState<RoleOrMain>('')
+  const roleNow = useRef(role)
+  roleNow.current = role
   const [baseUrl, setBaseUrl] = useState('')
   const [listed, setListed] = useState<ModelOption[]>([])
   const [listing, setListing] = useState(false)
@@ -752,20 +805,13 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
   const queue = useRef<Promise<unknown>>(Promise.resolve())
 
   const refresh = () => {
-    void api.llmStatus().then(setStatus).catch(() => {})
+    const of = roleNow.current
+    void api.llmStatus(of).then(st => roleNow.current === of && setStatus(st)).catch(() => {})
     onChanged()
   }
   const apply = (next: LlmConfig) => {
     latest.current = next.settings
     setConfig(next)
-    const at = slotOf(next.settings)
-    const resolved = resolveModelAndEffort(
-      next.settings.provider,
-      next.settings.models[at] ?? '',
-      next.settings.efforts?.[at] ?? '',
-    )
-    setModel(resolved.baseModel)
-    setEffort(resolved.effort)
     setBaseUrl(next.settings.baseUrl)
     setTest({ state: 'idle' })
     refresh()
@@ -774,6 +820,16 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
     api.llmSettings().then(apply).catch(e => setError(errorText(e)))
     // Load once when the dialog opens.
   }, [])
+
+  const pickRole = (next: RoleOrMain) => {
+    roleNow.current = next
+    setRole(next)
+    setStatus(null)
+    setKey('')
+    setError(null)
+    setTest({ state: 'idle' })
+    void api.llmStatus(next).then(st => roleNow.current === next && setStatus(st)).catch(() => {})
+  }
 
   // Escape closes only this dialog: listen first (capture) and stop it there, so the assistant
   // panel and the selection bubble underneath stay open.
@@ -793,8 +849,11 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
     return () => window.removeEventListener('keydown', key, true)
   }, [embedded])
 
-  const s = config?.settings
+  const s = config ? settingsFor(config.settings, role) : undefined
   const slot = s ? slotOf(s) : ''
+  const { baseModel: model, effort } = s ? resolveModelAndEffort(s.provider, s.models[slot] ?? '', s.efforts?.[slot] ?? '') : { baseModel: '', effort: '' as EffortLevel }
+  /** The role has nothing of its own: it shows a switch, not the pickers. */
+  const follows = !!role && !config?.settings.roles?.[role]
   const preset = config?.presets.find(p => p.id === s?.preset)
   // OpenGateway is an OpenAI-compatible service, but the dialog offers it as its own choice.
   const gateway = s?.provider === 'openai' && s.preset === OPENGATEWAY
@@ -814,33 +873,38 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
   useEffect(() => {
     setListed([])
     setListError(null)
-    if (!canList) return
+    setListing(false)
+    if (!canList || follows) return
     let live = true
     setListing(true)
     api
-      .llmModels()
+      .llmModels(role)
       .then(list => live && setListed(list))
       .catch(e => live && setListError(errorText(e)))
       .finally(() => live && setListing(false))
     return () => {
       live = false
     }
-  }, [listKey, canList])
+  }, [listKey, canList, follows])
 
-  const save = (patch: Partial<LlmSettings>) => {
-    const base = latest.current
-    if (!base) return
-    const next = { ...base, ...patch }
+  const store = (next: LlmSettings) => {
     latest.current = next
+    setConfig(c => c && { ...c, settings: next })
     setError(null)
     queue.current = queue.current
       .then(() => api.llmSetSettings(next))
-      .then(apply)
-      .catch(e => setError(errorText(e)))
+      // An answer to an earlier save must not undo a later pick.
+      .then(cfg => latest.current === next && apply(cfg))
+      .catch(e => {
+        setError(errorText(e))
+        return api.llmSettings().then(apply)
+      })
+      .catch(() => {})
   }
+  const save = (patch: Partial<LlmSettings>) => latest.current && store(patchFor(latest.current, role, patch))
   const saveModelAndEffort = (nextModel: string, nextEffort: EffortLevel) => {
-    const base = latest.current
-    if (!base) return
+    if (!latest.current) return
+    const base = settingsFor(latest.current, role)
     const at = slotOf(base)
     const cleanModel = nextModel.trim()
     const models = { ...base.models }
@@ -864,7 +928,7 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
   const saveKey = (value: string) => {
     setError(null)
     queue.current = queue.current
-      .then(() => api.llmSetKey(value))
+      .then(() => api.llmSetKey(value, role))
       .then(next => {
         setKey('')
         apply(next)
@@ -874,7 +938,7 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
   const runTest = () => {
     setTest({ state: 'running' })
     api
-      .llmTest()
+      .llmTest(role)
       .then(r => setTest({ state: 'ok', text: t('Works. Replied in {s} s', { s: (r.ms / 1000).toFixed(1) }) }))
       .catch(e => setTest({ state: 'error', text: errorText(e) }))
   }
@@ -891,8 +955,35 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
       )}
       {embedded && <h3 className="settings-pane-title">{t('Model')}</h3>}
         <p className="modal-sub">{t('What runs translation, summaries, questions and the AI finder.')}</p>
+        {config && (
+          <div className="role-pick">
+            <RoleTabs value={role} settings={config.settings} onChange={pickRole} />
+            <span>
+              <b>{t(ROLES.find(r => r.id === role)!.name)}</b>
+              <span>{t(ROLES.find(r => r.id === role)!.sub)}</span>
+            </span>
+          </div>
+        )}
         {status && <NowUsing status={status} />}
-        {s && (
+        {config && role && (
+          <div className="settings-row role-follow">
+            <div className="settings-row-info">
+              <b>{t('Same as the default')}</b>
+              <span>{t('Turn off to pick a model and reasoning effort just for this.')}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={follows}
+              className={`ui-switch${follows ? ' on' : ''}`}
+              onClick={() => latest.current && store(follows ? patchFor(latest.current, role, {}) : withoutRole(latest.current, role))}
+              aria-label={t('Same as the default')}
+            >
+              <span className="ui-switch-thumb" />
+            </button>
+          </div>
+        )}
+        {config && s && !follows && (
           <>
             <AgentDropdown
               provider={s.provider}
@@ -927,7 +1018,7 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
                 <div className="field-head">
                   <label htmlFor="llm-key">{t('API key')}</label>
                   {!hint && keyPage && (
-                    <button className="link" onClick={() => void api.llmOpenKeyPage().catch(e => setError(errorText(e)))}>
+                    <button className="link" onClick={() => void api.llmOpenKeyPage(role).catch(e => setError(errorText(e)))}>
                       {gateway ? t('Get a key at opengateway.ai') : t('Get a key')}
                     </button>
                   )}
@@ -953,7 +1044,7 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
             )}
 
             <ModelPicker
-              key={slot}
+              key={`${role}|${slot}`}
               provider={s.provider}
               preset={s.preset}
               known={KNOWN[slot] ?? []}
@@ -964,26 +1055,21 @@ export function ModelDialog({ onClose, onChanged, embedded }: { onClose: () => v
               listError={listError}
               waiting={isApi && !canList ? (needsKey && !hint ? t('Add your API key to see the models') : t('Add the API address to see the models')) : null}
               onReload={(isApi || s.provider === 'antigravity' || s.provider === 'codex') && canList ? () => setReload(n => n + 1) : null}
-              onPick={(id, nextEffort) => {
-                setModel(id)
-                setEffort(nextEffort)
-                saveModelAndEffort(id, nextEffort)
-              }}
-              onEffort={nextEffort => {
-                setEffort(nextEffort)
-                saveModelAndEffort(model, nextEffort)
-              }}
+              onPick={saveModelAndEffort}
+              onEffort={nextEffort => saveModelAndEffort(model, nextEffort)}
             />
 
             {isApi && <p className="modal-note">{t('API calls are billed to your API account. Translating a long paper takes dozens of calls.')}</p>}
 
-            <BackupPicker
-              settings={s}
-              presets={config.presets}
-              hints={config.keyHints}
-              label={status?.label ?? t('The model')}
-              onChange={backups => save({ backups })}
-            />
+            {!role && (
+              <BackupPicker
+                settings={s}
+                presets={config.presets}
+                hints={config.keyHints}
+                label={status?.label ?? t('The model')}
+                onChange={backups => save({ backups })}
+              />
+            )}
 
             <div className="test-row">
               <button className="primary" onClick={runTest} disabled={test.state === 'running' || !!status?.problem}>
@@ -1166,13 +1252,12 @@ function ModelPicker({
   const shown = q ? options.filter(m => m.id.toLowerCase().includes(q) || m.name?.toLowerCase().includes(q) || (m.name && t(m.name).toLowerCase().includes(q))) : options
 
   const activeOption = options.find(o => o.id === value)
-  const availableEfforts = activeOption?.efforts ?? defaultEffortsFor(provider, value)
+  const availableEfforts = withCurrent(activeOption?.efforts ?? defaultEffortsFor(provider, value), effort)
 
   const pickBase = (id: string) => {
     const opt = options.find(o => o.id === id)
     const allowed = opt?.efforts ?? defaultEffortsFor(provider, id)
-    const nextEffort = effort && allowed.includes(effort) ? effort : ''
-    onPick(id, nextEffort)
+    onPick(id, nearestEffort(effort, allowed))
   }
 
   const commit = () => {

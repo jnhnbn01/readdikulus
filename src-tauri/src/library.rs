@@ -1205,6 +1205,7 @@ mod tests {
             math: vec![],
             anchors: HashMap::new(),
             reader: 0,
+            pictures: false,
         };
         lib.save(&doc).unwrap();
         let a = lib.doc("p1").unwrap();

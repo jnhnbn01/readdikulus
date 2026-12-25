@@ -216,6 +216,10 @@ fn finish_html(http: &reqwest::blocking::Client, id: &str, doc: &mut Doc) {
     if !ok {
         *doc = backup;
     }
+    doc.pictures = doc.blocks.iter().all(|b| match b {
+        Block::Figure { images, .. } => images.iter().all(|s| s.starts_with("data:")),
+        _ => true,
+    });
 }
 
 fn try_pdf(http: &reqwest::blocking::Client, id: &str) -> Result<Doc, String> {
@@ -992,6 +996,18 @@ fn figure(b: &mut Builder, e: ElementRef, base: &Url, links: &HtmlLinks) {
         // Figures 2, 3, and A3), emit an empty `Block::Figure` so PDF figure recovery restores
         // the exact cropped graphic from the paper's PDF!
         let total_rows: usize = collected_rows.iter().map(|r| r.len()).sum();
+        // Pictures beside a small table of labels: the table is part of the figure.
+        let beside: Vec<String> = if is_ltx_figure && !any_img {
+            e.select(&img).filter_map(|i| resolve_img_src(i, base)).collect()
+        } else {
+            Vec::new()
+        };
+        if !beside.is_empty() {
+            b.blocks.push(Block::Figure { images: beside, caption: caption.take() });
+            if has_transformed || total_rows <= 2 {
+                return;
+            }
+        }
         if is_ltx_figure && !any_img && (has_transformed || total_rows <= 2) && caption.is_some() {
             b.blocks.push(Block::Figure {
                 images: Vec::new(),
@@ -1650,6 +1666,20 @@ mod tests {
             ]
         );
         assert!(caption.is_some());
+    }
+
+    #[test]
+    fn keeps_the_picture_of_a_figure_with_a_row_of_labels() {
+        let html = r#"<article class="ltx_document"><h1 class="ltx_title_document">T</h1>
+<figure id="F5" class="ltx_figure"><div class="ltx_flex_figure">
+  <div class="ltx_flex_cell"><table class="ltx_tabular"><tr><td>Full slice</td><td>Ours</td></tr></table></div>
+  <div class="ltx_flex_cell"><img src="cmp.jpg" width="600" height="200"></div>
+</div><figcaption>Figure 5: Comparison.</figcaption></figure></article>"#;
+        let b = parse_html(html, &Url::parse("https://arxiv.org/html/2612.00001v1/").unwrap()).unwrap();
+        let figs: Vec<_> = b.blocks.iter().filter_map(|x| if let Block::Figure { images, caption } = x { Some((images, caption)) } else { None }).collect();
+        assert_eq!(figs.len(), 1);
+        assert!(figs[0].0.len() == 1 && figs[0].0[0].ends_with("cmp.jpg"));
+        assert!(figs[0].1.as_ref().unwrap().sentences[0].contains("Figure 5"));
     }
 
     #[test]

@@ -1762,5 +1762,18 @@
   "The update couldn't be verified, so it wasn't installed": "无法验证更新，因此未安装",
   "No newer release found": "没有更新的版本",
   "This release has no download for this Mac": "此版本没有适用于这台 Mac 的下载",
-  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "无法写入应用所在的文件夹。请将 Readdikulus 移到“应用程序”后重试"
+  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "无法写入应用所在的文件夹。请将 Readdikulus 移到“应用程序”后重试",
+  "Used for everything without a model of its own.": "用于所有没有单独选择模型的工作。",
+  "Questions": "提问",
+  "The AI chat, notes made from answers, and explanations of selected text.": "AI 聊天、由回答生成的笔记，以及所选文字的解释。",
+  "Paper translation and the glossary.": "论文翻译和术语表。",
+  "Guide and roadmap": "指南与路线图",
+  "The reading guide, roadmaps and summaries.": "阅读指南、路线图和摘要。",
+  "Finding a paper's code and linking it to the text.": "查找论文的代码并与正文关联。",
+  "Research": "研究",
+  "The AI finder, comparisons, surveys and experiment plans.": "AI 找论文、比较、综述和实验计划。",
+  "What the model is for": "模型的用途",
+  "Use the default": "使用默认模型",
+  "Same as the default": "与默认相同",
+  "Turn off to pick a model and reasoning effort just for this.": "关闭后可单独选择模型和推理强度。"
 }

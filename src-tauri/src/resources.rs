@@ -168,6 +168,7 @@ mod tests {
             math: vec![],
             anchors: Default::default(),
             reader: 0,
+            pictures: false,
             blocks: vec![
                 Block::Para {
                     unit: Unit {

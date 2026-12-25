@@ -387,6 +387,7 @@ pub fn clear_images(library: &Library, paper_id: Option<&str>) -> ClearResult {
             let Ok(mut doc) = serde_json::from_slice::<Doc>(&bytes) else {
                 continue;
             };
+            doc.pictures = false;
             let mut stripped = 0usize;
             for block in &mut doc.blocks {
                 match block {
@@ -558,8 +559,131 @@ fn fetch_fresh_source_doc(
     fresh
 }
 
-/// Re-fetches figure images for a paper whose embedded figures were cleared or partially missed,
-/// splicing them back into the existing document without disturbing unit IDs or translations.
+/// What tells a figure or table apart in two readings of a paper: its caption, without the numbers its
+/// formulas have there.
+fn caption_key(caption: &Option<crate::model::Unit>) -> String {
+    let text = caption.as_ref().map(|c| c.sentences.join(" ")).unwrap_or_default();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find('⟦') {
+        out.push_str(&rest[..at]);
+        rest = rest[at..].find('⟧').map_or("", |end| &rest[at + end + '⟧'.len_utf8()..]);
+    }
+    out.push_str(rest);
+    out.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// "figure3" of "Figure 3: …", "algorithm1" of "**Algorithm 1** …": holds when the authors reworded a caption.
+fn caption_label(caption: &Option<crate::model::Unit>) -> Option<String> {
+    let first = caption.as_ref()?.sentences.first()?.to_lowercase();
+    let mut words = first.split(|c: char| !c.is_alphanumeric() && c != '.').map(|w| w.trim_matches('.')).filter(|w| !w.is_empty());
+    let (kind, number) = (words.next()?, words.next()?);
+    let kind = if kind == "fig" { "figure" } else { kind };
+    (["figure", "table", "algorithm", "listing"].contains(&kind) && number.chars().any(|c| c.is_ascii_digit())).then(|| format!("{kind}{number}"))
+}
+
+/// Which of `theirs` each of `ours` is, both in reading order. Nothing for one that can't be told for sure.
+fn same_captions(ours: &[&Option<crate::model::Unit>], theirs: &[&Option<crate::model::Unit>]) -> Vec<Option<usize>> {
+    let places = |keys: &[Option<String>]| {
+        let mut at: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, k) in keys.iter().enumerate() {
+            if let Some(k) = k {
+                at.entry(k.clone()).or_default().push(i);
+            }
+        }
+        at
+    };
+    let mut out = vec![None; ours.len()];
+    let key = |c: &&Option<crate::model::Unit>| Some(caption_key(c));
+    let to = places(&theirs.iter().map(key).collect::<Vec<_>>());
+    // Several without a caption, or with the same one, go by their order if there are as many of them.
+    for (k, from) in places(&ours.iter().map(key).collect::<Vec<_>>()) {
+        if let Some(to) = to.get(&k).filter(|to| to.len() == from.len()) {
+            for (i, j) in from.iter().zip(to) {
+                out[*i] = Some(*j);
+            }
+        }
+    }
+    let label = |c: &&Option<crate::model::Unit>| caption_label(c);
+    let to = places(&theirs.iter().map(label).collect::<Vec<_>>());
+    for (k, from) in places(&ours.iter().map(label).collect::<Vec<_>>()) {
+        if let (&[i], Some(&[j])) = (from.as_slice(), to.get(&k).map(Vec::as_slice)) {
+            if out[i].is_none() && !out.contains(&Some(j)) {
+                out[i] = Some(j);
+            }
+        }
+    }
+    out
+}
+
+/// Puts the pictures of `source`, a fresh reading of the same paper, back into `doc`, each with the
+/// figure or table that has its caption; returns how many changed. Only the paper's web page
+/// ([`Doc::pictures`]) also corrects pictures that are there; any other source fills the empty places.
+fn splice_images(doc: &mut Doc, source: &Doc) -> usize {
+    type Rows = Vec<Vec<String>>;
+    fn figures(d: &Doc) -> Vec<(&Option<crate::model::Unit>, &Vec<String>)> {
+        d.blocks.iter().filter_map(|b| if let Block::Figure { images, caption } = b { Some((caption, images)) } else { None }).collect()
+    }
+    fn tables(d: &Doc) -> Vec<(&Option<crate::model::Unit>, &Rows)> {
+        d.blocks.iter().filter_map(|b| if let Block::Table { rows, caption } = b { Some((caption, rows)) } else { None }).collect()
+    }
+    let any = |rows: &Rows, what: &[&str]| rows.iter().flatten().any(|c| what.iter().any(|w| c.contains(w)));
+
+    let (ours, theirs) = (figures(doc), figures(source));
+    let same = same_captions(&ours.iter().map(|f| f.0).collect::<Vec<_>>(), &theirs.iter().map(|f| f.0).collect::<Vec<_>>());
+    let new_figures: Vec<Option<Vec<String>>> = ours
+        .iter()
+        .zip(same)
+        .map(|((_, now), at)| {
+            let right = at.map(|j| theirs[j].1);
+            if right.is_some_and(|r| r == *now) {
+                return None;
+            }
+            if let Some(r) = right.filter(|r| !r.is_empty() && (now.is_empty() || source.pictures)) {
+                return Some(r.clone());
+            }
+            if !source.pictures {
+                return None;
+            }
+            let of_another = theirs.iter().enumerate().any(|(j, (_, t))| Some(j) != at && now.iter().any(|s| t.contains(s)));
+            (!right.is_some_and(|r| !r.is_empty()) && of_another).then(Vec::new)
+        })
+        .collect();
+
+    let (ours, theirs) = (tables(doc), tables(source));
+    let same = same_captions(&ours.iter().map(|t| t.0).collect::<Vec<_>>(), &theirs.iter().map(|t| t.0).collect::<Vec<_>>());
+    let new_tables: Vec<Option<Rows>> = ours
+        .iter()
+        .zip(same)
+        .map(|((_, now), at)| {
+            let right = theirs[at?].1;
+            (any(now, &["⟦IMG:⟧"]) && any(right, &["⟦IMG:data:", "⟦IMG:http"])).then(|| right.clone())
+        })
+        .collect();
+
+    let changed = new_figures.iter().flatten().count() + new_tables.iter().flatten().count();
+    let (mut new_figures, mut new_tables) = (new_figures.into_iter(), new_tables.into_iter());
+    for block in &mut doc.blocks {
+        match block {
+            Block::Figure { images, .. } => {
+                if let Some(Some(new)) = new_figures.next() {
+                    *images = new;
+                }
+            }
+            Block::Table { rows, .. } => {
+                if let Some(Some(new)) = new_tables.next() {
+                    *rows = new;
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+/// Re-fetches figure images for a paper whose embedded figures were cleared or partially missed, or
+/// were never checked against its web page (see [`Doc::pictures`]), splicing them back into the
+/// existing document without disturbing unit IDs or translations.
 pub fn restore_images(
     library: &Library,
     zotero_store: &crate::zotero::Store,
@@ -571,65 +695,28 @@ pub fn restore_images(
         Block::Table { rows, .. } => rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:⟧"))),
         _ => false,
     });
-    if !has_empty_fig {
+    let unchecked = doc.reader == 0 && !doc.pictures && crate::arxiv::parse_id(&doc.source).is_some();
+    if !has_empty_fig && !unchecked {
         return Ok(None);
     }
 
-    let Some(source_doc) = fetch_fresh_source_doc(library, zotero_store, id, &doc) else {
+    let source_doc = if has_empty_fig {
+        fetch_fresh_source_doc(library, zotero_store, id, &doc)
+    } else {
+        // Only the web page can tell whether the pictures there are right. A later version may have none.
+        crate::arxiv::parse_id(&doc.source).and_then(|aid| {
+            crate::arxiv::fetch_html_only(&aid)
+                .or_else(|| (!aid.contains('v')).then(|| crate::arxiv::fetch_html_only(&format!("{aid}v1")))?)
+        })
+    };
+    let Some(source_doc) = source_doc else {
         return Ok(None);
     };
 
-    let source_figs: Vec<Vec<String>> = source_doc
-        .blocks
-        .iter()
-        .filter_map(|b| match b {
-            Block::Figure { images, .. } if !images.is_empty() => Some(images.clone()),
-            _ => None,
-        })
-        .collect();
-    let source_tables: Vec<Vec<Vec<String>>> = source_doc
-        .blocks
-        .iter()
-        .filter_map(|b| match b {
-            Block::Table { rows, .. }
-                if rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:data:") || c.contains("⟦IMG:http"))) =>
-            {
-                Some(rows.clone())
-            }
-            _ => None,
-        })
-        .collect();
-    if source_figs.is_empty() && source_tables.is_empty() {
-        return Ok(None);
-    }
-
-    let mut restored = 0usize;
-    let mut fig_idx = 0usize;
-    let mut tbl_idx = 0usize;
-    for block in &mut doc.blocks {
-        match block {
-            Block::Figure { images, .. } => {
-                if let Some(src) = source_figs.get(fig_idx) {
-                    if images.len() < src.len() {
-                        *images = src.clone();
-                        restored += 1;
-                    }
-                }
-                fig_idx += 1;
-            }
-            Block::Table { rows, .. }
-                if rows.iter().any(|r| r.iter().any(|c| c.contains("⟦IMG:⟧"))) =>
-            {
-                if let Some(src) = source_tables.get(tbl_idx) {
-                    *rows = src.clone();
-                    restored += 1;
-                }
-                tbl_idx += 1;
-            }
-            _ => {}
-        }
-    }
-    if restored == 0 {
+    let restored = splice_images(&mut doc, &source_doc);
+    let checked = unchecked && source_doc.pictures;
+    doc.pictures |= checked;
+    if restored == 0 && !checked {
         return Ok(None);
     }
 
@@ -1137,6 +1224,7 @@ mod tests {
             math: vec![],
             anchors: Default::default(),
             reader: 0,
+            pictures: false,
         };
         lib.save(&doc).unwrap();
         lib.add_translations(
@@ -1188,6 +1276,52 @@ mod tests {
     }
 
     #[test]
+    fn pictures_go_back_to_the_figure_with_their_caption() {
+        let doc = |figs: &[(&str, &[&str])]| Doc {
+            id: "p".into(),
+            title: String::new(),
+            source: "arXiv:2203.04955".into(),
+            blocks: figs
+                .iter()
+                .enumerate()
+                .map(|(i, (caption, images))| Block::Figure {
+                    images: images.iter().map(|s| format!("data:{s}")).collect(),
+                    caption: (!caption.is_empty()).then(|| Unit { id: i as u32, sentences: vec![caption.to_string()] }),
+                })
+                .collect(),
+            math: vec![],
+            anchors: Default::default(),
+            reader: 0,
+            pictures: false,
+        };
+        let images = |d: &Doc| d.blocks.iter().map(|b| if let Block::Figure { images, .. } = b { images.join(" ") } else { String::new() }).collect::<Vec<_>>();
+        let alg = "**Algorithm 1** Training of ⟦M4⟧";
+        // The last figure shows the first one's picture again, as the authors meant it.
+        let mut page = doc(&[("Figure 1: Overview.", &["a"]), (alg, &[]), ("Figure 2: Results.", &["b", "c"]), ("", &["d"]), ("Figure 3: Again.", &["a"])]);
+        page.pictures = true;
+        let right = images(&page);
+
+        // An algorithm box has no picture and takes none from the figure after it.
+        let mut opened = page.clone();
+        assert_eq!(super::splice_images(&mut opened, &page), 0);
+        let mut cleared = doc(&[("Figure 1: Overview.", &[]), ("**Algorithm 1** Training of ⟦M9⟧", &[]), ("Figure 2: Results.", &[]), ("", &[]), ("Figure 3: Again.", &[])]);
+        assert_eq!(super::splice_images(&mut cleared, &page), 4);
+        assert_eq!(images(&cleared), right);
+        // Shifted by an older version, one caption reworded since.
+        let mut shifted = doc(&[("Figure 1: Overview.", &["a"]), (alg, &["b", "c"]), ("Figure 2: Our results.", &["d"]), ("", &["a"]), ("Figure 3: Again.", &["a"])]);
+        super::splice_images(&mut shifted, &page);
+        assert_eq!(images(&shifted), right);
+        // Pictures cut from the PDF fill empty places only.
+        let cut = doc(&[("Figure 1: Overview.", &["cut1"]), ("Figure 2: Results.", &["cut2"])]);
+        let mut half = doc(&[("Figure 1: Overview.", &["a"]), ("Figure 2: Results.", &[])]);
+        assert_eq!(super::splice_images(&mut half, &cut), 1);
+        assert_eq!(images(&half), ["data:a", "data:cut2"]);
+        // A figure the page no longer has keeps its picture.
+        let mut other = doc(&[("Figure 9: Gone.", &["z"])]);
+        assert_eq!(super::splice_images(&mut other, &page), 0);
+    }
+
+    #[test]
     fn sentences_are_found_again_in_a_new_reading_of_the_paper() {
         let doc = |units: &[(u32, &[&str])]| Doc {
             id: "p".into(),
@@ -1202,6 +1336,7 @@ mod tests {
             math: vec![],
             anchors: Default::default(),
             reader: 0,
+            pictures: false,
         };
         let old = doc(&[
             (0, &["We train on data."]),

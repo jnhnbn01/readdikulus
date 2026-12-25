@@ -1762,5 +1762,18 @@
   "The update couldn't be verified, so it wasn't installed": "업데이트 파일을 검증하지 못해서 설치하지 않았어요",
   "No newer release found": "더 새로운 버전이 없어요",
   "This release has no download for this Mac": "이 버전에는 이 Mac용 설치 파일이 없어요",
-  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "앱이 있는 폴더에 쓸 수 없어요. Readdikulus를 Applications 폴더로 옮긴 뒤 다시 시도해 주세요"
+  "Can't write to the folder the app is in. Move Readdikulus to Applications and try again": "앱이 있는 폴더에 쓸 수 없어요. Readdikulus를 Applications 폴더로 옮긴 뒤 다시 시도해 주세요",
+  "Used for everything without a model of its own.": "따로 정하지 않은 모든 작업에 써요.",
+  "Questions": "질문",
+  "The AI chat, notes made from answers, and explanations of selected text.": "AI 챗, 답변으로 만드는 메모, 선택한 글 설명.",
+  "Paper translation and the glossary.": "논문 번역과 용어집.",
+  "Guide and roadmap": "Guide · Roadmap",
+  "The reading guide, roadmaps and summaries.": "읽기 Guide, Roadmap, 요약.",
+  "Finding a paper's code and linking it to the text.": "논문의 코드를 찾고 본문과 연결해요.",
+  "Research": "Research",
+  "The AI finder, comparisons, surveys and experiment plans.": "AI 논문 찾기, 비교, Survey, 실험 플랜.",
+  "What the model is for": "모델의 용도",
+  "Use the default": "기본 모델 쓰기",
+  "Same as the default": "기본 모델과 같음",
+  "Turn off to pick a model and reasoning effort just for this.": "끄면 여기에만 쓸 모델과 추론 수준을 고를 수 있어요."
 }
