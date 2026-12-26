@@ -116,6 +116,10 @@
 .note-card:hover .ann-card-icon-btn, .note-card:focus-within .ann-card-icon-btn { opacity: 1; }
 .note-bar { display: flex; align-items: center; gap: 2px; flex: none; min-height: 28px; padding: 0 8px; }
 .note-bar-name { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); color: var(--muted); }
+.note-saved { flex: none; display: inline-flex; align-items: center; gap: 5px; padding-right: 4px; font-size: var(--fs-1); color: var(--muted); }
+.note-size { position: relative; flex: none; }
+.note-size > .size-stepper { position: absolute; top: calc(100% + 4px); right: 0; z-index: 12; background: var(--paper); box-shadow: var(--shadow); }
+.note-size > .size-stepper button:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .note-page { flex: 1; min-height: 0; overflow-y: auto; }
 .note-open .live-md { box-sizing: border-box; min-height: 100%; padding: 6px 16px 40px; }
 
@@ -151,11 +155,17 @@
 .rm-picture-name { color: var(--muted); font-style: italic; }
 .live-md .rm-code-head { font-family: var(--sans); }
 
+/* The formula the cursor is in, as it will look. */
+.math-peek { position: fixed; z-index: 470; box-sizing: border-box; max-width: min(560px, calc(100vw - 20px)); padding: 8px 14px; overflow: hidden; border-radius: var(--r-2); background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-4); color: var(--text); pointer-events: none; }
+.math-peek .katex-display { margin: 0; }
+.math-peek.unfinished { opacity: .55; }
+.math-peek .katex-error { font-family: var(--mono); font-size: var(--fs-2); color: var(--muted) !important; }
+
 /* The large view of a note. */
 .note-dialog { display: flex; flex-direction: column; width: min(880px, 100%); height: calc(100vh - 48px); padding: 0; overflow: hidden; }
 .note-dialog .note-bar { flex: none; padding: 10px 12px 8px 20px; }
 .note-dialog .ann-error { margin: 0 20px 8px; }
-.note-dialog .live-md { box-sizing: border-box; min-height: 100%; max-width: 720px; margin: 0 auto; padding: 14px 32px 30vh; font-size: calc(var(--fs-4) * 1.08); line-height: 1.75; }
+.note-dialog .live-md { box-sizing: border-box; min-height: 100%; max-width: 720px; margin: 0 auto; padding: 14px 32px 30vh; font-size: calc(16px * var(--fz)); line-height: 1.75; }
 .ann-undo-toast { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 60; padding: 9px 16px; border: 0; border-radius: 999px; background: var(--ink); color: var(--on-ink); box-shadow: var(--shadow); font-size: var(--fs-2); font-weight: 500; animation: toast-pop .16s ease-out; pointer-events: none; }
 
 .rm-actions .zotero-add-hit { height: 28px; padding: 0 4px; font-size: var(--fs-2); color: var(--text-2); }

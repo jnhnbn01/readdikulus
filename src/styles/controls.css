@@ -296,7 +296,7 @@ select {
 .size-stepper button { display: grid; place-items: center; min-width: 30px; height: 24px; padding: 0; border-radius: var(--r-1); color: var(--text-2); }
 .size-stepper button:hover:not(:disabled) { background: var(--paper); box-shadow: var(--shadow-1); color: var(--text); }
 .size-stepper button:disabled { opacity: .35; }
-.size-stepper .size-now { min-width: 50px; font-size: var(--fs-2); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); }
+.size-stepper .size-now { min-width: 50px; white-space: nowrap; font-size: var(--fs-2); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); }
 /* The two letters show what the buttons do, so they keep their size. */
 .size-a { font-size: 16px; font-weight: 500; line-height: 1; }
 .size-a.small { font-size: 12px; }

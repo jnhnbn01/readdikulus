@@ -275,6 +275,9 @@ export type ZoteroUpdateItemInput = {
   force?: boolean
 }
 
+export type NotesSync = { notes: PaperNote[]; waiting: number; keptBoth: number; error: string | null }
+export type PendingSync = { annotations: string[]; notes: string[]; waiting: number; keptBoth: number; offline: boolean; error: string | null }
+
 export type PaperNote = {
   id: string
   zoteroKey?: string | null
@@ -614,8 +617,8 @@ export const api = {
   zoteroOpenKeyPage: () => invoke<void>('zotero_open_key_page'),
   zoteroTest: () => invoke<ZoteroKeyInfo>('zotero_test'),
   zoteroCollections: () => invoke<ZoteroCollection[]>('zotero_collections'),
-  zoteroCreateCollection: (name: string, parentKey?: string | null) =>
-    invoke<ZoteroCollection>('zotero_create_collection', { name, parentKey: parentKey ?? null }),
+  zoteroCreateCollection: (name: string, parentKey?: string | null, ownKey?: string) =>
+    invoke<ZoteroCollection>('zotero_create_collection', { name, parentKey: parentKey ?? null, ownKey: ownKey ?? null }),
   zoteroRenameCollection: (colKey: string, name: string) =>
     invoke<ZoteroCollection>('zotero_rename_collection', { colKey, name }),
   zoteroDeleteCollection: (colKey: string, deleteItems = false) =>
@@ -678,7 +681,8 @@ export const api = {
   annotationDelete: (docId: string, id: string) => inTurn(() => invoke<void>('annotation_delete', { docId, id })),
   annotationsSync: (docId: string) => invoke<SyncSummary>('annotations_sync', { docId }),
   /** Uploads what earlier runs left waiting; resolves with the papers it touched. */
-  annotationsSyncPending: () => invoke<string[]>('annotations_sync_pending'),
+  /** Sends what waits in any paper: notes, and with `marks` annotations. */
+  zoteroSyncPending: (marks: boolean) => invoke<PendingSync>('zotero_sync_pending', { marks }),
   // Storage & cache management
   storageSummary: () => invoke<StorageSummary>('storage_summary'),
   storageClearCache: (target: StorageClearTarget, paperId?: string, keepUnsyncedNotes = true) =>
@@ -731,9 +735,13 @@ export const api = {
     invoke<PdfAligned[]>('paper_pdf_align', { docId, items }),
   paperPdfOpenExternal: (docId: string) => invoke<void>('paper_pdf_open_external', { docId }),
   // Zotero Rich Child Notes (Markdown <-> HTML)
+  /** The notes as they are on this Mac. */
   paperNotesList: (docId: string) => invoke<PaperNote[]>('paper_notes_list', { docId }),
-  paperNoteSave: (docId: string, noteId: string | null, markdown: string) =>
-    invoke<PaperNote>('paper_note_save', { docId, noteId, markdown }),
+  /** Brings them and Zotero's together. */
+  paperNotesSync: (docId: string) => invoke<NotesSync>('paper_notes_sync', { docId }),
+  /** Saves on this Mac only. `was`: the text that was edited; a note that says something else by now is kept too. */
+  paperNoteSave: (docId: string, noteId: string | null, markdown: string, was: string | null = null) =>
+    invoke<PaperNote>('paper_note_save', { docId, noteId, markdown, was }),
   paperNoteDelete: (docId: string, noteId: string) =>
     invoke<void>('paper_note_delete', { docId, noteId }),
   /** Keeps a picture (a data URL) for a note; the name is what the note calls it by. */

@@ -11,8 +11,11 @@
    the app, --side-font for the sidebars. The paper has its own, --zoom, and takes neither. */
 :root { --fz: var(--ui-font, 1); }
 .side, .tr-shell { --fz: var(--side-font, 1); font-size: var(--fs-4); }
+/* What is around a note goes with the sidebars, also in the large view; the note itself has its own size. */
+.note-dialog { --fz: var(--side-font, 1); }
+.live-md, .math-peek { --fz: var(--note-font, 1); }
 .reader { --fz: 1; font-size: var(--fs-4); }
-:root, .side, .tr-shell, .reader {
+:root, .side, .tr-shell, .reader, .note-dialog, .live-md, .math-peek {
   --fs-1: calc(11px * var(--fz));
   --fs-2: calc(12px * var(--fz));
   --fs-3: calc(13px * var(--fz));

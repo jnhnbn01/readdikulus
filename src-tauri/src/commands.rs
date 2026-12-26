@@ -1602,9 +1602,10 @@ pub async fn zotero_create_collection(
     state: State<'_, Arc<AppState>>,
     name: String,
     parent_key: Option<String>,
+    own_key: Option<String>,
 ) -> Result<zotero::Collection, String> {
     let state = state.inner().clone();
-    blocking(move || zotero::create_collection(&state.zotero, &name, parent_key.as_deref())).await
+    blocking(move || zotero::create_collection(&state.zotero, &name, parent_key.as_deref(), own_key.as_deref())).await
 }
 
 #[tauri::command]
@@ -1752,6 +1753,7 @@ pub fn annotation_delete(
     doc_id: String,
     id: String,
 ) -> Result<(), String> {
+    let linked = state.library.zotero_link(&doc_id).is_some();
     let found = state.library.update_annotations(&doc_id, |all| {
         let mut found = false;
         all.retain_mut(|ann| {
@@ -1759,7 +1761,8 @@ pub fn annotation_delete(
                 return true;
             }
             found = true;
-            if ann.zotero_key.is_some() {
+            // In a linked paper it may be in Zotero without this side knowing yet.
+            if ann.zotero_key.is_some() || linked {
                 ann.sync_state = SyncState::PendingDelete;
                 ann.date_modified = annotations::now_iso();
                 true
@@ -1772,12 +1775,11 @@ pub fn annotation_delete(
     found.then_some(()).ok_or_else(|| "Couldn't find the annotation".to_string())
 }
 
-/// Uploads edits left over in papers that aren't open (made offline, or just before the app or the
-/// paper was closed). Returns the papers that were synced.
+/// Sends what is left over in any paper: made offline, or just before the app or the paper was closed.
 #[tauri::command]
-pub async fn annotations_sync_pending(state: State<'_, Arc<AppState>>) -> Result<Vec<String>, String> {
+pub async fn zotero_sync_pending(state: State<'_, Arc<AppState>>, marks: bool) -> Result<zotero::PendingSync, String> {
     let state = state.inner().clone();
-    blocking(move || zotero::sync_pending_annotations(&state.library, &state.zotero)).await
+    blocking(move || zotero::sync_pending(&state.library, &state.zotero, marks)).await
 }
 
 #[tauri::command]
@@ -2044,7 +2046,14 @@ pub async fn paper_notes_list(
     doc_id: String,
 ) -> Result<Vec<zotero::PaperNote>, String> {
     let state = state.inner().clone();
-    blocking(move || zotero::list_paper_notes(&state.library, &state.zotero, &doc_id)).await
+    blocking(move || Ok(zotero::load_local_notes(&state.library, &doc_id))).await
+}
+
+/// Brings the paper's notes and Zotero's together.
+#[tauri::command]
+pub async fn paper_notes_sync(state: State<'_, Arc<AppState>>, doc_id: String) -> Result<zotero::NotesSync, String> {
+    let state = state.inner().clone();
+    blocking(move || zotero::sync_paper_notes(&state.library, &state.zotero, &doc_id)).await
 }
 
 #[tauri::command]
@@ -2053,16 +2062,11 @@ pub async fn paper_note_save(
     doc_id: String,
     note_id: Option<String>,
     markdown: String,
+    was: Option<String>,
 ) -> Result<zotero::PaperNote, String> {
     let state = state.inner().clone();
     blocking(move || {
-        zotero::save_paper_note(
-            &state.library,
-            &state.zotero,
-            &doc_id,
-            note_id.as_deref(),
-            &markdown,
-        )
+        zotero::save_paper_note(&state.library, &doc_id, note_id.as_deref(), &markdown, was.as_deref())
     })
     .await
 }
@@ -2087,8 +2091,7 @@ pub async fn paper_note_delete(
     note_id: String,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    blocking(move || zotero::delete_paper_note(&state.library, &state.zotero, &doc_id, &note_id))
-        .await
+    blocking(move || zotero::delete_paper_note(&state.library, &doc_id, &note_id)).await
 }
 
 // ---- Browser Connector Export (Chrome/Arc/Brave Manifest V3) -------------------------------

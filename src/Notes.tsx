@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { errorText, type PaperNote } from './api'
+import { APPEARANCE, setAppearance, useAppearance } from './appearance'
 import { Glyph } from './Glyph'
 import { t, useT } from './i18n'
 import { LiveMarkdown } from './LiveMarkdown'
 import { newHistory, type EditHistory, type LivePage } from './liveEditor'
 import { insertBlock } from './markdownLines'
+import { noteDrafts } from './noteDrafts'
 import { withoutPictures } from './notePictures'
 import { openNoteTarget } from './noteTarget'
+import { SizeStepper } from './SizeStepper'
 
-/** A note that is open. It outlives its panel, with what is not saved yet: another tab or paper may be opened over it. */
+type SaveNote = (noteId: string | null, markdown: string, docId: string, was: string | null) => Promise<PaperNote>
+
+/** A note that is open. It outlives its panel: another tab or paper may be opened over it while it is being saved. */
 type Open = {
   key: number
+  docId: string
   id: string | 'new'
   text: string
   /** The text as it was last saved, and as the list had it then. */
@@ -20,14 +26,82 @@ type Open = {
   big: boolean
   caret: { current?: number }
   history: EditHistory
+  save: SaveNote
+  /** Draws the panel again, if it is there. */
+  tell: () => void
+  timer: number
+  /** When the text first differed from what is saved. */
+  since: number
+  running: Promise<void> | null
+  failed: string | null
 }
 const opened = new Map<string, Open>()
 let count = 0
-const openNote = (n: PaperNote | null): Open => {
+const openNote = (docId: string, n: PaperNote | null, save: SaveNote, tell: () => void): Open => {
   const text = n?.markdown ?? ''
-  return { key: ++count, id: n?.id ?? 'new', text, saved: text, listed: text, big: false, caret: n ? {} : { current: 0 }, history: newHistory() }
+  return {
+    key: ++count, docId, id: n?.id ?? 'new', text, saved: text, listed: text, big: false, caret: n ? {} : { current: 0 }, history: newHistory(),
+    save, tell, timer: 0, since: 0, running: null, failed: null,
+  }
 }
 const changed = (o: Open) => o.text.trim() !== o.saved.trim()
+
+/** Saves when the writing pauses, and every few seconds while it doesn't. */
+const PAUSE = 700
+const LONGEST = 3000
+
+/** Saves what is written; false when that failed, and then it is tried again. An emptied note is left as it was. */
+async function store(o: Open): Promise<boolean> {
+  window.clearTimeout(o.timer)
+  while (o.running) await o.running
+  if (!changed(o) || !o.text.trim()) {
+    noteDrafts.drop(o.docId)
+    return true
+  }
+  const text = o.text
+  o.running = o
+    .save(o.id === 'new' ? null : o.id, text, o.docId, o.id === 'new' ? null : o.listed)
+    .then(
+      n => {
+        o.id = n.id
+        o.saved = text
+        o.listed = n.markdown
+        o.failed = null
+        o.since = Date.now()
+        if (!changed(o)) noteDrafts.drop(o.docId)
+      },
+      e => {
+        o.failed = errorText(e)
+        o.timer = window.setTimeout(() => void store(o), 5000)
+      }
+    )
+    .finally(() => {
+      o.running = null
+    })
+  await o.running
+  o.tell()
+  return !o.failed
+}
+
+function wrote(o: Open, text: string) {
+  const was = changed(o)
+  o.text = text
+  if (!was) o.since = Date.now()
+  if (!changed(o)) {
+    window.clearTimeout(o.timer)
+    noteDrafts.drop(o.docId)
+  } else {
+    noteDrafts.keep({ docId: o.docId, id: o.id === 'new' ? null : o.id, text, was: o.id === 'new' ? null : o.listed })
+    window.clearTimeout(o.timer)
+    o.timer = window.setTimeout(() => void store(o), Math.max(0, Math.min(PAUSE, o.since + LONGEST - Date.now())))
+  }
+  if (was !== changed(o)) o.tell()
+}
+
+const storeAll = () => opened.forEach(o => void store(o))
+window.addEventListener('blur', storeAll)
+window.addEventListener('pagehide', storeAll)
+document.addEventListener('visibilitychange', () => document.hidden && storeAll())
 
 /** What a card says of a note: its first line, and the start of the rest. */
 function brief(markdown: string): { title: string; rest: string } {
@@ -52,6 +126,8 @@ function brief(markdown: string): { title: string; rest: string } {
   return { title: lines[0] ?? (markdown.includes('$$') ? '$$ … $$' : ''), rest: lines.slice(1).join(' ').slice(0, 240) }
 }
 
+const stateName = (s: PaperNote['syncState']) => (s === 'synced' ? t('Synced with Zotero') : s === 'local' ? t('Saved locally') : t('Pending sync to Zotero'))
+
 /** The notes on the paper: Markdown, kept as child notes in Zotero. */
 export function NotesPanel({
   docId,
@@ -61,6 +137,7 @@ export function NotesPanel({
   showNote,
   onNoteShown,
   onSave,
+  onRest,
   onDelete,
   onOrganize,
   onCopy,
@@ -74,7 +151,9 @@ export function NotesPanel({
   showNote: string | null
   onNoteShown: () => void
   /** Rejects when the note could not be saved. */
-  onSave: (noteId: string | null, markdown: string, docId: string) => Promise<PaperNote>
+  onSave: SaveNote
+  /** The writing is done for now: Zotero can have it. */
+  onRest: (docId: string) => void
   onDelete: (noteId: string) => Promise<void>
   onOrganize?: () => void
   onCopy: () => Promise<void> | void
@@ -82,58 +161,44 @@ export function NotesPanel({
 }) {
   useT()
   const [, redraw] = useState(0)
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [sizing, setSizing] = useState(false)
   const [copied, setCopied] = useState(false)
-  const open = opened.get(docId)
+  const { noteFont } = useAppearance()
   const refresh = useCallback(() => redraw(n => n + 1), [])
-
-  // The open note was changed in Zotero, or deleted, and nothing was written here meanwhile.
-  if (open && open.id !== 'new' && !changed(open) && !saving) {
-    const now = notes.find(n => n.id === open.id)
-    if (now && now.markdown !== open.listed) opened.set(docId, { ...openNote(now), big: open.big })
-  }
+  const page = useRef<LivePage | null>(null)
   const o = opened.get(docId)
+  if (o) {
+    o.save = onSave
+    o.tell = refresh
+  }
+
+  // The open note was changed in Zotero or in another window, and nothing is being written here.
+  useEffect(() => {
+    const o = opened.get(docId)
+    const now = o && notes.find(n => n.id === o.id)
+    if (!now || now.markdown === o.listed || o.running || changed(o)) return
+    if (page.current && !page.current.adopt(now.markdown)) return
+    o.text = o.saved = o.listed = now.markdown
+    refresh()
+  }, [notes, docId, refresh])
 
   /** False when it could not be saved: the note then stays open. */
   const save = async () => {
     const o = opened.get(docId)
-    if (!o || saving) return false
-    if (!changed(o) || !o.text.trim()) return true
-    const text = o.text
-    setSaving(true)
-    setFailed(null)
-    try {
-      const n = await onSave(o.id === 'new' ? null : o.id, text, docId)
-      o.id = n.id
-      o.saved = text
-      o.listed = n.markdown
-      return true
-    } catch (e) {
-      setFailed(errorText(e))
-      return false
-    } finally {
-      setSaving(false)
-    }
+    if (!o) return false
+    if (!(await store(o))) return false
+    onRest(docId)
+    return true
   }
   const show = async (n: PaperNote | null) => {
     if (opened.has(docId) && !(await save())) return
-    opened.set(docId, openNote(n))
-    setFailed(null)
+    opened.set(docId, openNote(docId, n, onSave, refresh))
     refresh()
   }
   /** Back to the list, with what was written saved. */
   const close = async () => {
     if (!(await save())) return
     opened.delete(docId)
-    refresh()
-  }
-  const discard = () => {
-    const o = opened.get(docId)
-    if (!o) return
-    setFailed(null)
-    if (o.id === 'new') opened.delete(docId)
-    else opened.set(docId, { ...o, key: ++count, text: o.saved, caret: {}, history: newHistory() })
     refresh()
   }
   const size = useCallback(
@@ -153,7 +218,6 @@ export function NotesPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showNote, notes, onNoteShown])
 
-  const page = useRef<LivePage | null>(null)
   const shown = !!o
   useEffect(() => {
     if (!shown) return
@@ -162,11 +226,38 @@ export function NotesPanel({
         const o = opened.get(docId)
         if (!o) return false
         if (page.current) page.current.insert(block)
-        else o.text = insertBlock(o.text, o.text.length, block).text
+        else wrote(o, insertBlock(o.text, o.text.length, block).text)
         return true
       },
     })
   }, [shown, docId])
+
+  // Leaving the panel leaves nothing unsaved.
+  useEffect(
+    () => () => {
+      const o = opened.get(docId)
+      if (o) void store(o)
+    },
+    [docId]
+  )
+
+  useEffect(() => {
+    if (!sizing) return
+    const off = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key !== 'Escape' : (e.target as Element).closest?.('.note-size')) return
+      if (e instanceof KeyboardEvent) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      setSizing(false)
+    }
+    window.addEventListener('pointerdown', off, true)
+    window.addEventListener('keydown', off, true)
+    return () => {
+      window.removeEventListener('pointerdown', off, true)
+      window.removeEventListener('keydown', off, true)
+    }
+  }, [sizing])
 
   const big = !!o?.big
   useEffect(() => {
@@ -182,7 +273,8 @@ export function NotesPanel({
   }, [big, size])
 
   if (o) {
-    const dirty = changed(o)
+    const dirty = changed(o) && !!o.text.trim()
+    const state = notes.find(n => n.id === o.id)?.syncState ?? 'local'
     const name = o.id === 'new' ? t('New note') : t('Edit note')
     const body = (
       <>
@@ -191,19 +283,25 @@ export function NotesPanel({
             <button type="button" className="ico" onClick={() => void close()} title={t('Back to the notes')} aria-label={t('Back to the notes')}><Glyph name="back" /></button>
           )}
           <span className="note-bar-name">{big ? docTitle : o.id === 'new' ? t('New note') : (notes.find(n => n.id === o.id)?.dateModified?.slice(0, 10) ?? '')}</span>
-          {dirty && (
-            <>
-              <button type="button" className="ico" onClick={discard} title={t('Discard changes')} aria-label={t('Discard changes')}><Glyph name="undo" /></button>
-              <button type="button" className="ico" disabled={!o.text.trim() || saving} onClick={() => void save()} title={saving ? t('Saving…') : `${t('Save')} (⌘S)`} aria-label={saving ? t('Saving…') : t('Save')}>
-                <Glyph name="check" busy={saving} />
-              </button>
-            </>
+          {(o.id !== 'new' || dirty) && (
+            <span className="note-saved" role="status" title={dirty ? t('Saving…') : stateName(state)}>
+              <span className={`ann-state ${dirty ? 'pending-update' : state}`} aria-hidden="true" />
+              {o.failed ? t('Not saved') : dirty ? t('Saving…') : t('Saved')}
+            </span>
           )}
+          <span className="note-size">
+            <button type="button" className={`ico${sizing ? ' on' : ''}`} aria-expanded={sizing} onClick={() => setSizing(v => !v)} title={t('Text size of the note')} aria-label={t('Text size of the note')}>
+              <Glyph name="textSize" />
+            </button>
+            {sizing && (
+              <SizeStepper label={t('Text size of the note')} area={big ? 'bigNote' : 'note'} value={noteFont} min={APPEARANCE.noteFont.min} max={APPEARANCE.noteFont.max} onChange={noteFont => setAppearance({ noteFont })} />
+            )}
+          </span>
           <button type="button" className="ico" onClick={() => size(!big)} title={big ? t('Back to the sidebar') : t('Write in a large view')} aria-label={big ? t('Back to the sidebar') : t('Write in a large view')}>
             <Glyph name={big ? 'shrink' : 'fit'} />
           </button>
         </div>
-        {(failed ?? error) && <div className="ann-error" role="alert">{failed ?? error}</div>}
+        {(o.failed ?? error) && <div className="ann-error" role="alert">{o.failed ?? error}</div>}
         <div className="note-page">
           <LiveMarkdown
             key={`${o.key}:${big}`}
@@ -212,11 +310,7 @@ export function NotesPanel({
             history={o.history}
             page={page}
             placeholder={t('Write in Markdown…')}
-            onChange={text => {
-              const was = changed(o)
-              o.text = text
-              if (was !== changed(o)) refresh()
-            }}
+            onChange={text => wrote(o, text)}
             onSubmit={() => void save()}
           />
         </div>
@@ -269,7 +363,7 @@ export function NotesPanel({
               <div className="note-card-head">
                 <span
                   className={`ann-state ${n.syncState}`}
-                  title={n.syncState === 'synced' ? t('Synced with Zotero') : n.syncState === 'local' ? t('Saved locally') : t('Pending sync to Zotero')}
+                  title={stateName(n.syncState)}
                 />
                 <span className="note-card-meta">{n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}</span>
                 <button

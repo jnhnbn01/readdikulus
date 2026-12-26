@@ -263,6 +263,29 @@ fn valid_id(id: &str) -> bool {
         && Lang::from_code(&last).is_none()
 }
 
+/// For what someone wrote: it is on the disk, not only on its way there, before the old file gives way.
+pub(crate) fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    let write = || {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    write().map_err(|_: std::io::Error| "Couldn't save".to_string())
+}
+
+/// Reads a list from a file. One that can't be understood is put aside, so that saving doesn't write over it.
+pub(crate) fn read_or_put_aside<T: serde::de::DeserializeOwned>(path: &Path) -> Vec<T> {
+    let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
+    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        let _ = std::fs::rename(path, path.with_extension(format!("broken-{at}")));
+        Vec::new()
+    })
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes)
@@ -726,11 +749,7 @@ impl Library {
 
     /// Saved annotations (highlights, underlines, notes, ink, etc.) for a paper.
     pub fn annotations(&self, id: &str) -> Vec<crate::annotations::Annotation> {
-        self.path(id, "annotations")
-            .ok()
-            .and_then(|p| std::fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        self.path(id, "annotations").map(|p| read_or_put_aside(&p)).unwrap_or_default()
     }
 
     pub fn set_annotations(
@@ -775,7 +794,7 @@ impl Library {
         let mut all = self.annotations(id);
         let out = change(&mut all);
         if self.path(id, "doc")?.exists() {
-            write_atomic(&self.path(id, "annotations")?, &serde_json::to_vec(&all).unwrap())?;
+            write_durable(&self.path(id, "annotations")?, &serde_json::to_vec(&all).unwrap())?;
         }
         Ok(out)
     }

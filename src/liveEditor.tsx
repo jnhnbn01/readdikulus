@@ -6,6 +6,7 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { GROUNDED_CITE_RE, RichMarkdown } from './RichMarkdown'
 import { continueLine, indentItem, insertBlock, prefixOf, sourceOffset, split, type SegKind } from './markdownLines'
+import { MathPeek, mathAt } from './mathPeek'
 import { tex } from './render'
 
 type Sel = { anchor: number; head: number }
@@ -34,7 +35,7 @@ const PATTERNS: { kind: TokenKind; re: RegExp; read: (m: RegExpExecArray) => { a
   { kind: 'url', re: /https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?]/g, read: m => ({ a: '', inner: m[0], z: '', arg: m[0] }) },
 ]
 
-function tokens(src: string): Token[] {
+export function tokens(src: string): Token[] {
   const out: Token[] = []
   const next = PATTERNS.map(() => -1 as number)
   const found: (Token | null)[] = PATTERNS.map(() => null)
@@ -254,6 +255,7 @@ export class LivePage {
   private composing = false
   private pressed = false
   private off: (() => void)[] = []
+  private peek = new MathPeek()
 
   constructor(
     private root: HTMLElement,
@@ -266,6 +268,7 @@ export class LivePage {
 
   destroy() {
     for (const f of this.off) f()
+    this.peek.hide()
     for (const r of this.rows) this.drop(r.el)
     this.rows = []
   }
@@ -396,6 +399,38 @@ export class LivePage {
     this.draw()
     this.showSel()
     this.inView()
+    this.showMath()
+  }
+
+  /** Shows the formula the cursor is in, below it. */
+  private showMath() {
+    const math = this.focused && this.sel.anchor === this.sel.head ? mathAt(this.text, this.sel.head) : null
+    // A block's is below its last line, not over the lines still to be written; of a long one, below the cursor.
+    const at = () => {
+      const caret = this.caretBox()
+      const end = math?.end === undefined ? caret.bottom : this.rowAt(math.end).el.getBoundingClientRect().bottom
+      return end - caret.bottom < 180 ? new DOMRect(caret.x, caret.y, caret.width, Math.max(caret.bottom, end) - caret.y) : caret
+    }
+    if (math) this.peek.show(math, at, this.root)
+    else this.peek.hide()
+  }
+
+  /** Text that came from elsewhere, such as Zotero. The cursor stays with the words it is at. False while text is composed. */
+  adopt(text: string): boolean {
+    if (this.composing) return false
+    const { text: was, sel } = this
+    if (text === was) return true
+    let head = 0
+    while (head < was.length && head < text.length && was[head] === text[head]) head++
+    let tail = 0
+    while (tail < was.length - head && tail < text.length - head && was[was.length - 1 - tail] === text[text.length - 1 - tail]) tail++
+    const moved = (n: number) => (n <= head ? n : n >= was.length - tail ? n + text.length - was.length : Math.min(n, text.length - tail))
+    this.remember(true)
+    this.text = text
+    this.sel = { anchor: moved(sel.anchor), head: moved(sel.head) }
+    this.draw()
+    if (this.focused) this.showSel()
+    return true
   }
 
   /** Keeps the text as it is, for undo. What is typed in one go is undone in one go. */
@@ -481,6 +516,7 @@ export class LivePage {
     this.draw()
     this.showSel()
     this.inView()
+    this.showMath()
     if (text !== before) this.edit.onChange(text)
   }
 
@@ -504,6 +540,7 @@ export class LivePage {
       this.focused = true
       this.draw()
       this.showSel()
+      this.showMath()
     }
 
     on<InputEvent>(root, 'beforeinput', e => {
@@ -680,6 +717,7 @@ export class LivePage {
         if (document.activeElement === root || !this.focused) return
         this.focused = false
         this.draw()
+        this.peek.hide()
       }
       // The page must not move under a click that is being made.
       window.setTimeout(leave, 180)

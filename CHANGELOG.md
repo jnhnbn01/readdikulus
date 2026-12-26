@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.3
+- **Notes Save Themselves**: what you write is saved on this Mac when you pause, and sent to Zotero a few seconds later. The bar above the note shows whether it is saved. If the app is closed in the middle of a sentence, the text is there when you open it again.
+- **Formula Preview**: while the cursor is in a formula, a small card below shows how it will look, and follows as you type.
+- **Text Size of Notes**: a button above the note sets the size of the note's text alone. The rest of the Note tab still follows Settings → Font size → Sidebars.
+- **Working Offline**: notes are saved here first, connection or not. Notes, annotations and library changes that could not be sent are tried again at the start, when the connection or the window comes back, and in between until everything has arrived. They go out in the order you made them.
+- **Both Versions Kept**: when a note was changed here and in Zotero, both are kept as two notes and you are told.
+- **Fixed, Notes**: empty lines were added or removed when a note came back from Zotero. Your own lines now stay as you wrote them, and the open note is no longer replaced while you write.
+- **Fixed, Sync**: a note deleted offline could come back, a lost reply could make a second copy of a note, annotation or collection, papers with more than 100 notes did not show them all, and a change was dropped when Zotero was busy or its answer was an error.
+
 ## 1.4.2.1
 - **Fixed, Reference Cards**: the card shown when you point at a citation, figure or section link vanished as soon as the pointer left the link. It now stays while the pointer is in it, so you can press its buttons, scroll it, and select and copy its text. Leaving it, clicking elsewhere or pressing Escape closes it.
 - **Fixed, Reference Cards**: a long card near the top or bottom of the window no longer runs past the edge.

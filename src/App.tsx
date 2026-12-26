@@ -1,7 +1,7 @@
 import { Glyph, type GlyphName } from './Glyph'
 import { useUpdate, watchForUpdates } from './update'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { api, arxivDocId, arxivIdOf, errorText, isOldPdfReading, looksLikeArxivId, looksLikePaperLink, wantsPictures, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Role, type RoleOrMain, type Meta, type Mode, type PaperNote, type PaperResource, type PromptId, type RefCard, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
+import { api, arxivDocId, arxivIdOf, errorText, isOldPdfReading, looksLikeArxivId, looksLikePaperLink, wantsPictures, type ActiveTranslation, type Annotation, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Hit, type AiMode, type Lang, type Language, type LlmStatus, type Role, type RoleOrMain, type Meta, type Mode, type PaperNote, type PendingSync, type PaperResource, type PromptId, type RefCard, type SavedRoadmapSummary, type Status, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroConfig, type ZoteroImportResult, type ZoteroItem, type ZoteroLink } from './api'
 import { createPortal } from 'react-dom'
 import { Reader, type Cols } from './Reader'
 import { SearchResults, type SearchState } from './Search'
@@ -16,7 +16,8 @@ import { Logo } from './logos'
 import { BrandMark, BrandWord } from './logos/BrandMark'
 import { AddToZoteroDialog, clearZoteroClientCache, ZOTERO_DUPLICATES_COL, ZOTERO_LOCAL_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL, ZoteroCollectionsNav, ZoteroIcon, ZoteroLibrary } from './Zotero'
 import { copyToClipboard, formatCitation, zoteroToCitation, type CiteStyle } from './citations'
-import { enqueueOfflineOp, isNetworkError, useOfflineQueue } from './offlineQueue'
+import { enqueueOfflineOp, inOrder, isNetworkError, syncSoon, useZoteroSync } from './offlineQueue'
+import { noteDrafts } from './noteDrafts'
 import { ASK_BLOCK_EVENT, prepareImages, setAskLogo, type AskBlockDetail } from './BlockCopy'
 import { LocalPapers } from './LocalPapers'
 import { isSpecialView, localOnlyPapers, loadSavedSearches, loadTagColors, saveSavedSearches, saveTagColors, type SavedSearch } from './zoteroSmart'
@@ -1282,7 +1283,6 @@ export function App() {
   const [tagColors, setTagColors] = useState<Record<string, string>>(loadTagColors)
   const [addingZotero, setAddingZotero] = useState<Set<string>>(() => new Set())
   const [addedZotero, setAddedZotero] = useState<Set<string>>(() => new Set())
-  const offlineQueue = useOfflineQueue(() => setZoteroRefresh(n => n + 1))
   const syncZoteroConfig = useCallback(() => {
     void api
       .zoteroConfig()
@@ -1306,6 +1306,14 @@ export function App() {
   const localOnly = useMemo(() => localOnlyPapers(papers, allZoteroItems), [papers, allZoteroItems])
   const zoteroAutoSyncRef = useRef(true)
   zoteroAutoSyncRef.current = zoteroConnected && zoteroConfig.settings.autoSync
+  const papersSyncedRef = useRef<(done: PendingSync) => void>(() => {})
+  const offlineQueue = useZoteroSync({
+    // One window does it for all.
+    connected: zoteroConnected && !DETACHED,
+    marks: zoteroAutoSyncRef.current,
+    onLibrary: useCallback(() => setZoteroRefresh(n => n + 1), []),
+    onPapers: useCallback((done: PendingSync) => papersSyncedRef.current(done), []),
+  })
 
   // Auto-open the 3-step setup wizard only on a genuine fresh install (never for existing users).
   useEffect(() => {
@@ -1411,7 +1419,7 @@ export function App() {
     if (!keys.length) return
     const input = { itemKeys: keys, renameTag: [oldTag, newTag] as [string, string] }
     try {
-      await api.zoteroBatchModify(input)
+      await inOrder(() => api.zoteroBatchModify(input))
     } catch (e) {
       if (isNetworkError(e)) enqueueOfflineOp({ kind: 'batchModify', input })
       else throw e
@@ -1437,7 +1445,7 @@ export function App() {
     if (!keys.length) return
     const input = { itemKeys: keys, removeTags: [tag] }
     try {
-      await api.zoteroBatchModify(input)
+      await inOrder(() => api.zoteroBatchModify(input))
     } catch (e) {
       if (isNetworkError(e)) enqueueOfflineOp({ kind: 'batchModify', input })
       else throw e
@@ -1451,7 +1459,7 @@ export function App() {
       if (!keys.length) return
       if (targetCol === ZOTERO_TRASH_COL) {
         try {
-          await api.zoteroBatchDelete(keys)
+          await inOrder(() => api.zoteroBatchDelete(keys))
         } catch (e) {
           if (isNetworkError(e)) enqueueOfflineOp({ kind: 'deleteItems', itemKeys: keys })
           else throw e
@@ -1468,7 +1476,7 @@ export function App() {
         removeCollection: move && fromCol && fromCol !== targetCol ? fromCol : null,
       }
       try {
-        await api.zoteroBatchModify(input)
+        await inOrder(() => api.zoteroBatchModify(input))
       } catch (e) {
         if (isNetworkError(e)) enqueueOfflineOp({ kind: 'batchModify', input })
         else throw e
@@ -1558,6 +1566,17 @@ export function App() {
     )
   }
   const [paperNotes, setPaperNotes] = useState<PaperNote[]>([])
+  /** Counts the notes saved or deleted: a list read before one of them is out of date. */
+  const noteEdits = useRef(0)
+  /** Shows the paper's notes as they are on this Mac now. */
+  const showNotes = useCallback(async (docId: string) => {
+    for (let seen = -1; seen !== noteEdits.current; ) {
+      seen = noteEdits.current
+      const notes = await api.paperNotesList(docId)
+      if (loadedRef.current?.id !== docId) return
+      if (seen === noteEdits.current) setPaperNotes(notes)
+    }
+  }, [])
   const [zoteroLink, setZoteroLink] = useState<ZoteroLink | null>(null)
   const [selectedAnnId, setSelectedAnnId] = useState<string | null>(null)
   const [jumpTo, setJumpTo] = useState<{ id: string; seq: number } | null>(null)
@@ -1729,6 +1748,7 @@ export function App() {
 
   const syncingCount = useRef(0)
   const lastSyncAt = useRef(new Map<string, number>())
+  const syncNotesRef = useRef<(docId: string) => Promise<void>>(async () => {})
   const applySecondaryAnnotations = secondary.applyAnnotations
 
   /** Shows a list read from disk: an uploaded annotation has a new id by then, so the selection follows it. */
@@ -1769,10 +1789,7 @@ export function App() {
         }
         showAnnotations(docId, list)
         // The paper's notes go along when asked for by hand; otherwise they are read as the paper opens.
-        if (!silent) {
-          const notes = await api.paperNotesList(docId).catch(() => null)
-          if (notes && loadedRef.current?.id === docId) setPaperNotes(notes)
-        }
+        if (!silent) await syncNotesRef.current(docId)
         const parts: string[] = []
         if (res.pushed > 0) parts.push(t('pushed {n}', { n: res.pushed }))
         if (res.pulled > 0) parts.push(t('pulled {n}', { n: res.pulled }))
@@ -1813,13 +1830,10 @@ export function App() {
         if (seq === annSeq.current) setAnnotations(list)
       })
       .catch(() => {})
-    void api
-      .paperNotesList(shownDocId)
-      .then(notes => {
-        if (seq === annSeq.current) setPaperNotes(notes)
-      })
+    void showNotes(shownDocId)
       .catch(() => {})
-  }, [shownDocId])
+      .then(() => syncNotesRef.current(shownDocId))
+  }, [shownDocId, showNotes])
 
   // The Zotero settings can arrive after the paper does, and the paper can be added to Zotero while it is
   // open: look for its Zotero item, and sync, again on each.
@@ -1840,31 +1854,66 @@ export function App() {
     }
   }, [shownDocId, autoSyncOn, zoteroRefresh, syncAnnotations])
 
-  // Upload what earlier runs left waiting (the app was closed, or offline).
+  // What waited in this paper has gone to Zotero.
+  papersSyncedRef.current = done => {
+    const id = loadedRef.current?.id
+    if (id && done.annotations.includes(id)) {
+      const mut = annMutSeqRef.current
+      void api.annotationsList(id).then(list => mut === annMutSeqRef.current && showAnnotations(id, list)).catch(() => {})
+    }
+    if (id && done.notes.includes(id)) void showNotes(id).catch(() => {})
+    done.notes.forEach(noteDrafts.tellOthers)
+    if (done.keptBoth) flashAnnUndo(t('A note was also changed in Zotero. Both versions are kept.'))
+  }
+
+  const syncNotes = useCallback(
+    async (docId: string) => {
+      try {
+        const done = await api.paperNotesSync(docId)
+        await showNotes(docId)
+        if (done.waiting) syncSoon()
+        if (done.keptBoth) flashAnnUndo(t('A note was also changed in Zotero. Both versions are kept.'))
+      } catch {
+        syncSoon()
+      }
+    },
+    [showNotes, flashAnnUndo]
+  )
+  syncNotesRef.current = syncNotes
+  const noteTimers = useRef(new Map<string, number>())
+  /** Notes are saved here while they are written, and go to Zotero once the writing rests. */
+  const sendNotes = useCallback((docId: string, delay = 4000) => {
+    const timers = noteTimers.current
+    window.clearTimeout(timers.get(docId))
+    timers.set(
+      docId,
+      window.setTimeout(() => {
+        timers.delete(docId)
+        void syncNotesRef.current(docId)
+      }, delay)
+    )
+  }, [])
+
+  // What was being written when the app was closed or stopped, and notes changed in another window.
   useEffect(() => {
-    if (!autoSyncOn || DETACHED) return
-    const push = () => {
-      void api
-        .annotationsSyncPending()
-        .then(async ids => {
-          const id = loadedRef.current?.id
-          if (id && ids.includes(id)) showAnnotations(id, await api.annotationsList(id))
-        })
-        .catch(() => {})
-    }
-    const timer = window.setTimeout(push, 4000)
-    window.addEventListener('online', push)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('online', push)
-    }
-  }, [autoSyncOn, showAnnotations])
+    const show = (docId: string) => loadedRef.current?.id === docId && void showNotes(docId).catch(() => {})
+    void noteDrafts.recover().then(ids =>
+      ids.forEach(id => {
+        noteEdits.current++
+        show(id)
+        sendNotes(id)
+      })
+    )
+    return noteDrafts.onOtherWindow(show)
+  }, [showNotes, sendNotes])
 
   // Coming back to the window, often from Zotero itself: fetch what changed there.
   useEffect(() => {
     if (!autoSyncOn || !shownDocId || !zoteroLink) return
     const pull = () => {
-      if (Date.now() - (lastSyncAt.current.get(shownDocId) ?? 0) > 60_000) void syncAnnotations(shownDocId, true)
+      if (Date.now() - (lastSyncAt.current.get(shownDocId) ?? 0) <= 60_000) return
+      void syncAnnotations(shownDocId, true)
+      void syncNotesRef.current(shownDocId)
     }
     window.addEventListener('focus', pull)
     return () => window.removeEventListener('focus', pull)
@@ -1882,37 +1931,45 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [doc?.id])
 
-  /** Rejects when it could not be saved. `forDoc`: the paper it is for, when that may no longer be the one on screen. */
-  const savePaperNote = useCallback(async (noteId: string | null, markdown: string, forDoc?: string) => {
-    const id = forDoc ?? loadedRef.current?.id
-    if (!id) throw new Error(t('Open a paper first'))
-    try {
-      const saved = await api.paperNoteSave(id, noteId, markdown)
-      if (loadedRef.current?.id === id) {
-        setPaperNotes(prev => (prev.some(n => n.id === noteId) ? prev.map(n => (n.id === noteId ? saved : n)) : [saved, ...prev.filter(n => n.id !== saved.id)]))
+  /** Saves on this Mac; Zotero gets it a little later. Rejects when it could not be saved. `was`: the text that was edited. */
+  const savePaperNote = useCallback(
+    async (noteId: string | null, markdown: string, forDoc?: string, was: string | null = null) => {
+      const id = forDoc ?? loadedRef.current?.id
+      if (!id) throw new Error(t('Open a paper first'))
+      noteEdits.current++
+      try {
+        const saved = await api.paperNoteSave(id, noteId, markdown, was)
+        if (loadedRef.current?.id === id) {
+          setPaperNotes(prev => (prev.some(n => n.id === noteId) ? prev.map(n => (n.id === noteId ? saved : n)) : [saved, ...prev.filter(n => n.id !== saved.id)]))
+        }
+        noteDrafts.tellOthers(id)
+        sendNotes(id)
+        return saved
+      } finally {
+        noteEdits.current++
       }
-      if (saved.syncState === 'pending-create' || saved.syncState === 'pending-update') {
-        flashAnnUndo(t('Saved here. It goes to Zotero once it can be reached.'))
-      }
-      return saved
-    } catch (e) {
-      // It may have been changed in Zotero: show it as it is there.
-      const notes = await api.paperNotesList(id).catch(() => null)
-      if (notes && loadedRef.current?.id === id) setPaperNotes(notes)
-      throw e
-    }
-  }, [flashAnnUndo])
+    },
+    [sendNotes]
+  )
 
-  const deletePaperNote = useCallback(async (noteId: string) => {
-    const id = loadedRef.current?.id
-    if (!id) return
-    try {
-      await api.paperNoteDelete(id, noteId)
-      setPaperNotes(prev => prev.filter(n => n.id !== noteId))
-    } catch (e) {
-      setAnnSyncError(errorText(e))
-    }
-  }, [])
+  const deletePaperNote = useCallback(
+    async (noteId: string) => {
+      const id = loadedRef.current?.id
+      if (!id) return
+      noteEdits.current++
+      try {
+        await api.paperNoteDelete(id, noteId)
+        if (loadedRef.current?.id === id) setPaperNotes(prev => prev.filter(n => n.id !== noteId))
+        noteDrafts.tellOthers(id)
+        sendNotes(id, 300)
+      } catch (e) {
+        setAnnSyncError(errorText(e))
+      } finally {
+        noteEdits.current++
+      }
+    },
+    [sendNotes]
+  )
 
   const retryTranslationUnit = useCallback(
     async (unitId: number) => {
@@ -5012,6 +5069,7 @@ export function App() {
                     showNote={showNote}
                     onNoteShown={noteShown}
                     onSave={savePaperNote}
+                    onRest={docId => sendNotes(docId, 300)}
                     onDelete={deletePaperNote}
                     onOrganize={
                       annotations.length > 0

@@ -749,6 +749,11 @@ pub fn from_zotero_item(
     })
 }
 
+/// The key an annotation made here is given in Zotero.
+pub fn upload_key(id: &str) -> String {
+    crate::zotero::zotero_key_from(&format!("annotation {id}"))
+}
+
 /// Merges a fresh list of remote Zotero annotations into the local list after local pushes have run.
 /// Returns `(merged_list, pulled_count, remote_deleted_count)`.
 pub fn merge_remote(
@@ -760,7 +765,7 @@ pub fn merge_remote(
     for ann in local {
         if let Some(zk) = ann.zotero_key.clone() {
             local_by_zkey.insert(zk, ann);
-        } else if ann.sync_state != SyncState::PendingDelete {
+        } else {
             unsynced.push(ann);
         }
     }
@@ -790,10 +795,23 @@ pub fn merge_remote(
                 rem.local_id = prev.local_id;
                 merged.push(rem);
             }
-        } else if let Some(i) = unsynced
-            .iter()
-            .position(|a| a.position.is_some() && a.position == rem.position && a.same_content(&rem))
-        {
+        } else if let Some(i) = unsynced.iter().position(|a| {
+            upload_key(&a.id) == zk && (a.sync_state == SyncState::PendingDelete || a.position != rem.position || !a.same_content(&rem))
+        }) {
+            // Uploaded earlier without a reply, and edited or deleted here since: that still has to go there.
+            let mut prev = unsynced.swap_remove(i);
+            prev.moved = prev.position != rem.position;
+            prev.local_id = Some(std::mem::replace(&mut prev.id, zk.clone()));
+            prev.zotero_key = Some(zk);
+            prev.zotero_version = rem.zotero_version;
+            prev.parent_attachment = rem.parent_attachment;
+            if prev.sync_state != SyncState::PendingDelete {
+                prev.sync_state = SyncState::PendingUpdate;
+            }
+            merged.push(prev);
+        } else if let Some(i) = unsynced.iter().position(|a| {
+            a.sync_state != SyncState::PendingDelete && a.position.is_some() && a.position == rem.position && a.same_content(&rem)
+        }) {
             // Uploaded earlier, but the reply never arrived: it's this one, not a new one.
             let prev = unsynced.swap_remove(i);
             rem.local_id = Some(prev.id);

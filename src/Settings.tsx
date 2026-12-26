@@ -1,5 +1,6 @@
 import { checkForUpdate, installUpdate, useUpdate } from './update'
 import { Glyph } from './Glyph'
+import { SizeStepper } from './SizeStepper'
 import { defaultView, setDefaultView } from './defaultView'
 import { keepsAnswers, setKeepsAnswers } from './keepAnswers'
 import { useEffect, useRef, useState } from 'react'
@@ -144,22 +145,6 @@ function WandIcon({ size = 13 }: { size?: number }) {
 }
 
 /** A text size: smaller, how large it is now (a click puts it back to 100%), larger. */
-function SizeStepper({ label, area, value, min, max, onChange }: { label: string; area: TextArea; value: number; min: number; max: number; onChange: (v: number) => void }) {
-  return (
-    <div className="size-stepper" role="group" aria-label={label}>
-      <button type="button" disabled={value <= min + 0.001} onClick={() => onChange(stepPt(area, value, -1))} title={t('Smaller')} aria-label={t('Smaller')}>
-        <span className="size-a small">A</span>
-      </button>
-      <button type="button" className="size-now" onClick={() => onChange(1)} title={t('Back to {n} pt', { n: inPt(area, 1) })}>
-        {inPt(area, value)} pt
-      </button>
-      <button type="button" disabled={value >= max - 0.001} onClick={() => onChange(stepPt(area, value, 1))} title={t('Larger')} aria-label={t('Larger')}>
-        <span className="size-a">A</span>
-      </button>
-    </div>
-  )
-}
-
 function GeneralSettingsPane({
   langs,
   lang,

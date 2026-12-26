@@ -24,7 +24,7 @@ import {
   type CitekeyFormat,
   type CiteStyle,
 } from './citations'
-import { enqueueOfflineOp, isNetworkError } from './offlineQueue'
+import { enqueueOfflineOp, inOrder, isNetworkError, laterEdit, newZoteroKey } from './offlineQueue'
 import {
   TAG_COLORS,
   ZOTERO_DUPLICATES_COL,
@@ -949,10 +949,11 @@ export function ZoteroCollectionsNav({
     const clean = createName.trim()
     if (!clean || busy) return
     const parent = creatingUnder ?? null
+    const key = newZoteroKey()
     setBusy(true)
     setColError(null)
     try {
-      const created = await api.zoteroCreateCollection(clean, parent)
+      const created = await inOrder(() => api.zoteroCreateCollection(clean, parent, key))
       if (parent) expandKey(parent)
       setCreatingUnder(undefined)
       setCreateName('')
@@ -960,7 +961,7 @@ export function ZoteroCollectionsNav({
       onSelectCol(created.key)
     } catch (err) {
       if (isNetworkError(err)) {
-        enqueueOfflineOp({ kind: 'createCollection', name: clean, parentKey: parent })
+        enqueueOfflineOp({ kind: 'createCollection', name: clean, parentKey: parent, key })
         setCreatingUnder(undefined)
         setCreateName('')
         setColError(t('Saved offline — will sync when reconnected'))
@@ -979,7 +980,7 @@ export function ZoteroCollectionsNav({
     setBusy(true)
     setColError(null)
     try {
-      const updated = await api.zoteroRenameCollection(colKey, clean)
+      const updated = await inOrder(() => api.zoteroRenameCollection(colKey, clean))
       setRenamingKey(null)
       onCollectionsMutated(collections.map(c => (c.key === colKey ? updated : c)))
     } catch (err) {
@@ -1001,7 +1002,7 @@ export function ZoteroCollectionsNav({
     setBusy(true)
     setColError(null)
     try {
-      const res = await api.zoteroDeleteCollection(colKey, deleteItems)
+      const res = await inOrder(() => api.zoteroDeleteCollection(colKey, deleteItems))
       const deletedSet = new Set(res.deletedCollections.length ? res.deletedCollections : [colKey])
       zoteroMemCache.clear()
       setDeletingKey(null)
@@ -1708,7 +1709,7 @@ function ZoteroItemEditDialog({
       force,
     }
     try {
-      const updated = await api.zoteroUpdateItem(item.key, patch)
+      const updated = await inOrder(() => api.zoteroUpdateItem(item.key, patch))
       onSaved(updated)
     } catch (err) {
       const msg = errorText(err)
@@ -1720,7 +1721,7 @@ function ZoteroItemEditDialog({
           setError(t('This item was modified in Zotero on another device.'))
         }
       } else if (isNetworkError(err)) {
-        enqueueOfflineOp({ kind: 'updateItem', itemKey: item.key, patch })
+        enqueueOfflineOp({ kind: 'updateItem', itemKey: item.key, patch: laterEdit(item, patch) })
         onSaved({
           ...item,
           title: patch.title ?? item.title,
@@ -1761,11 +1762,11 @@ function ZoteroItemEditDialog({
       collections: item.collections.filter(k => k !== activeColKey),
     }
     try {
-      const updated = await api.zoteroUpdateItem(item.key, patch)
+      const updated = await inOrder(() => api.zoteroUpdateItem(item.key, patch))
       onSaved(updated)
     } catch (err) {
       if (isNetworkError(err)) {
-        enqueueOfflineOp({ kind: 'updateItem', itemKey: item.key, patch })
+        enqueueOfflineOp({ kind: 'batchModify', input: { itemKeys: [item.key], removeCollection: activeColKey } })
         onSaved({ ...item, collections: patch.collections ?? item.collections })
       } else {
         setError(errorText(err))
@@ -1780,7 +1781,7 @@ function ZoteroItemEditDialog({
     setDeleting(true)
     setError(null)
     try {
-      await api.zoteroDeleteItem(item.key)
+      await inOrder(() => api.zoteroDeleteItem(item.key))
       onDeleted(item.key)
     } catch (err) {
       if (isNetworkError(err)) {
@@ -2486,7 +2487,7 @@ export function ZoteroLibrary({
     setError(null)
     const payload = { itemKeys: keys, ...input }
     try {
-      const updated = await api.zoteroBatchModify(payload)
+      const updated = await inOrder(() => api.zoteroBatchModify(payload))
       zoteroMemCache.clear()
       setBatchMenu(null)
       setSelectedKeys(new Set())
@@ -2513,7 +2514,7 @@ export function ZoteroLibrary({
     setError(null)
     const docIds = keys.map(k => `zotero-${k.toLowerCase()}`)
     try {
-      await api.zoteroBatchDelete(keys)
+      await inOrder(() => api.zoteroBatchDelete(keys))
       zoteroMemCache.clear()
       setItems(prev => prev.filter(it => !selectedKeys.has(it.key)))
       setTotal(n => Math.max(0, n - keys.length))
@@ -2548,7 +2549,7 @@ export function ZoteroLibrary({
     setMergingGroup(groupId)
     setError(null)
     try {
-      const updated = await api.zoteroMergeDuplicates(primary.key, trashKeys, patch)
+      const updated = await inOrder(() => api.zoteroMergeDuplicates(primary.key, trashKeys, patch))
       zoteroMemCache.clear()
       if (onMergedDuplicates) {
         onMergedDuplicates(updated, trashKeys)
@@ -2559,7 +2560,7 @@ export function ZoteroLibrary({
       showToast(t('Merged {n} duplicates', { n: groupItems.length }))
     } catch (e) {
       if (isNetworkError(e)) {
-        enqueueOfflineOp({ kind: 'updateItem', itemKey: primary.key, patch })
+        enqueueOfflineOp({ kind: 'updateItem', itemKey: primary.key, patch: laterEdit(primary, patch) })
         enqueueOfflineOp({ kind: 'deleteItems', itemKeys: trashKeys })
         onBatchDeleted?.(trashKeys.map(k => `zotero-${k.toLowerCase()}`))
         showToast(t('Saved offline — will sync when reconnected'))
