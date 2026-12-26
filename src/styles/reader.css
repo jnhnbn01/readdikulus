@@ -156,7 +156,7 @@
 .live-md .rm-code-head { font-family: var(--sans); }
 
 /* The formula the cursor is in, as it will look. */
-.math-peek { position: fixed; z-index: 470; box-sizing: border-box; max-width: min(560px, calc(100vw - 20px)); padding: 8px 14px; overflow: hidden; border-radius: var(--r-2); background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-4); color: var(--text); pointer-events: none; }
+.math-peek { position: fixed; z-index: 470; box-sizing: border-box; padding: 8px 14px; overflow: hidden; border-radius: var(--r-2); background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-4); color: var(--text); pointer-events: none; }
 .math-peek .katex-display { margin: 0; }
 .math-peek.unfinished { opacity: .55; }
 .math-peek .katex-error { font-family: var(--mono); font-size: var(--fs-2); color: var(--muted) !important; }

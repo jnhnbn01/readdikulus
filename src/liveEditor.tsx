@@ -35,7 +35,7 @@ const PATTERNS: { kind: TokenKind; re: RegExp; read: (m: RegExpExecArray) => { a
   { kind: 'url', re: /https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?]/g, read: m => ({ a: '', inner: m[0], z: '', arg: m[0] }) },
 ]
 
-export function tokens(src: string): Token[] {
+function tokens(src: string): Token[] {
   const out: Token[] = []
   const next = PATTERNS.map(() => -1 as number)
   const found: (Token | null)[] = PATTERNS.map(() => null)

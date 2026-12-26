@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3.1
+- **Fixed, Formula Preview**: with a space before the closing `$`, a formula over several lines, or one not closed yet, the card showed only the part before the cursor, or nothing. It now always shows the whole formula, wherever the cursor is in it.
+- **Fixed, Formula Preview**: a very long formula is no longer cut off at the edge of the card. The card gets wider and its letters smaller until all of it fits.
+
 ## 1.4.3
 - **Notes Save Themselves**: what you write is saved on this Mac when you pause, and sent to Zotero a few seconds later. The bar above the note shows whether it is saved. If the app is closed in the middle of a sentence, the text is there when you open it again.
 - **Formula Preview**: while the cursor is in a formula, a small card below shows how it will look, and follows as you type.
