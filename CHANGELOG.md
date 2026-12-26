@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2.1
+- **Fixed, Reference Cards**: the card shown when you point at a citation, figure or section link vanished as soon as the pointer left the link. It now stays while the pointer is in it, so you can press its buttons, scroll it, and select and copy its text. Leaving it, clicking elsewhere or pressing Escape closes it.
+- **Fixed, Reference Cards**: a long card near the top or bottom of the window no longer runs past the edge.
+
 ## 1.4.2
 - **AI Ranking**: a new screen in the left menu ranks universities by their AI papers, with the public data of CSRankings and the same score. Click a school to see its faculty, with links to their home pages and Google Scholar.
 - **Areas and Conferences**: choose among AI, Vision, ML, NLP and Web & IR, or turn single conferences on and off, down to just one.

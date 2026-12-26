@@ -11,7 +11,7 @@ import { BlockCopy, blockTools, webFigures } from './BlockCopy'
 import { latestBookmark, loadBookmarks, stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
 import { Glyph } from './Glyph'
-import { CLOSE_DELAY, OPEN_DELAY, PreviewCard, refText, type Preview } from './HoverPreview'
+import { PreviewCard, refText, usePreviewTimers, type Preview } from './HoverPreview'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
 import { cropPage, trimToInk } from './pdfCrop'
@@ -233,6 +233,8 @@ export function PdfViewer({
     if (!annPop?.ids.includes(DRAFT)) setDraft(null)
   }, [annPop])
   const [preview, setPreview] = useState<Preview | null>(null)
+  /** Links are told apart by `RefHit.id`. */
+  const previews = usePreviewTimers<string>(() => setPreview(null))
   const [back, setBack] = useState<Place[]>([])
   const [tools, setTools] = useState<{ region: Region; rect: Rect } | null>(null)
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null)
@@ -712,7 +714,7 @@ export function PdfViewer({
     setBack([])
     setAnnPop(null)
     setTools(null)
-    setPreview(null)
+    previews.close()
     viewLink.emit('', 'pdf')
     void (async () => {
       try {
@@ -937,7 +939,7 @@ export function PdfViewer({
       if (!raf) raf = requestAnimationFrame(paint)
       if (!slow) slow = window.setTimeout(settle, 140)
       setTools(null)
-      setPreview(null)
+      previews.close()
     }
     paint()
     slow = window.setTimeout(settle, 300)
@@ -1038,7 +1040,7 @@ export function PdfViewer({
     localStorage.setItem(SPREAD_KEY, on ? '1' : '0')
     setTools(null)
     setAnnPop(null)
-    setPreview(null)
+    previews.close()
     view.spreadMode = on ? SPREAD_ODD : SPREAD_NONE
     view.currentScaleValue = localStorage.getItem(scaleKey(on)) ?? 'auto'
     // Still at the line that was at the top.
@@ -1104,16 +1106,6 @@ export function PdfViewer({
     [refIndex, spotOf]
   )
 
-  const openTimer = useRef(0)
-  const closeTimer = useRef(0)
-  const wanted = useRef<string | null>(null)
-  const closePreview = useCallback((soon = false) => {
-    window.clearTimeout(openTimer.current)
-    wanted.current = null
-    window.clearTimeout(closeTimer.current)
-    if (soon) closeTimer.current = window.setTimeout(() => setPreview(null), CLOSE_DELAY)
-    else setPreview(null)
-  }, [])
   const showPreview = useCallback(
     async (hit: RefHit) => {
       const pdf = engine.current?.pdf
@@ -1141,19 +1133,13 @@ export function PdfViewer({
       }
       setPreview({ kind: 'crop', src: null, label: hit.label, rect: hit.rect })
       const canvas = await cropPage(pdf, at.pageIndex, at.rect, 2)
-      if (wanted.current === hit.id) setPreview({ kind: 'crop', src: canvas.toDataURL('image/png'), label: hit.label, rect: hit.rect })
+      if (previews.isShown(hit.id)) setPreview({ kind: 'crop', src: canvas.toDataURL('image/png'), label: hit.label, rect: hit.rect })
     },
-    [refIndex, spotOf]
+    [refIndex, spotOf, previews]
   )
   const wantPreview = useCallback(
-    (hit: RefHit) => {
-      window.clearTimeout(closeTimer.current)
-      if (wanted.current === hit.id) return
-      window.clearTimeout(openTimer.current)
-      wanted.current = hit.id
-      openTimer.current = window.setTimeout(() => void showPreview(hit).catch(() => {}), OPEN_DELAY)
-    },
-    [showPreview]
+    (hit: RefHit) => previews.open(hit.id, () => void showPreview(hit).catch(() => {})),
+    [previews, showPreview]
   )
 
   const tight = useRef(new WeakMap<Region, Promise<Rect | null>>())
@@ -1228,7 +1214,7 @@ export function PdfViewer({
           })
           .catch(() => {})
       } else if (ref) wantPreview(ref)
-      else if (wanted.current) closePreview(true)
+      else previews.leave()
       // On the piece of text itself: a class on the whole view would have every page's styles worked out again.
       const points = !!ref || (!!at && annsAt(at.pageIndex, at.x, at.y).length > 0) ? target : null
       if (points !== pointing) {
@@ -1258,12 +1244,12 @@ export function PdfViewer({
     const onLeave = (e: MouseEvent) => {
       last = null
       setSentence('')
-      closePreview(true)
+      previews.leave()
       if ((e.relatedTarget as HTMLElement | null)?.closest?.('.pdf-block-tools')) return
       hoverRegion.current = null
       setTools(null)
     }
-    const onDown = () => closePreview()
+    const onDown = () => previews.close()
     const onClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement
       const pin = target.closest<HTMLElement>('[data-pin]')
@@ -1307,7 +1293,7 @@ export function PdfViewer({
       const at = pointAt(e.clientX, e.clientY, e.target)
       if (!at) return
       e.preventDefault()
-      closePreview()
+      previews.close()
       const note = annsAt(at.pageIndex, at.x, at.y).find(m => placedRef.current.some(p => p.ann.id === m.id && p.ann.annotationType === 'note'))
       if (note) {
         const r = toScreen(at.pageIndex, note.rect)
@@ -1345,8 +1331,6 @@ export function PdfViewer({
     el.addEventListener('dblclick', onDouble)
     return () => {
       cancelAnimationFrame(raf)
-      window.clearTimeout(openTimer.current)
-      window.clearTimeout(closeTimer.current)
       el.removeEventListener('contextmenu', onMenu)
       el.removeEventListener('mousemove', onMove)
       el.removeEventListener('mouseleave', onLeave)
@@ -1354,7 +1338,7 @@ export function PdfViewer({
       el.removeEventListener('click', onClick)
       el.removeEventListener('dblclick', onDouble)
     }
-  }, [ready, annsAt, closePreview, leap, onOpenAnnotationSidebar, paintHover, pdfLinkAt, pointAt, spotOf, textRefAt, toScreen, trimmed, wantPreview])
+  }, [ready, annsAt, previews, leap, onOpenAnnotationSidebar, paintHover, pdfLinkAt, pointAt, spotOf, textRefAt, toScreen, trimmed, wantPreview])
 
   // The panel's side of the link.
   useEffect(() => {
@@ -1646,7 +1630,7 @@ export function PdfViewer({
         />
       )}
       {toolbox()}
-      {preview && <PreviewCard shown={preview} onEnter={() => window.clearTimeout(closeTimer.current)} onLeave={() => closePreview(true)} />}
+      {preview && <PreviewCard shown={preview} onHold={previews.hold} onClose={previews.close} />}
       <AnnotationPopup
         pop={annPop}
         setPop={setAnnPop}

@@ -13,8 +13,71 @@ export type Preview =
   /** A picture of the place in the PDF; `src` is null while it is drawn. */
   | { kind: 'crop'; src: string | null; label: string; rect: DOMRect }
 
-export const OPEN_DELAY = 280
-export const CLOSE_DELAY = 180
+const OPEN_DELAY = 280
+/** Long enough to cross from the link to the card without hurrying. */
+const CLOSE_DELAY = 320
+
+/**
+ * When the preview of a link opens and closes. While its card is held (the pointer is in it, or text is selected
+ * in it) leaving the link doesn't close it, and passing other links doesn't replace it. `K` tells links apart.
+ */
+export function usePreviewTimers<K>(hide: () => void) {
+  const hideRef = useRef(hide)
+  hideRef.current = hide
+  const [timers] = useState(() => {
+    let pending: K | null = null
+    let shown: K | null = null
+    let opening = 0
+    let closing = 0
+    let held = false
+    const stay = () => {
+      window.clearTimeout(closing)
+      closing = 0
+    }
+    const forget = () => {
+      window.clearTimeout(opening)
+      pending = null
+    }
+    const close = () => {
+      forget()
+      stay()
+      shown = null
+      hideRef.current()
+    }
+    /** The pointer is on `link`: `show` runs unless it moves on at once. */
+    const open = (link: K, show: () => void) => {
+      if (held || pending === link) return
+      stay()
+      forget()
+      if (shown === link) return
+      pending = link
+      opening = window.setTimeout(() => {
+        pending = null
+        shown = link
+        show()
+      }, OPEN_DELAY)
+    }
+    /** The pointer is on no link. */
+    const leave = () => {
+      if (held) return
+      forget()
+      if (shown !== null && !closing) closing = window.setTimeout(close, CLOSE_DELAY)
+    }
+    const hold = (on: boolean) => {
+      held = on
+      if (!on) return leave()
+      forget()
+      stay()
+    }
+    const stop = () => {
+      forget()
+      stay()
+    }
+    return { open, leave, close, hold, stop, isShown: (link: K) => shown === link }
+  })
+  useEffect(() => timers.stop, [timers])
+  return timers
+}
 
 /** A bibliography entry as one line, without the "Cited by" links arXiv's HTML adds to it. */
 export const refText = (body: string) => body.replace(/\s+/g, ' ').replace(/ Cited by: .*$/, '').trim()
@@ -30,8 +93,7 @@ function arxivIn(text: string): string | null {
 export function HoverPreview({ root, refIndex }: { root: React.RefObject<HTMLDivElement | null>; refIndex: ReferenceIndex }) {
   useT()
   const [shown, setShown] = useState<Preview | null>(null)
-  const openTimer = useRef(0)
-  const closeTimer = useRef(0)
+  const { open, leave, close, hold } = usePreviewTimers<HTMLElement>(() => setShown(null))
   const refIndexRef = useRef(refIndex)
   refIndexRef.current = refIndex
 
@@ -41,9 +103,7 @@ export function HoverPreview({ root, refIndex }: { root: React.RefObject<HTMLDiv
     const over = (e: PointerEvent) => {
       const link = (e.target as HTMLElement).closest<HTMLElement>('.cite-link[data-ref], .int-link[data-block]')
       if (!link || !el.contains(link)) return
-      window.clearTimeout(closeTimer.current)
-      window.clearTimeout(openTimer.current)
-      openTimer.current = window.setTimeout(() => {
+      open(link, () => {
         const rect = link.getBoundingClientRect()
         if (link.dataset.ref) {
           const num = Number(link.dataset.ref)
@@ -63,69 +123,112 @@ export function HoverPreview({ root, refIndex }: { root: React.RefObject<HTMLDiv
         clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'))
         clone.removeAttribute('data-block-index')
         setShown({ kind: 'block', html: clone.outerHTML, label: link.textContent ?? '', rect })
-      }, OPEN_DELAY)
+      })
     }
     const out = (e: PointerEvent) => {
-      const link = (e.target as HTMLElement).closest('.cite-link[data-ref], .int-link[data-block]')
-      if (!link) return
-      window.clearTimeout(openTimer.current)
-      closeTimer.current = window.setTimeout(() => setShown(null), CLOSE_DELAY)
-    }
-    const hide = () => {
-      window.clearTimeout(openTimer.current)
-      setShown(null)
+      if ((e.target as HTMLElement).closest('.cite-link[data-ref], .int-link[data-block]')) leave()
     }
     el.addEventListener('pointerover', over)
     el.addEventListener('pointerout', out)
     const main = el.closest('.split-scroll-pane, .main')
-    main?.addEventListener('scroll', hide, { passive: true })
-    window.addEventListener('blur', hide)
+    main?.addEventListener('scroll', close, { passive: true })
+    window.addEventListener('blur', close)
     return () => {
-      window.clearTimeout(openTimer.current)
-      window.clearTimeout(closeTimer.current)
       el.removeEventListener('pointerover', over)
       el.removeEventListener('pointerout', out)
-      main?.removeEventListener('scroll', hide)
-      window.removeEventListener('blur', hide)
+      main?.removeEventListener('scroll', close)
+      window.removeEventListener('blur', close)
     }
-  }, [root])
+  }, [root, open, leave, close])
 
   if (!shown) return null
-  return (
-    <PreviewCard
-      shown={shown}
-      onEnter={() => window.clearTimeout(closeTimer.current)}
-      onLeave={() => {
-        closeTimer.current = window.setTimeout(() => setShown(null), CLOSE_DELAY)
-      }}
-    />
-  )
+  return <PreviewCard shown={shown} onHold={hold} onClose={close} />
+}
+
+/**
+ * Tells `onHold` whether the pointer is in the card, or text is being or has been selected there.
+ * A press outside the card, or Escape, closes it whatever is selected.
+ */
+function useHeld(card: React.RefObject<HTMLDivElement | null>, onHold: (on: boolean) => void, onClose: () => void) {
+  useEffect(() => {
+    let inside = false
+    let dragging = false
+    let held = false
+    const tell = () => {
+      const s = window.getSelection()
+      const selected = !!s && !s.isCollapsed && !!card.current?.contains(s.anchorNode)
+      const on = inside || dragging || selected
+      if (on !== held) onHold((held = on))
+    }
+    const el = card.current
+    const enter = () => {
+      inside = true
+      tell()
+    }
+    const leave = () => {
+      inside = false
+      tell()
+    }
+    const down = (e: PointerEvent) => {
+      dragging = !!el?.contains(e.target as Node)
+      if (!dragging) onClose()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+    const up = () => {
+      dragging = false
+      tell()
+    }
+    el?.addEventListener('pointerenter', enter)
+    el?.addEventListener('pointerleave', leave)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    document.addEventListener('selectionchange', tell)
+    window.addEventListener('keydown', key, true)
+    return () => {
+      el?.removeEventListener('pointerenter', enter)
+      el?.removeEventListener('pointerleave', leave)
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      document.removeEventListener('selectionchange', tell)
+      window.removeEventListener('keydown', key, true)
+      // Closed while held, such as by scrolling the paper.
+      if (held) onHold(false)
+    }
+  }, [card, onHold, onClose])
 }
 
 /** The card itself, above or below what is hovered. */
-export function PreviewCard({ shown, onEnter, onLeave }: { shown: Preview; onEnter: () => void; onLeave: () => void }) {
+export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold: (on: boolean) => void; onClose: () => void }) {
   useT()
+  const box = useRef<HTMLDivElement>(null)
+  useHeld(box, onHold, onClose)
   const [copiedText, setCopiedText] = useState<string | null>(null)
   const copied = shown.kind === 'ref' && copiedText === shown.text
   const W = shown.kind === 'ref' ? 380 : 460
   const left = Math.max(10, Math.min(window.innerWidth - W - 10, shown.rect.left + shown.rect.width / 2 - W / 2))
   const below = shown.rect.top < window.innerHeight * 0.45
-  const style: React.CSSProperties = below
-    ? { left, top: shown.rect.bottom + 8, width: W }
-    : { left, bottom: window.innerHeight - shown.rect.top + 8, width: W }
+  // Never past the window's edge, where its buttons would be out of reach.
+  const room = (below ? window.innerHeight - shown.rect.bottom : shown.rect.top) - 16
+  const style: React.CSSProperties = {
+    left,
+    width: W,
+    maxHeight: `min(420px, 55vh, ${Math.max(120, room)}px)`,
+    ...(below ? { top: shown.rect.bottom + 8 } : { bottom: window.innerHeight - shown.rect.top + 8 }),
+  }
   const card = useRefCard(shown.kind === 'ref' ? shown.text : null)
   const saved = useSavedIds()
   const arxiv = card?.arxivId ?? (shown.kind === 'ref' ? arxivIn(shown.text) : null)
   const where = [card?.venue, card?.year, card && card.citedBy > 0 ? t('Cited by {n}', { n: card.citedBy.toLocaleString() }) : ''].filter(Boolean).join(' · ')
 
   return createPortal(
-    <div
-      className={`hover-preview ${shown.kind}`}
-      style={style}
-      role="tooltip"
-      onPointerEnter={onEnter}
-      onPointerLeave={onLeave}
-    >
+    <div ref={box} className={`hover-preview ${shown.kind}`} style={style} role="tooltip">
       {shown.kind === 'ref' ? (
         <>
           <div className="hp-head">

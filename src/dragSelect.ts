@@ -18,7 +18,7 @@ function paneOf(from: Element): HTMLElement | null {
     if (!(el instanceof HTMLElement)) continue
     if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
   }
-  return from.closest<HTMLElement>('.main, .tr-shell, .side, .modal')
+  return from.closest<HTMLElement>('.hover-preview, .main, .tr-shell, .side, .modal')
 }
 
 const selectable = (el: Element) => {
