@@ -90,7 +90,7 @@ export function AppDialogs({
         papers={quickPapers}
         outline={view === 'doc' && doc ? outline : null}
         onPickTab={pickTab}
-        onOpenPaper={(id, title) => openPaperInTab(id, title, false)}
+        onOpenPaper={(id, title) => openPaperInTab(id, title)}
         onJumpBlock={jumpToBlock}
         onClose={() => setQuickOpen(null)}
       />
@@ -98,7 +98,7 @@ export function AppDialogs({
     {boardOpen && (
       <ReadingBoard
         papers={papers}
-        onOpen={(id, title) => openPaperInTab(id, title, false)}
+        onOpen={(id, title) => openPaperInTab(id, title)}
         onClose={() => setBoardOpen(false)}
         onMarkRead={(id, read) =>
           void api

@@ -1075,9 +1075,7 @@
   "Translate the paper to read it here, sentence by sentence, beside the PDF.": "翻译论文后，即可在 PDF 旁逐句阅读。",
   "Translate the selection": "翻译所选内容",
   "Translates again from the start in a more readable style. The current translation stays until it finishes": "以更易读的风格从头重新翻译。完成前会保留当前译文",
-  "Translating in a new tab. Click to go to it": "正在新标签页中翻译。点击可前往该标签页",
   "Translating {done}/{total}": "正在翻译 {done}/{total}",
-  "Translating…": "翻译中…",
   "Translation": "译文",
   "Translation & app language": "翻译与应用语言",
   "Translation cache": "翻译缓存",
@@ -1595,5 +1593,9 @@
   "What the model is for": "模型的用途",
   "Use the default": "使用默认模型",
   "Same as the default": "与默认相同",
-  "Turn off to pick a model and reasoning effort just for this.": "关闭后可单独选择模型和推理强度。"
+  "Turn off to pick a model and reasoning effort just for this.": "关闭后可单独选择模型和推理强度。",
+  "Start translating": "开始翻译",
+  "Make a roadmap": "生成 Roadmap",
+  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "AI 会从本文的参考文献和引用本文的论文中，挑选阅读本文前后该读的论文。",
+  "Opening in a new tab. Click to go to it": "正在新标签页中打开。点击可前往该标签页"
 }

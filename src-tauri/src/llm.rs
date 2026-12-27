@@ -855,7 +855,13 @@ pub fn backend_one(s: &Settings, store: &Store) -> Result<Backend, String> {
 
 /// Whether the current backend can run. CLIs are checked for install and login (no model call).
 pub fn status(s: &Settings, store: &Store) -> Status {
+    status_of(s, store, true)
+}
+
+/// The status; without `check` the CLIs, which take a moment to answer, aren't started.
+pub fn status_of(s: &Settings, store: &Store, check: bool) -> Status {
     let problem = match s.provider {
+        Provider::ClaudeCode | Provider::Codex | Provider::Antigravity if !check => None,
         Provider::ClaudeCode => {
             let c = translate::claude_status();
             (!c.installed)

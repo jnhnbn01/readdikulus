@@ -244,14 +244,15 @@ pub struct LlmSettings {
     key_hints: HashMap<String, String>,
 }
 
-/// The status of the main choice (under `""`) and of every role with a model of its own.
+/// The status of the main choice (under `""`) and of every role with a model of its own. Without
+/// `check` only what the settings say: no CLI is started to ask whether it is logged in.
 #[tauri::command]
-pub async fn llm_statuses(state: State<'_, Arc<AppState>>) -> Result<HashMap<String, llm::Status>, String> {
+pub async fn llm_statuses(state: State<'_, Arc<AppState>>, check: bool) -> Result<HashMap<String, llm::Status>, String> {
     let state = state.inner().clone();
     blocking(move || {
         let s = state.llm.settings();
         let roles = std::iter::once(String::new()).chain(s.roles.keys().cloned());
-        Ok(roles.map(|r| (r.clone(), llm::status(&s.for_role(&r), &state.llm))).collect())
+        Ok(roles.map(|r| (r.clone(), llm::status_of(&s.for_role(&r), &state.llm, check))).collect())
     })
     .await
 }
@@ -881,6 +882,12 @@ pub async fn paper_roadmap(
         Ok(made)
     })
     .await
+}
+
+/// The saved roadmap of a paper, if one was made in `lang`.
+#[tauri::command(async)]
+pub fn paper_roadmap_saved(state: State<'_, Arc<AppState>>, doc_id: String, lang: Lang) -> Option<roadmap::Roadmap> {
+    state.library.roadmap(&doc_id, lang)
 }
 
 /// An explainer post about a saved paper in `lang`. Returns the saved one unless `fresh`;
@@ -1662,10 +1669,17 @@ pub async fn zotero_import(
     arxiv_id: Option<String>,
     doi: Option<String>,
     url: Option<String>,
+    pdf_first: bool,
     on_event: tauri::ipc::Channel<ZoteroImportEvent>,
 ) -> Result<zotero::ImportResult, String> {
     let state = state.inner().clone();
     blocking(move || {
+        if pdf_first {
+            let opened = zotero::open_pdf_first(&state.library, &state.zotero, &item_key, attachment_key.as_deref(), title.as_deref());
+            if let Some(opened) = opened {
+                return Ok(opened);
+            }
+        }
         zotero::import_item_with_progress(
             &state.library,
             &state.zotero,
@@ -1681,6 +1695,22 @@ pub async fn zotero_import(
                 });
             },
         )
+    })
+    .await
+}
+
+/// Reads the text of a paper that was opened with its PDF alone.
+#[tauri::command]
+pub async fn zotero_read_text(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    arxiv_id: Option<String>,
+    doi: Option<String>,
+    url: Option<String>,
+) -> Result<Doc, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        zotero::read_text(&state.library, &state.zotero, &doc_id, arxiv_id.as_deref(), doi.as_deref(), url.as_deref())
     })
     .await
 }

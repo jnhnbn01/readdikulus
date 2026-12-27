@@ -72,8 +72,8 @@ export function SearchResults({
             </div>
             <p className="hit-summary">{h.summary}</p>
             <div className="hit-actions">
-              <button className="open" onClick={() => onOpen(h)} title={working[h.id] ? t('Translating in a new tab. Click to go to it') : undefined}>
-                {working[h.id] ? <WorkingLabel job={working[h.id]!} /> : saved.has(h.id) ? t('Open from library') : t('Read side by side')}
+              <button className="open" onClick={() => onOpen(h)} title={working.has(h.id) ? t('Opening in a new tab. Click to go to it') : undefined}>
+                {working.has(h.id) ? <WorkingLabel /> : saved.has(h.id) ? t('Open from library') : t('Read side by side')}
               </button>
               {zoteroConnected && onAddZotero && (
                 <button

@@ -158,7 +158,8 @@ export function useSidebars({
   }, [])
   // The right sidebar: the translation beside the PDF, the AI chat, the reading guide, the
   // paper's code and the notes on it. The text view has the translation in a column of its own.
-  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('readdikulus.trPanel') !== '0')
+  // Closed until it is opened once: a paper starts as its pages alone.
+  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('readdikulus.trPanel') === '1')
   const [chatOpen, setChatOpen] = useState(false)
   /** Where the dock holds the PDF view's page and zoom controls. */
   const [pdfControls, setPdfControls] = useState<HTMLElement | null>(null)

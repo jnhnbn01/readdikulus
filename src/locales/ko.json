@@ -1075,9 +1075,7 @@
   "Translate the paper to read it here, sentence by sentence, beside the PDF.": "논문을 번역하면 PDF 옆 이 자리에서 문장별로 읽을 수 있습니다.",
   "Translate the selection": "선택한 부분 번역",
   "Translates again from the start in a more readable style. The current translation stays until it finishes": "더 읽기 쉬운 스타일로 처음부터 다시 번역해요. 끝날 때까지 지금 번역은 그대로 남아요",
-  "Translating in a new tab. Click to go to it": "새 탭에서 번역하는 중이에요. 누르면 그 탭으로 가요",
   "Translating {done}/{total}": "번역하는 중 {done}/{total}",
-  "Translating…": "번역 중…",
   "Translation": "Translation",
   "Translation & app language": "번역 · 앱 언어",
   "Translation cache": "번역 캐시",
@@ -1595,5 +1593,9 @@
   "What the model is for": "모델의 용도",
   "Use the default": "기본 모델 쓰기",
   "Same as the default": "기본 모델과 같음",
-  "Turn off to pick a model and reasoning effort just for this.": "끄면 여기에만 쓸 모델과 추론 수준을 고를 수 있어요."
+  "Turn off to pick a model and reasoning effort just for this.": "끄면 여기에만 쓸 모델과 추론 수준을 고를 수 있어요.",
+  "Start translating": "번역 시작하기",
+  "Make a roadmap": "Roadmap 만들기",
+  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "이 논문의 참고문헌과 이 논문을 인용한 논문 중에서, 전후로 읽을 논문을 AI가 골라 줘요.",
+  "Opening in a new tab. Click to go to it": "새 탭에서 여는 중이에요. 누르면 그 탭으로 가요"
 }

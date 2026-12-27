@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Doc, type Mode, type Status, api, errorText, isOldPdfReading, wantsPictures } from './api'
+import { type Doc, type Mode, type Status, api, errorText, isOldPdfReading, isUnread, wantsPictures } from './api'
 import { warmPaperPdf } from './loadPdfViewer'
 import type { AnnotationsState } from './useAnnotations'
-import type { ArxivJobsState } from './useArxivJobs'
 import type { LanguageState } from './useLanguage'
 import type { NoticesState } from './useNotices'
 import type { PaperState, Tr } from './usePaper'
 import type { PaperNotesState } from './usePaperNotes'
 import type { PapersState } from './usePapers'
 import type { TabsState } from './useTabs'
+import type { ZoteroLibraryState } from './useZoteroLibrary'
 
 /** Keeps array identity for units that were already translated so their blocks skip re-rendering. */
 function mergeTr(prev: Tr, next: Tr): Tr {
@@ -25,16 +25,6 @@ function mergeTr(prev: Tr, next: Tr): Tr {
   return changed ? out : prev
 }
 
-function onlyHeadingsMissing(doc: Doc, tr: Tr): boolean {
-  let headingMissing = false
-  for (const b of doc.blocks) {
-    if (b.kind === 'heading') headingMissing ||= b.level > 1 && tr[b.unit.id] === undefined
-    else if (b.kind === 'para' && tr[b.unit.id] === undefined) return false
-    else if ((b.kind === 'figure' || b.kind === 'table') && b.caption && tr[b.caption.id] === undefined) return false
-  }
-  return headingMissing
-}
-
 export const modeKey = (id: string) => `openpaper.mode.${id}`
 
 /** Opens the paper of the current tab, reloads it, and follows its translation. */
@@ -46,7 +36,7 @@ export function usePaperLoader({
   paper,
   noteStore,
   marks,
-  arxiv,
+  zotero,
 }: {
   notices: NoticesState
   library: PapersState
@@ -55,10 +45,10 @@ export function usePaperLoader({
   paper: PaperState
   noteStore: PaperNotesState
   marks: AnnotationsState
-  arxiv: ArxivJobsState
+  zotero: ZoteroLibraryState
 }) {
   const { setError } = notices
-  const { recordRecent } = library
+  const { recordRecent, refreshList } = library
   const { activeTab, patchTab, pdfNext, tabState, tabsRef } = tabs
   const { lang, langRef } = language
   const {
@@ -67,16 +57,41 @@ export function usePaperLoader({
   } = paper
   const { setPaperNotes } = noteStore
   const { setAnnotations, syncAnnotations, zoteroLink } = marks
-  const { jobs } = arxiv
+  const itemsRef = useRef(zotero.allZoteroItems)
+  itemsRef.current = zotero.allZoteroItems
 
   const openSeq = useRef(0)
   const restoredFigsRef = useRef<Set<string>>(new Set())
-  /** Paper ID whose tab was just created and should auto-start translation when activated. */
-  const pendingAutoTranslate = useRef<string | null>(null)
+  /** A paper just imported again: read it anew when its tab is shown, even if it is the one already loaded. */
+  const reimported = useRef<string | null>(null)
+  /** The last start of a translation was refused, so Retry starts it again rather than opening the paper. */
+  const startFailed = useRef(false)
   /** The `open` call still in progress, so a language change can redo it in the new language. */
   const opening = useRef<{ id: string; start: boolean | 'redo'; want?: Mode; stay: boolean } | null>(null)
 
   const [reloadingDoc, setReloadingDoc] = useState(false)
+  /** Papers shown as their PDF whose text is being read. */
+  const [readingText, setReadingText] = useState<ReadonlySet<string>>(() => new Set())
+  /** Reads the text of a paper that opened with its PDF alone, and shows what depends on it. */
+  const readText = useCallback(
+    async (id: string) => {
+      setReadingText(prev => new Set(prev).add(id))
+      try {
+        const fresh = await api.readText(id, itemsRef.current.find(it => `zotero-${it.key.toLowerCase()}` === id))
+        void refreshList()
+        if (loadedRef.current?.id === id) {
+          setDoc(fresh)
+          // Marks made on the pages meanwhile know their sentences now.
+          const list = await api.annotationsList(id).catch(() => null)
+          if (list && loadedRef.current?.id === id) setAnnotations(list)
+        }
+        return fresh
+      } finally {
+        setReadingText(prev => new Set([...prev].filter(x => x !== id)))
+      }
+    },
+    [refreshList]
+  )
 
   const retryTranslationUnit = useCallback(
     async (unitId: number) => {
@@ -151,16 +166,6 @@ export function usePaperLoader({
           ])
           if (annList) setAnnotations(annList)
           if (notesList) setPaperNotes(notesList)
-          try {
-            await api.translate(id, mode, langRef.current)
-          } catch {
-            // Translation error will surface cleanly via status/banner if backend isn't configured.
-          }
-          const s = await api.status(id, mode, langRef.current)
-          if (loadedRef.current?.id === id) {
-            setStatus(s)
-            setTr(s.units)
-          }
           refreshActiveTranslations()
         }
       } catch (err) {
@@ -173,8 +178,8 @@ export function usePaperLoader({
   )
 
   /**
-   * Opens a paper in `want` mode (default: the one last read for it) in the current language, and optionally starts
-   * that mode's job. `stay` reloads it in place without switching to the reader or scrolling.
+   * Opens a paper in `want` mode (default: the one last read for it) in the current language. A translation only
+   * starts with `startTranslation`, which comes from a button that says so. `stay` reloads it in place without switching to the reader or scrolling.
    */
   const open = useCallback(async (id: string, startTranslation: boolean | 'redo', want?: Mode, stay = false) => {
     const seq = ++openSeq.current
@@ -183,6 +188,7 @@ export function usePaperLoader({
     // The PDF and what shows it load beside the paper's text, not after it.
     if (pdfNext.current(id)) void warmPaperPdf(id)
     setError(null)
+    startFailed.current = false
     try {
       const lang = langRef.current
       const m: Mode = want ?? (localStorage.getItem(modeKey(id)) === 'easy' ? 'easy' : 'plain')
@@ -207,6 +213,11 @@ export function usePaperLoader({
         patchTab(inTab, x => ({ docId: id, title: d.title, view: stay ? x.view : 'doc' }))
         setMode(m)
         try {
+          if (isUnread(d)) {
+            d = await readText(id)
+            if (seq !== openSeq.current) return
+            setDoc(d)
+          }
           if (startTranslation === 'redo') {
             setReloadingDoc(true)
             try {
@@ -223,7 +234,10 @@ export function usePaperLoader({
           }
           refreshActiveTranslations()
         } catch (te) {
-          if (seq === openSeq.current) setError(errorText(te))
+          if (seq === openSeq.current) {
+            startFailed.current = true
+            setError(errorText(te))
+          }
         }
         ;[s, other] = await Promise.all([api.status(id, m, lang), api.status(id, otherMode, lang)])
         if (seq !== openSeq.current) return
@@ -231,6 +245,11 @@ export function usePaperLoader({
       setOtherHas(other.running || Object.keys(other.units).length > 0)
       setStatus(s)
       setTr(s.units)
+      if (isUnread(d) && startTranslation === false) {
+        void readText(id).catch(e => {
+          if (loadedRef.current?.id === id) setError(errorText(e))
+        })
+      }
       // Pictures that were cleared from the cache, or may be with the wrong figure, are fetched in the background.
       if (
         !restoredFigsRef.current.has(id) &&
@@ -257,22 +276,12 @@ export function usePaperLoader({
           })
           .catch(() => {})
       }
-      // Papers translated before headings were translated (in any style): fill in just the headings.
-      if (m === 'plain' && !s.running && onlyHeadingsMissing(d, s.units)) {
-        await api.translate(id, m, lang)
-        refreshActiveTranslations()
-        const s2 = await api.status(id, m, lang)
-        if (seq === openSeq.current) {
-          setStatus(s2)
-          setTr(s2.units)
-        }
-      }
     } catch (e) {
       if (seq === openSeq.current) setError(errorText(e))
     } finally {
       if (seq === openSeq.current) opening.current = null
     }
-  }, [patchTab])
+  }, [patchTab, readText])
 
   // A new target language reloads the paper in it: the one still opening if any (it would otherwise be
   // dropped or finish in the old language), else the loaded one, in place so search and AI views stay put.
@@ -287,7 +296,7 @@ export function usePaperLoader({
   }, [lang])
 
   // Poll active translation jobs globally for the bottom-right progress popup.
-  const anyActiveTranslation = !!status?.running || activeTranslations.length > 0 || Object.keys(jobs).length > 0
+  const anyActiveTranslation = !!status?.running || activeTranslations.length > 0
   useEffect(() => {
     refreshActiveTranslations()
     if (!anyActiveTranslation) return
@@ -321,14 +330,14 @@ export function usePaperLoader({
     opening.current = null
     setError(null)
     const id = tabsRef.current.find(x => x.id === tabState.active)?.docId
-    const auto = !!id && pendingAutoTranslate.current === id
-    if (auto) pendingAutoTranslate.current = null
-    if (id && (loadedRef.current?.id !== id || auto)) void open(id, auto, undefined, true)
+    const again = !!id && reimported.current === id
+    if (again) reimported.current = null
+    if (id && (loadedRef.current?.id !== id || again)) void open(id, false, undefined, true)
   }, [tabState.active, open])
 
   return {
-    keptOldReading, open, pendingAutoTranslate, refetchDocSource, reloadDocComponents, reloadingDoc,
-    restoredFigsRef, retryTranslationUnit, setKeptOldReading,
+    keptOldReading, open, readingText, refetchDocSource, reimported, reloadDocComponents, reloadingDoc,
+    restoredFigsRef, retryTranslationUnit, setKeptOldReading, startFailed,
   }
 }
 export type PaperLoaderState = ReturnType<typeof usePaperLoader>

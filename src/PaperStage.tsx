@@ -3,6 +3,7 @@ import { Reader } from './Reader'
 import { SplitStage } from './SplitStage'
 import { t } from './i18n'
 import { PdfViewer } from './lazyViews'
+import { isUnread } from './api'
 import type { AnnotationsState } from './useAnnotations'
 import type { ArxivJobsState } from './useArxivJobs'
 import type { DialogsState } from './useDialogs'
@@ -61,7 +62,7 @@ export function PaperStage({
   const { inSplit } = split
   const { pdfControls, trSide } = sides
   const { annotations, createAnnotation, deleteAnnotation, openAnnotation, updateAnnotation } = marks
-  const { retryTranslationUnit } = loader
+  const { readingText, retryTranslationUnit } = loader
   const { showRoadmap } = survey
   if (!doc) return null
 
@@ -93,6 +94,7 @@ export function PaperStage({
       zotero={zotero}
       arxiv={arxiv}
       opener={opener}
+      onBuild={() => showRoadmap(roadmap.docId, roadmap.seedTitle)}
       onFeedbackRebuild={() => showRoadmap(roadmap.docId, roadmap.seedTitle, true)}
     />
     ) : (
@@ -123,6 +125,8 @@ export function PaperStage({
       onReadText={() => setPaperView('reader')}
     />
     </Suspense>
+  ) : isUnread(doc) && readingText.has(doc.id) ? (
+    <div className="split-empty-state" role="status">{t('Reading the paper…')}</div>
   ) : (
     <Reader
       doc={doc}

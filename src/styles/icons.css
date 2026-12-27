@@ -25,6 +25,7 @@ button:is(.ico, .ico-menu).ui-btn.on { background: var(--press); box-shadow: non
 :is(.key-row, .test-row) button.ico.ico.ico { width: 30px; height: 30px; border-radius: var(--r-2); }
 
 /* Small rows */
+:is(.ann-pop-acts, .note-bar, .ann-ide-bar, .hp-actions, .bp-task, .bp-log-body, .bp-head-right, .syn-hl-top, .key-saved, .za-col-head, .about-ext-row, .storage-foot, .field-head) button.ico.ico.ico { width: 26px; height: 26px; }
 :is(.rm-code-head, .tr-dock-foot, .sc-group-head, .zotero-offline-bar, .zotero-batch-tag-form, .gd-making) button.ico.ico.ico { width: 24px; height: 24px; }
 .ann-pop-acts button.ico.on { background: var(--press); color: var(--text); }
 .rm-code-head button.ico { margin: -3px -4px -3px auto; }

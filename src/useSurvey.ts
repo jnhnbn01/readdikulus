@@ -106,9 +106,9 @@ export function useSurvey({
     refreshSavedRoadmaps(lang)
   }, [lang, refreshSavedRoadmaps])
 
-  /** Shows the reading roadmap of a saved paper: the saved one, or a new one built now. */
+  /** Shows the reading roadmap of a paper: the saved one, or a new one built now. With `saved` none is built; the view offers to. */
   const roadmapSeq = useRef(new Map<number, number>())
-  const showRoadmap = (docId: string, seedTitle: string, fresh = false, onMade?: () => void) => {
+  const showRoadmap = (docId: string, seedTitle: string, fresh: boolean | 'saved' = false, onMade?: () => void) => {
     const asked = lang
     const inTab = activeTab.current
     const curTab = tabsRef.current.find(x => x.id === inTab)
@@ -120,29 +120,30 @@ export function useSurvey({
     } else {
       patchTab(inTab, () => ({ view: 'roadmap', roadmapSeed: { docId, seedTitle } }))
     }
-    setRoadmapIn(inTab, () => ({ docId, seedTitle, data: null, step: null, error: null }))
+    setRoadmapIn(inTab, () => ({ docId, seedTitle, data: null, step: null, error: null, looking: true }))
     // Only the tab's latest request may update it (another paper, language or a newer build).
     const mine = (r: RoadmapState | null) => seq === roadmapSeq.current.get(inTab) && r?.docId === docId
     const set = (f: (r: RoadmapState) => RoadmapState) => setRoadmapIn(inTab, r => (mine(r) ? f(r!) : r))
-    api
-      .roadmap(docId, asked, fresh, step => set(r => ({ ...r, step })))
+    const found = fresh === 'saved' ? api.roadmapSaved(docId, asked) : api.roadmap(docId, asked, fresh, step => set(r => ({ ...r, step })))
+    found
       .then(data => {
-        set(r => ({ ...r, data, step: null }))
+        set(r => ({ ...r, data, step: null, looking: false }))
+        if (fresh === 'saved') return
         refreshSavedRoadmaps(asked)
         onMade?.()
       })
-      .catch(err => set(r => ({ ...r, step: null, error: errorText(err) })))
+      .catch(err => set(r => ({ ...r, step: null, looking: false, error: errorText(err) })))
   }
 
   // Auto-restore saved roadmaps from disk after app restart or tab switch so they never disappear!
   useEffect(() => {
     if (view === 'roadmap' && tab.roadmapSeed) {
       if (!roadmap || (roadmap.docId !== tab.roadmapSeed.docId && !roadmap.step)) {
-        showRoadmap(tab.roadmapSeed.docId, tab.roadmapSeed.seedTitle, false)
+        showRoadmap(tab.roadmapSeed.docId, tab.roadmapSeed.seedTitle, 'saved')
       }
     } else if (view === 'doc' && doc && paperView === 'roadmap') {
       if (!roadmap || (roadmap.docId !== doc.id && !roadmap.step)) {
-        showRoadmap(doc.id, doc.title, false)
+        showRoadmap(doc.id, doc.title, 'saved')
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

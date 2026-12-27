@@ -841,7 +841,7 @@ fn keep_name(old: &Doc, new: &mut Doc) {
 }
 
 /// Saves `new_doc` in place of `old_doc`, keeping the translations and marks that still fit.
-fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_doc: Doc) -> Result<Doc, String> {
+pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_doc: Doc) -> Result<Doc, String> {
     new_doc.id = old_doc.id.clone();
     keep_name(old_doc, &mut new_doc);
 

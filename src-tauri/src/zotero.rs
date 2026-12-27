@@ -4370,6 +4370,139 @@ pub fn import_item(
     )
 }
 
+/// The source of a paper whose PDF is here to read but whose text hasn't been read yet.
+pub const UNREAD: &str = "zotero/unread.pdf";
+
+/// Whether only the PDF of a paper is here so far (see [`open_pdf_first`]).
+pub fn is_unread(doc: &model::Doc) -> bool {
+    doc.source == UNREAD && doc.blocks.is_empty()
+}
+
+/// Opens a Zotero paper for reading at once: finds its PDF and nothing more, so the pages show while
+/// [`read_text`] works out sentences, figures and references and the sync brings the annotations.
+/// `None` when that isn't possible (no PDF attached, or the paper is here already); then the paper is
+/// imported as a whole.
+pub fn open_pdf_first(
+    library: &Library,
+    store: &Store,
+    item_key: &str,
+    attachment_key: Option<&str>,
+    title_hint: Option<&str>,
+) -> Option<ImportResult> {
+    let attachment_key = attachment_key.filter(|k| valid_zotero_key(k) && valid_zotero_key(item_key))?;
+    let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
+    if library.doc_stamp(&doc_id).is_ok() {
+        return None;
+    }
+    let title = title_hint.map(str::trim).filter(|t| !t.is_empty())?;
+    let (user_id, key, settings) = require_auth(store).ok()?;
+    let (bytes, local) = load_attachment_pdf(&user_id, &key, &settings, store.webdav_password().as_deref(), attachment_key).ok()?;
+    if !looks_like_pdf_bytes(&bytes) {
+        return None;
+    }
+    if !local {
+        std::fs::write(library.pdf_cache_path(&doc_id).ok()?, &bytes).ok()?;
+    }
+    let doc = model::Doc {
+        id: doc_id,
+        title: title.to_string(),
+        source: UNREAD.to_string(),
+        blocks: Vec::new(),
+        math: Vec::new(),
+        anchors: HashMap::new(),
+        reader: 0,
+        pictures: false,
+    };
+    let meta = library.save(&doc).ok()?;
+    let link = ZoteroLink {
+        user_id,
+        item_key: item_key.to_string(),
+        attachment_key: attachment_key.to_string(),
+        collection_keys: Vec::new(),
+        library_version: None,
+        last_synced_at: None,
+    };
+    library.set_zotero_link(&doc.id, &link).ok()?;
+    Some(ImportResult { meta, link, annotations_pulled: 0, used_local_pdf: local })
+}
+
+/// Reads the text of a paper opened with [`open_pdf_first`]. Marks made on its pages meanwhile stay.
+pub fn read_text(
+    library: &Library,
+    store: &Store,
+    doc_id: &str,
+    arxiv_hint: Option<&str>,
+    doi_hint: Option<&str>,
+    url_hint: Option<&str>,
+) -> Result<model::Doc, String> {
+    // Asked for from two windows, it is read once.
+    let lock = text_lock(doc_id);
+    let _reading = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let unread = library.doc(doc_id)?;
+    if !is_unread(&unread) {
+        return Ok(unread.as_ref().clone());
+    }
+    let link = library.zotero_link(doc_id).ok_or_else(|| "This paper is not linked to a Zotero item".to_string())?;
+    let html = arxiv_hint
+        .and_then(arxiv::parse_id)
+        .or_else(|| doi_hint.and_then(arxiv::find_id_in_text))
+        .or_else(|| url_hint.and_then(arxiv::parse_id))
+        .and_then(|id| arxiv::fetch_html_only(&id));
+    let title = Some(unread.title.as_str());
+    let name = format!("{}.pdf", link.attachment_key);
+    let (doc, map) = resolve_pdf_bytes_for_doc(library, store, doc_id)
+        .and_then(|bytes| read_attachment(&bytes, html, doc_id, title, &name))
+        .or_else(|e| {
+            // A scan, for example: the web may have the paper with its text.
+            fallback_import(&link.item_key, title, arxiv_hint, doi_hint, url_hint, &[]).map(|d| (d, None)).map_err(|_| e)
+        })?;
+    // Removed from the library meanwhile: it must not come back.
+    library.doc_stamp(doc_id)?;
+    // A sync may have moved the paper to another PDF of its item, with a map of its own.
+    let same_pdf = library.zotero_link(doc_id).is_some_and(|l| l.attachment_key == link.attachment_key);
+    if let Some(map) = map.as_ref().filter(|_| same_pdf) {
+        library.set_pdf_map(doc_id, map)?;
+    }
+    crate::storage::replace_text(library, doc_id, &unread, doc)
+}
+
+fn text_lock(doc_id: &str) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+    LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(doc_id.to_string())
+        .or_default()
+        .clone()
+}
+
+/// The text of a Zotero PDF. Prefers arXiv's LaTeXML HTML when available (clean figures, tables,
+/// KaTeX equations, and unbroken paragraphs; `html` if it is here already) while still building
+/// `PdfMap` from the PDF itself for exact highlight/note coordinate sync.
+fn read_attachment(
+    bytes: &[u8],
+    html: Option<model::Doc>,
+    doc_id: &str,
+    title_hint: Option<&str>,
+    name: &str,
+) -> Result<(model::Doc, Option<pdfmap::PdfMap>), String> {
+    let title_hint = title_hint.map(str::trim).filter(|t| !t.is_empty());
+    if let Some(mut doc) = html.or_else(|| arxiv::fetch_for_first_page(&crate::pdfkit::first_page_text(bytes)?)) {
+        arxiv::repair_missing_figures_from_pdf(&mut doc, bytes);
+        if let Some(t) = title_hint.filter(|_| doc.title.is_empty()) {
+            doc.title = t.to_string();
+        }
+        doc.id = doc_id.to_string();
+        return Ok((doc, pdfmap::from_pdf_bytes(bytes)));
+    }
+    let (mut builder, map) = pdf::parse_with_map(bytes)?;
+    if builder.title.is_empty() {
+        builder.title = title_hint.unwrap_or(name).to_string();
+    }
+    Ok((builder.finish(doc_id.to_string(), &format!("zotero/{name}")), map))
+}
+
 /// Same as [`import_item`], reporting live stage names (`"downloading"`, `"parsing"`, `"annotations"`).
 pub fn import_item_with_progress(
     library: &Library,
@@ -4448,51 +4581,15 @@ pub fn import_item_with_progress(
             *used_local = is_local;
             on_stage("parsing");
 
-            // Prefer arXiv's LaTeXML HTML when available (clean figures, tables, KaTeX
-            // equations, and unbroken paragraphs) while still building `PdfMap` from the
-            // user's Zotero PDF for exact highlight/note coordinate sync.
-            let html_doc = take_html().or_else(|| {
-                arxiv::fetch_for_first_page(&crate::pdfkit::first_page_text(bytes)?)
-            });
-
-            if let Some(mut doc) = html_doc {
-                arxiv::repair_missing_figures_from_pdf(&mut doc, bytes);
-                #[cfg(debug_assertions)]
-                eprintln!(
-                    "[zotero_import] using arXiv HTML ({} blocks) in {} ms",
-                    doc.blocks.len(),
-                    _t0.elapsed().as_millis()
-                );
-                if let Some(t) = title_hint.map(str::trim).filter(|t| !t.is_empty()) {
-                    if doc.title.is_empty() {
-                        doc.title = t.to_string();
-                    }
-                }
-                doc.id = format!("zotero-{}", item_key.to_ascii_lowercase());
-                *map_out = pdfmap::from_pdf_bytes(bytes);
-                return Ok(doc);
-            }
-
-            let _t_parse = Instant::now();
-            let parsed = pdf::parse_with_map(bytes);
+            let (doc, map) = read_attachment(bytes, take_html(), &doc_id, title_hint, att_name)?;
             #[cfg(debug_assertions)]
             eprintln!(
-                "[zotero_import] parsed PDF in {} ms",
-                _t_parse.elapsed().as_millis()
+                "[zotero_import] read the text ({} blocks) in {} ms",
+                doc.blocks.len(),
+                _t0.elapsed().as_millis()
             );
-            let (mut builder, map) = parsed?;
-            if let Some(t) = title_hint.map(str::trim).filter(|t| !t.is_empty()) {
-                if builder.title.is_empty() {
-                    builder.title = t.to_string();
-                }
-            }
-            if builder.title.is_empty() {
-                builder.title = att_name.to_string();
-            }
             *map_out = map;
-            let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
-            let source = format!("zotero/{att_name}");
-            Ok(builder.finish(doc_id, &source))
+            Ok(doc)
         };
 
         let mut last_err: Option<String> = None;
@@ -7626,6 +7723,62 @@ one <strong>bold</strong>
 
     fn linked_to(library: &Library) -> String {
         library.zotero_link(PAPER).unwrap().attachment_key
+    }
+
+    /// An item of Zotero that isn't in the library yet, with its PDF on this computer.
+    fn new_item(library: &Library, pdf: &[u8]) {
+        let dir = library.root().join("zotero/storage/ATTA0009");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("paper.pdf"), pdf).unwrap();
+    }
+
+    #[test]
+    fn a_new_paper_opens_as_its_pdf_and_keeps_its_marks_when_the_text_is_read() {
+        let (library, store, fake) = with_pdfs("pdf-first", &[("ATTA0001", 0)]);
+        new_item(&library, &line_pdf(LINE, 0));
+        let open = || open_pdf_first(&library, &store, "ITEM0009", Some("ATTA0009"), Some("Deeper Layers"));
+        let opened = open().unwrap();
+        let id = opened.meta.id.clone();
+        assert_eq!((id.as_str(), opened.used_local_pdf), ("zotero-item0009", true));
+        assert_eq!(fake.lock().unwrap().total, 0, "Zotero isn't waited for");
+        let doc = library.doc(&id).unwrap();
+        assert!(is_unread(&doc) && doc.title == "Deeper Layers");
+        assert!(open().is_none(), "a paper that is here is imported as before");
+
+        // Marked on the page before its text is there.
+        let pdf = resolve_pdf_bytes_for_doc(&library, &store, &id).unwrap();
+        let at = pdfmap::find_text_position(&pdfmap::from_pdf_bytes(&pdf).unwrap(), "assemble features", None).unwrap();
+        let input = CreateAnnotationInput {
+            annotation_type: AnnotationType::Highlight,
+            color: "#ffd400".into(),
+            text: "assemble features".into(),
+            comment: "mine".into(),
+            tags: vec![],
+            anchor: None,
+            page_hint: None,
+            position: Some(at.position.clone()),
+            page_label: None,
+        };
+        let mark = create_local(input, library.zotero_link(&id).as_ref(), None);
+        library.update_annotations(&id, |all| all.push(mark)).unwrap();
+
+        let read = read_text(&library, &store, &id, None, None, None).unwrap();
+        assert!(!is_unread(&read) && !read.blocks.is_empty());
+        assert!(!is_unread(&library.doc(&id).unwrap()) && library.pdf_map(&id).is_some());
+        let marks = library.annotations(&id);
+        assert_eq!((marks.len(), marks[0].comment.as_str(), marks[0].position.as_ref()), (1, "mine", Some(&at.position)));
+        // Asked again, it is there.
+        assert_eq!(read_text(&library, &store, &id, None, None, None).unwrap().blocks.len(), read.blocks.len());
+    }
+
+    #[test]
+    fn a_paper_without_a_pdf_to_show_is_imported_as_a_whole() {
+        let (library, store, _fake) = with_pdfs("pdf-first-none", &[("ATTA0001", 0)]);
+        new_item(&library, b"<html>Sign in</html>");
+        assert!(open_pdf_first(&library, &store, "ITEM0009", None, Some("T")).is_none());
+        assert!(open_pdf_first(&library, &store, "ITEM0009", Some("ATTA0009"), Some(" ")).is_none());
+        assert!(open_pdf_first(&library, &store, "ITEM0009", Some("ATTA0009"), Some("T")).is_none(), "not a PDF");
+        assert!(library.doc_stamp("zotero-item0009").is_err(), "nothing is left behind");
     }
 
     #[test]

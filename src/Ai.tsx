@@ -170,9 +170,9 @@ export function AiChat({
                             type="button"
                             className="ui-btn primary"
                             onClick={() => onTranslate(hit)}
-                            title={working[hit.id] ? t('Translating in a new tab. Click to go to it') : undefined}
+                            title={working.has(hit.id) ? t('Opening in a new tab. Click to go to it') : undefined}
                           >
-                            {working[hit.id] ? <WorkingLabel job={working[hit.id]!} /> : isSaved ? t('Open from library') : t('Translate')}
+                            {working.has(hit.id) ? <WorkingLabel /> : isSaved ? t('Open from library') : t('Open')}
                           </button>
                           {zoteroConnected && onAddZotero && (
                             <button

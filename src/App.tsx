@@ -63,9 +63,9 @@ export function App() {
   const marks = useAnnotations({ notices, tabs, paper, split, sides, zotero, noteStore })
   const marking = useMarking({ notices, tabs, paper, split, assist, sides, noteStore, marks })
   const arxiv = useArxivJobs()
-  const loader = usePaperLoader({ notices, library, tabs, language, paper, noteStore, marks, arxiv })
+  const loader = usePaperLoader({ notices, library, tabs, language, paper, noteStore, marks, zotero })
   const dock = useDockMenus({ notices, tabs, paper, split, assist, zotero })
-  const opener = useOpenPapers({ notices, library, tabs, language, paper, sides, dialogs, zotero, arxiv, loader })
+  const opener = useOpenPapers({ notices, library, tabs, paper, sides, dialogs, zotero, arxiv, loader })
   const imports = useImports({ notices, tabs, zotero, opener })
   const survey = useSurvey({ library, tabs, language, paper })
   const workspace = useWorkspace({ tabs, sides })
@@ -199,7 +199,7 @@ export function App() {
           docTitle={view === 'doc' ? (doc?.title ?? null) : null}
           titleOf={titleOf}
           offline={{ ...offlineQueue, syncNow: () => void offlineQueue.syncNow() }}
-          onOpenDoc={id => openPaperInTab(id, titleOf(id) ?? id, false)}
+          onOpenDoc={id => openPaperInTab(id, titleOf(id) ?? id)}
         />
         </ViewBoundary>
       )}
@@ -273,7 +273,7 @@ export function App() {
         shifted={rightShown}
         onOpen={(id, m) => {
           const title = papers.find(p => p.id === id)?.title ?? ''
-          openPaperInTab(id, title, false)
+          openPaperInTab(id, title)
           void open(id, false, m)
         }}
         onCancel={job => {

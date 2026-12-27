@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api,
   errorText,
+  isUnread,
   type Annotation,
   type CreateAnnotationInput,
   type Doc,
@@ -41,7 +42,8 @@ export type SecondaryPaper = {
   refetchSource: () => Promise<void>
   retranslate: () => Promise<void>
   retryUnit: (unitId: number) => Promise<void>
-  loadRoadmap: (fresh?: boolean) => Promise<void>
+  /** `saved` only shows one made before. */
+  loadRoadmap: (fresh?: boolean | 'saved') => Promise<void>
   createAnnotation: (input: CreateAnnotationInput) => Promise<Annotation | undefined>
   updateAnnotation: (id: string, patch: UpdateAnnotationInput) => Promise<void>
   deleteAnnotation: (id: string) => Promise<void>
@@ -94,6 +96,13 @@ export function useSecondaryPaper(
         setDoc(loadedDoc)
         setTr(st?.units ?? {})
         setStatus(st)
+        // Left before its text was read.
+        if (isUnread(loadedDoc)) {
+          const read = await api.readText(id)
+          if (seq !== loadSeq.current) return
+          setDoc(read)
+          return void loadPaper(id, m, startTranslate)
+        }
         if (startTranslate && !st?.running) {
           const totalUnits = loadedDoc.blocks.filter(
             b => (b.kind === 'heading' && b.level > 1) || b.kind === 'para' || ((b.kind === 'figure' || b.kind === 'table') && b.caption)
@@ -166,7 +175,7 @@ export function useSecondaryPaper(
 
   const toggleMode = useCallback(() => {
     const next: Mode = mode === 'plain' ? 'easy' : 'plain'
-    void switchMode(next, true)
+    void switchMode(next, false)
   }, [mode, switchMode])
 
   const reloadComponents = useCallback(async () => {
@@ -229,13 +238,13 @@ export function useSecondaryPaper(
   )
 
   const loadRoadmap = useCallback(
-    async (fresh = false) => {
+    async (fresh: boolean | 'saved' = false) => {
       if (!docId) return
       const title = doc?.title ?? allPapers.find(p => p.id === docId)?.title ?? docId
       const seq = ++roadmapSeq.current
-      setRoadmap({ docId, seedTitle: title, data: null, step: 'references', error: null })
+      setRoadmap({ docId, seedTitle: title, data: null, step: fresh === 'saved' ? null : 'references', error: null, looking: true })
       try {
-        const data = await api.roadmap(docId, lang, fresh, step => {
+        const data = fresh === 'saved' ? await api.roadmapSaved(docId, lang) : await api.roadmap(docId, lang, fresh, step => {
           if (seq === roadmapSeq.current) {
             setRoadmap(prev => (prev && prev.docId === docId ? { ...prev, step } : prev))
           }

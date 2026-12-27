@@ -77,7 +77,7 @@ export function useSplitView({
   }, [paperView, splitOpen, setPaperView, setSplitOpen, tab.docId])
   useEffect(() => {
     if (inSplit && paperView === 'roadmap' && secondary.docId && secondary.roadmap?.docId !== secondary.docId) {
-      void secondary.loadRoadmap(false)
+      void secondary.loadRoadmap('saved')
     }
   }, [inSplit, paperView, secondary.docId, secondary.roadmap?.docId, secondary.loadRoadmap])
   const splitCompareContext = useMemo<CompareRequestPaper[] | null>(() => {

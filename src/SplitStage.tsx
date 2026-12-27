@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { DockScroll } from './DockScroll'
 import { CloseIcon } from './Icons'
 import { Reader } from './Reader'
+import type { Mode } from './api'
 import { t } from './i18n'
 import { PdfViewer } from './lazyViews'
 import type { AnnotationsState } from './useAnnotations'
@@ -22,6 +23,17 @@ import type { ZoteroLibraryState } from './useZoteroLibrary'
 import { PaperRoadmap } from './PaperRoadmap'
 
 const nothing = () => {}
+
+/** In place of a translation that was never made: it starts when the reader says so. */
+function StartTranslation({ mode, onStart }: { mode: Mode; onStart: () => void }) {
+  return (
+    <div className="split-empty-state">
+      <button type="button" className="ui-btn primary" onClick={onStart}>
+        {mode === 'easy' ? t('Make easy version') : t('Start translating')}
+      </button>
+    </div>
+  )
+}
 
 /** Two papers side by side, each with its own bar. */
 export function SplitStage({
@@ -60,7 +72,7 @@ export function SplitStage({
   const { papers } = library
   const { activeTab, paperView, patchTab, roadmap, setNoPdf, setSplitOpen } = tabs
   const { lang, langName } = language
-  const { clearJump, doc, docResources, jumpTo, mode, onReaderProgress, pdfReload, pdfReloadR, setActiveBlock, status, tr } = paper
+  const { clearJump, doc, docResources, jumpTo, mode, onReaderProgress, pdfReload, pdfReloadR, setActiveBlock, status, tr, translated } = paper
   const { tocDepth, zoom } = textLook
   const { pdfPane, resizeSplitCenter, secondary, setSplitPct, splitColsL, splitHasPdf, splitPct, splitStageRef, textPane } = split
   const { pdfControls, pdfControlsR, setAnnOpen, setPaneTools, setPaneToolsR, setPdfControls, setPdfControlsR } = sides
@@ -128,6 +140,7 @@ export function SplitStage({
               zotero={zotero}
               arxiv={arxiv}
               opener={opener}
+              onBuild={() => showRoadmap(roadmap.docId, roadmap.seedTitle)}
               onFeedbackRebuild={() => showRoadmap(roadmap.docId, roadmap.seedTitle, true)}
             />
           ) : pdfPane.left ? (
@@ -154,6 +167,8 @@ export function SplitStage({
                 onReadText={() => setNoPdf(prev => new Set(prev).add(doc.id))}
               />
             </Suspense>
+          ) : (splitHasPdf.left || splitColsL === 'tr') && translated === 0 && !status?.running ? (
+            <StartTranslation mode={mode} onStart={() => void open(doc.id, true, mode, true)} />
           ) : (
             <Reader
               doc={doc}
@@ -233,6 +248,7 @@ export function SplitStage({
                 zotero={zotero}
                 arxiv={arxiv}
                 opener={opener}
+                onBuild={() => void secondary.loadRoadmap(false)}
                 onFeedbackRebuild={() => void secondary.loadRoadmap(true)}
               />
             ) : (
@@ -263,6 +279,8 @@ export function SplitStage({
                 onReadText={() => setNoPdf(prev => new Set(prev).add(secondary.doc!.id))}
               />
             </Suspense>
+          ) : secondary.doc && !secondary.loading && (splitHasPdf.right || secondary.cols === 'tr') && Object.keys(secondary.tr).length === 0 && !secondary.status?.running ? (
+            <StartTranslation mode={secondary.mode} onStart={() => void secondary.switchMode(secondary.mode, true)} />
           ) : secondary.doc ? (
             <Reader
               doc={secondary.doc}

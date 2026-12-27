@@ -1075,9 +1075,7 @@
   "Translate the paper to read it here, sentence by sentence, beside the PDF.": "論文を翻訳すると、PDFの横のここで一文ずつ読めます。",
   "Translate the selection": "選択部分を翻訳",
   "Translates again from the start in a more readable style. The current translation stays until it finishes": "より読みやすいスタイルで最初から訳し直します。完了するまで現在の翻訳は残ります",
-  "Translating in a new tab. Click to go to it": "新しいタブで翻訳中です。クリックするとそのタブに移動します",
   "Translating {done}/{total}": "翻訳中 {done}/{total}",
-  "Translating…": "翻訳中…",
   "Translation": "翻訳",
   "Translation & app language": "翻訳・アプリ言語",
   "Translation cache": "翻訳キャッシュ",
@@ -1595,5 +1593,9 @@
   "What the model is for": "モデルの用途",
   "Use the default": "デフォルトを使う",
   "Same as the default": "デフォルトと同じ",
-  "Turn off to pick a model and reasoning effort just for this.": "オフにすると、これ専用のモデルと推論レベルを選べます。"
+  "Turn off to pick a model and reasoning effort just for this.": "オフにすると、これ専用のモデルと推論レベルを選べます。",
+  "Start translating": "翻訳を始める",
+  "Make a roadmap": "Roadmapを作る",
+  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "この論文の参考文献と、この論文を引用した論文の中から、前後に読む論文をAIが選びます。",
+  "Opening in a new tab. Click to go to it": "新しいタブで開いています。クリックするとそのタブに移動します"
 }

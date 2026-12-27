@@ -2,6 +2,7 @@ import { moveReading } from './moveReading'
 import { tError } from './i18n'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { trackAi } from './activity'
+import { defaultView } from './defaultView'
 
 export type Unit = { id: number; sentences: string[] }
 
@@ -459,9 +460,29 @@ async function remade<T extends Doc | null>(id: string, fresh: Promise<T>): Prom
   return doc
 }
 
+/** Opened with its PDF alone: the text is still to be read (Rust `zotero::UNREAD`). */
+export const isUnread = (d: Doc) => d.source === 'zotero/unread.pdf' && d.blocks.length === 0
+
+/** Papers whose text is being read right now. */
+const readings = new Map<string, Promise<Doc>>()
+/** Reads the text of a paper opened with its PDF alone; asked for twice, it is read once. */
+function readText(id: string, from?: { arxivId: string | null; doi: string; url: string }): Promise<Doc> {
+  const now = readings.get(id)
+  if (now) return now
+  const reading = remade(id, invoke<Doc>('zotero_read_text', { docId: id, arxivId: from?.arxivId ?? null, doi: from?.doi || null, url: from?.url || null })).finally(() => readings.delete(id))
+  readings.set(id, reading)
+  return reading
+}
+/** What the AI is asked about a paper waits until its text is there. */
+const withText = async <T,>(id: string | null, call: () => Promise<T>): Promise<T> => {
+  if (id) await readings.get(id)
+  return call()
+}
+
 /** Made from a PDF by an earlier reader that broke words and left out figures. */
 export const isOldPdfReading = (d: Doc) =>
   !d.reader &&
+  !isUnread(d) &&
   ((d.id.startsWith('pdf-') && !d.source.startsWith('arXiv:')) || d.source.startsWith('zotero/') || d.source.endsWith('(PDF)'))
 
 /** Made from the paper's web version, whose figures are the authors' own pictures, not cut from the PDF. */
@@ -481,6 +502,7 @@ export const api = {
   languages: () => invoke<Language[]>('languages'),
   list: () => invoke<Meta[]>('library_list'),
   get: getDoc,
+  readText,
   remove: (id: string) => invoke<void>('library_remove', { id }),
   setRead: (id: string, read: boolean) => invoke<Meta>('library_set_read', { id, read }),
   folders: () => invoke<Folder[]>('library_folders'),
@@ -496,7 +518,8 @@ export const api = {
   search: (query: string, start: number) => invoke<SearchPage>('arxiv_search', { query, start }),
   llmStatus: (role: RoleOrMain = '') => invoke<LlmStatus>('llm_status', { role }),
   /** The main choice's status, under `''`, and that of every role with a model of its own. */
-  llmStatuses: () => invoke<Partial<Record<RoleOrMain, LlmStatus>>>('llm_statuses'),
+  /** Without `check` no CLI is started, so it isn't known whether one is missing or logged out. */
+  llmStatuses: (check: boolean) => invoke<Partial<Record<RoleOrMain, LlmStatus>>>('llm_statuses', { check }),
   llmSettings: () => invoke<LlmConfig>('llm_settings'),
   llmSetSettings: (settings: LlmSettings) => invoke<LlmConfig>('llm_set_settings', { settings }),
   /** Saves the API key of the current choice; an empty key removes it. */
@@ -526,8 +549,10 @@ export const api = {
   roadmap: (docId: string, lang: Lang, fresh: boolean, onStep: (step: RoadmapStep) => void) => {
     const onEvent = new Channel<{ event: 'step'; data: { step: RoadmapStep } }>()
     onEvent.onmessage = m => onStep(m.data.step)
-    return invoke<Roadmap>('paper_roadmap', { docId, lang, fresh, onEvent })
+    return withText(docId, () => invoke<Roadmap>('paper_roadmap', { docId, lang, fresh, onEvent }))
   },
+  /** The roadmap made before, or null: asking never starts one. */
+  roadmapSaved: (docId: string, lang: Lang) => invoke<Roadmap | null>('paper_roadmap_saved', { docId, lang }),
   openArxivPage: (id: string) => invoke<void>('open_arxiv_page', { id }),
   openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
   openPdf: (collection?: string | null, collections?: string[]) =>
@@ -558,7 +583,7 @@ export const api = {
     }
     return trackAi(
       { kind: 'summary', doc: docId, title: 'Paper summary' },
-      () => invoke<{ reply: string; saved: boolean }>('summarize_paper', { docId, fresh, lang, request: request ?? null, onEvent }),
+      () => withText(docId, () => invoke<{ reply: string; saved: boolean }>('summarize_paper', { docId, fresh, lang, request: request ?? null, onEvent })),
       r => r.reply
     )
   },
@@ -582,16 +607,18 @@ export const api = {
     return trackAi(
       { kind: 'ask', doc: docId, title: question },
       () =>
-        invoke<{ reply: string }>('ask_claude', {
-          question,
-          quote,
-          docId,
-          history,
-          lang,
-          images: images?.length ? images : null,
-          request: request ?? null,
-          onEvent,
-        }),
+        withText(docId, () =>
+          invoke<{ reply: string }>('ask_claude', {
+            question,
+            quote,
+            docId,
+            history,
+            lang,
+            images: images?.length ? images : null,
+            request: request ?? null,
+            onEvent,
+          })
+        ),
       r => r.reply
     )
   },
@@ -666,6 +693,8 @@ export const api = {
       arxivId: item.arxivId,
       doi: item.doi || null,
       url: item.url || null,
+      // Shown as its PDF, a paper opens before its text is read.
+      pdfFirst: defaultView() === 'pdf',
       onEvent,
     })
   },
@@ -698,19 +727,19 @@ export const api = {
   /** The saved reading guide, with its sentences where they are now. */
   guideGet: (docId: string, lang: Lang) => invoke<Guide | null>('guide_get', { docId, lang }),
   guideMake: (docId: string, lang: Lang, request: string) =>
-    trackAi({ kind: 'guide', doc: docId, title: '' }, () => invoke<Guide>('guide_make', { docId, lang, request }), g => g.gist),
+    trackAi({ kind: 'guide', doc: docId, title: '' }, () => withText(docId, () => invoke<Guide>('guide_make', { docId, lang, request })), g => g.gist),
   codeGet: (docId: string, lang: Lang) => invoke<CodeMap | null>('code_get', { docId, lang }),
   /** Reads a repository on GitHub or Hugging Face and links it to the paper. `onStep` is told `download`, `pair`, `read` and `settings`. */
   codeMake: (docId: string, repo: string, lang: Lang, request: string, onStep: (step: string) => void) => {
     const channel = new Channel<string>()
     channel.onmessage = onStep
-    return trackAi({ kind: 'code', doc: docId, title: repo }, () => invoke<CodeMap>('code_make', { docId, repo, lang, request, onStep: channel }))
+    return trackAi({ kind: 'code', doc: docId, title: repo }, () => withText(docId, () => invoke<CodeMap>('code_make', { docId, repo, lang, request, onStep: channel })))
   },
   /** Looks for the paper's repository; `onStep` is told `paper`, `project` and `web`. */
   codeSearchRepo: (docId: string, lang: Lang, webOnly: boolean, request: string, onStep: (step: string) => void) => {
     const channel = new Channel<string>()
     channel.onmessage = onStep
-    return invoke<RepoSearch>('code_search_repo', { docId, lang, webOnly, request, onStep: channel })
+    return withText(docId, () => invoke<RepoSearch>('code_search_repo', { docId, lang, webOnly, request, onStep: channel }))
   },
   /** Finds the code of one passage (`12:0`, or `b:40` for an equation) and adds it to the links. */
   codeFind: (docId: string, key: string, lang: Lang, request: string) =>
@@ -782,7 +811,7 @@ export const api = {
     trackAi(
       { kind: 'glossary', doc: docId, title: 'Glossary extraction' },
       () =>
-        invoke<GlossaryEntry[]>('glossary_extract', { docId, lang }).then(r => {
+        withText(docId, () => invoke<GlossaryEntry[]>('glossary_extract', { docId, lang })).then(r => {
           window.dispatchEvent(new CustomEvent('readdikulus-glossary', { detail: { docId } }))
           return r
         }),

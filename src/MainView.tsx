@@ -127,7 +127,7 @@ export function MainView({
         </div>
       )}
       {!tab.docId && busyTabs.has(tab.id) && <div className="notice">{t('Fetching the paper from arXiv…')}</div>}
-      {view === 'zotero' && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title, false)} />}
+      {view === 'zotero' && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title)} />}
       {view === 'zotero' ? (
         <ZoteroLibrary
           config={zoteroConfig}
@@ -148,7 +148,7 @@ export function MainView({
               papers={localOnly}
               zoteroConnected={zoteroConnected}
               onOpen={(id, inNewTab) =>
-                openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '', true, inNewTab)
+                openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '', inNewTab)
               }
               onAddToZotero={async id => {
                 const res = await api.zoteroAddExistingDoc(id, [])
@@ -178,7 +178,7 @@ export function MainView({
           onAddPdf={() => void pickPdf()}
           onImported={res => void handleZoteroImported(res)}
           onOpenExisting={(id, inNewTab) =>
-            openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '', true, !!inNewTab)
+            openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '', !!inNewTab)
           }
           onRead={(id, read) => {
             setPapers(ps => ps.map(p => (p.id === id ? { ...p, read } : p)))
@@ -257,7 +257,7 @@ export function MainView({
           onTranslate={hit => void openHit(hit, chatError)}
           onAddZotero={hit => void addHitToZotero(hit, chatError)}
           onWeb={hit => openWeb(hit.id)}
-          onOpenRoadmap={(docId, title) => showRoadmap(docId, title, false)}
+          onOpenRoadmap={(docId, title) => showRoadmap(docId, title, 'saved')}
           onClearChat={() => setChat({ messages: [], loading: false })}
           onOpenPromptSettings={openPromptSettings}
         />
@@ -323,7 +323,7 @@ export function MainView({
             onOpenPaper={async (pid, zoteroKey) => {
               const m = papers.find(p => p.id === pid)
               if (m) {
-                openPaperInTab(pid, m.title, false)
+                openPaperInTab(pid, m.title)
                 return
               }
               const zMatch =
@@ -338,7 +338,7 @@ export function MainView({
                 }
                 return
               }
-              openPaperInTab(pid, pid, false)
+              openPaperInTab(pid, pid)
             }}
             onBuildRoadmap={(pid, title) => showRoadmap(pid, title, false)}
           />
@@ -352,6 +352,7 @@ export function MainView({
           zotero={zotero}
           arxiv={arxiv}
           opener={opener}
+          onBuild={() => showRoadmap(roadmap.docId, roadmap.seedTitle)}
           onRegenerate={() => showRoadmap(roadmap.docId, roadmap.seedTitle, true)}
           onBack={() => void open(roadmap.docId, false)}
         />

@@ -4,10 +4,9 @@ import { OPEN_SOURCE_EVENT } from './libraryMode'
 import { OPEN_REF_EVENT, setSavedIds } from './refCards'
 import type { ArxivJobsState } from './useArxivJobs'
 import type { DialogsState } from './useDialogs'
-import type { LanguageState } from './useLanguage'
 import type { NoticesState } from './useNotices'
 import type { PaperState } from './usePaper'
-import { type PaperLoaderState, modeKey } from './usePaperLoader'
+import type { PaperLoaderState } from './usePaperLoader'
 import type { PapersState } from './usePapers'
 import type { SidebarsState } from './useSidebars'
 import { type Tab, type TabsState, blankTab } from './useTabs'
@@ -21,7 +20,6 @@ export function useOpenPapers({
   notices,
   library,
   tabs,
-  language,
   paper,
   sides,
   dialogs,
@@ -32,7 +30,6 @@ export function useOpenPapers({
   notices: NoticesState
   library: PapersState
   tabs: TabsState
-  language: LanguageState
   paper: PaperState
   sides: SidebarsState
   dialogs: DialogsState
@@ -43,25 +40,26 @@ export function useOpenPapers({
   const { setError } = notices
   const { papers, refreshList } = library
   const { activeTab, backgroundTabs, closeTab, patchTab, pickTab, previewTabsRef, setTabState, showPaper, tabsRef, viewRef } = tabs
-  const { lang } = language
   const { doc, loadedRef, mode, pendingJumpRef, setJumpTo } = paper
   const { setFolded } = sides
   const { setComparePapers } = dialogs
   const { addedZotero, allZoteroItems, setAllZoteroItems, setZoteroRefresh } = zotero
   const { arxivQueue, jobsRef, lastArxiv, setJobs } = arxiv
-  const { open, pendingAutoTranslate } = loader
+  const { open, reimported } = loader
 
-  const openPaperInTabRef = useRef<(docId: string, title: string, autoTranslate?: boolean, inBackground?: boolean) => number>(() => 0)
+  const openPaperInTabRef = useRef<(docId: string, title: string, inBackground?: boolean) => number>(() => 0)
   const imported = async (meta: Meta | null) => {
     if (!meta) return
     await refreshList()
-    openPaperInTabRef.current(meta.id, meta.title, true)
+    reimported.current = meta.id
+    openPaperInTabRef.current(meta.id, meta.title)
   }
 
   const handleZoteroImported = useCallback(
     async (res: ZoteroImportResult) => {
       await refreshList()
-      openPaperInTabRef.current(res.meta.id, res.meta.title, true)
+      reimported.current = res.meta.id
+      openPaperInTabRef.current(res.meta.id, res.meta.title)
     },
     [refreshList]
   )
@@ -153,20 +151,18 @@ export function useOpenPapers({
   }, [focusSide])
   /** Opens a paper in its own tab (or focuses its existing tab) without clobbering other open tabs. */
   const openPaperInTab = useCallback(
-    (docId: string, title: string, autoTranslate = true, inBackground = false) => {
+    (docId: string, title: string, inBackground = false) => {
       const existing = tabsRef.current.find(x => x.view === 'doc' && x.docId === docId)
       if (existing) {
         if (!inBackground) {
-          if (autoTranslate) pendingAutoTranslate.current = docId
           pickTab(existing.id)
           if (existing.id === activeTab.current) {
-            pendingAutoTranslate.current = null
-            void open(docId, autoTranslate)
+            reimported.current = null
+            void open(docId, false)
           }
         }
         return existing.id
       }
-      if (autoTranslate && !inBackground) pendingAutoTranslate.current = docId
       if (!inBackground && previewTabsRef.current) {
         // Like an editor's preview tab: a paper opened this way takes the place of the previous preview.
         const prev = tabsRef.current.find(x => x.preview && !x.pinned && x.view === 'doc')
@@ -188,8 +184,8 @@ export function useOpenPapers({
   openPaperInTabRef.current = openPaperInTab
 
   /**
-   * A search, AI or roadmap pick. A paper in the library opens here. Otherwise it is fetched and translated
-   * in a new tab behind this one, so the list stays on screen and more papers can be started; clicking a
+   * A search, AI or roadmap pick. A paper in the library opens here. Otherwise it is fetched in a new tab
+   * behind this one, so the list stays on screen and more papers can be started; clicking a
    * paper that is still on its way switches to its tab.
    */
   const openHit = async (hit: Hit, onError: (msg: string) => void) => {
@@ -201,7 +197,7 @@ export function useOpenPapers({
       (zMatch ? papers.find(p => p.id === `zotero-${zMatch.key.toLowerCase()}`) : undefined)
     const job = jobsRef.current[hit.id]
     if (job && tabsRef.current.some(x => x.id === job.tab)) return pickTab(job.tab)
-    if (have) return void openPaperInTab(have.id, have.title, false)
+    if (have) return void openPaperInTab(have.id, have.title)
     if (zMatch) {
       try {
         const res = await api.zoteroImport(zMatch)
@@ -212,9 +208,8 @@ export function useOpenPapers({
       return
     }
     if (job) return
-    const asked = lang
     const tabId = newTab(null, hit.title, true)
-    setJobs(j => ({ ...j, [hit.id]: { tab: tabId, docId: null, lang: asked, done: 0, total: 0 } }))
+    setJobs(j => ({ ...j, [hit.id]: { tab: tabId } }))
     const drop = () =>
       setJobs(j => {
         const { [hit.id]: _, ...rest } = j
@@ -233,13 +228,11 @@ export function useOpenPapers({
       })
       arxivQueue.current = fetched.catch(() => {})
       const meta = await fetched
-      localStorage.setItem(modeKey(meta.id), 'plain')
-      await api.translate(meta.id, 'plain', asked)
-      setJobs(j => (j[hit.id] ? { ...j, [hit.id]: { ...j[hit.id]!, docId: meta.id } } : j))
+      drop()
       patchTab(tabId, () => ({ docId: meta.id, title: meta.title, view: 'doc' }))
       void refreshList()
       // Already switched to the tab while it was fetching: show the paper now.
-      if (activeTab.current === tabId) void open(meta.id, false, 'plain', false)
+      if (activeTab.current === tabId) void open(meta.id, false)
     } catch (err) {
       drop()
       if (tabsRef.current.some(x => x.id === tabId && !x.docId)) closeTab(tabId)
@@ -280,7 +273,7 @@ export function useOpenPapers({
         return
       }
       if (target) pendingJumpRef.current = { docId: src.docId, target }
-      openPaperInTabRef.current(src.docId, src.title, false)
+      openPaperInTabRef.current(src.docId, src.title)
     }
     window.addEventListener(OPEN_SOURCE_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_SOURCE_EVENT, onOpen)

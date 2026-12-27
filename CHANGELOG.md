@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.3.4
+- **Papers Open as Their PDF**: a Zotero paper opened for the first time shows its pages and your Zotero annotations right away. Its text, needed for search, translation and AI, is read behind it.
+- **Nothing Starts by Itself**: opening a paper, from the library, a link, Trending or a saved tab, no longer starts a translation. Open the Translation panel and press **Start translating**. Translations made before still show.
+- **Roadmap on Request**: the Roadmap view shows the one you made, or a button to make it.
+- **Easy Only Switches**: the Easy button and the language buttons of the split view change what is shown. What isn't translated yet offers a button to start.
+- **AI Checked When Needed**: whether the Claude, Codex or Antigravity CLI is signed in is looked up when something with AI is on screen, not at every start.
+- **Right Sidebar**: it stays closed until you open it for the first time, and is remembered after that.
+- **Fixed, Buttons**: since 1.4.3.2 many buttons were drawn as plain text, without their frame or colour. They look like buttons again.
+
 ## 1.4.3.3
 - **Fixed, Tab Bar**: a double-click on the empty part of the tab bar opened a new tab and also zoomed the window. It now only opens the tab.
 

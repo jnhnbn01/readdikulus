@@ -3,6 +3,7 @@ import { api, errorText, type HotPaper, type HotPapersFeed, type Lang } from './
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
 import { DockScroll } from './DockScroll'
 import { AllSourcesIcon, AlphaXivIcon, CheckIcon, ClockMiniIcon, CloseIcon, ExternalIcon, FlameMiniIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
+import type { Working } from './Working'
 import { t, uiLang, useT } from './i18n'
 import { Logo, type LogoId } from './logos'
 
@@ -37,7 +38,7 @@ export function HotPapersView({
   lang: Lang
   modelLogoId?: LogoId
   saved: Set<string>
-  working: Record<string, { done: number; total: number }>
+  working: Working
   addingZotero: Set<string>
   onOpen: (paper: HotPaper) => void
   onAddZotero: (paper: HotPaper) => void
@@ -166,7 +167,7 @@ export function HotPapersView({
             {visibleItems.map((item, idx) => {
               const bareArxiv = item.arxivId ? item.arxivId.replace(/v\d+$/i, '') : null
               const isSaved = bareArxiv ? saved.has(bareArxiv) : false
-              const isWorking = bareArxiv ? bareArxiv in working : false
+              const isWorking = bareArxiv ? working.has(bareArxiv) : false
               const isAdding = bareArxiv ? addingZotero.has(bareArxiv) : false
 
               // Strict arXiv-first external link rule: use arXiv whenever mapped, fallback to alphaXiv/HF only when absent

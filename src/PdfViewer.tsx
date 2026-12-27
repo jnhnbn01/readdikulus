@@ -800,10 +800,11 @@ export function PdfViewer({
 
   // Find the paper's sentences in the PDF. Asked for at once, answered while the PDF opens.
   useEffect(() => {
-    if (!indexCache.has(doc)) findSentences(doc)
+    if (doc.blocks.length && !indexCache.has(doc)) findSentences(doc)
   }, [doc])
   useEffect(() => {
-    if (!ready) return setIndex(null)
+    // Without its text yet there is nothing to look for.
+    if (!ready || !doc.blocks.length) return setIndex(null)
     const known = indexCache.get(doc)
     if (known) return setIndex(known)
     let gone = false

@@ -64,7 +64,7 @@ export function RightPanel({
   const { deletePaperNote, paperNotes, savePaperNote, sendNotes } = noteStore
   const { annotations, deleteAnnotation, exportStudyNote, openAnnotation, updateAnnotation } = marks
   const { keeper, noteShown, showNote } = marking
-  const { open, retryTranslationUnit } = loader
+  const { open, readingText, retryTranslationUnit } = loader
   if (!doc || !rightShown) return null
 
   return (
@@ -147,7 +147,7 @@ export function RightPanel({
             type="button"
             className={`tr-easy${mode === 'easy' ? ' on' : ''}`}
             aria-pressed={mode === 'easy'}
-            onClick={() => void open(doc.id, true, mode === 'easy' ? 'plain' : 'easy')}
+            onClick={() => void open(doc.id, false, mode === 'easy' ? 'plain' : 'easy', true)}
             title={mode === 'easy' ? t('Faithful translation') : t('Easy explanation with hard terms in plain words')}
           >
             {t('Easy')}
@@ -164,8 +164,8 @@ export function RightPanel({
         running={!!status?.running}
         annotations={annotations}
         action={
-          <button type="button" className="ui-btn primary" onClick={() => void open(doc.id, true, mode, true)}>
-            {mode === 'easy' && otherHas ? t('Make easy version') : t('Translate')}
+          <button type="button" className="ui-btn primary" disabled={readingText.has(doc.id)} onClick={() => void open(doc.id, true, mode, true)}>
+            {readingText.has(doc.id) ? t('Reading the paper…') : mode === 'easy' ? t('Make easy version') : t('Start translating')}
           </button>
         }
         onJump={target => setJumpTo(prev => ({ id: target, seq: (prev?.seq ?? 0) + 1 }))}

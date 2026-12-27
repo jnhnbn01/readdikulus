@@ -24,7 +24,7 @@ export function ErrorNotice({
   const { view } = tabs
   const { doc, mode, status } = paper
   const { setSettingsTab } = dialogs
-  const { open, refetchDocSource, reloadingDoc } = loader
+  const { open, refetchDocSource, reloadingDoc, startFailed } = loader
 
   const activeStatusErr = status?.error && status.error !== dismissedStatusErr ? status.error : null
   const activeErr = error ?? activeStatusErr
@@ -43,7 +43,8 @@ export function ErrorNotice({
               onClick={() => {
                 setError(null)
                 setDismissedStatusErr(null)
-                void open(doc.id, true, mode)
+                // Only a translation that failed is started again.
+                void open(doc.id, startFailed.current || !error, mode)
               }}
             >
               {t('Retry')}

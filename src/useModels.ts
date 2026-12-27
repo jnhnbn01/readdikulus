@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { setAskLogo } from './BlockCopy'
 import { modelLogo } from './Model'
 import { type LlmStatus, type Role, type RoleOrMain, api } from './api'
@@ -12,15 +12,25 @@ export function useModels({ tabs, sides }: { tabs: TabsState; sides: SidebarsSta
   const { paperView, view } = tabs
   const { aiSide, dockChat, rightShown, rightTabNow } = sides
 
-  // Translation and AI search need a working model backend (Claude Code by default); say so up
-  // front instead of on first use.
+  // Translation and AI search need a working model backend (Claude Code by default). Asking a CLI whether
+  // it is logged in starts it, so that waits until something with AI in it is on screen, and is said there.
   const [llms, setLlms] = useState<Partial<Record<RoleOrMain, LlmStatus>>>({})
-  const checkLlm = useCallback(() => void api.llmStatuses().then(setLlms).catch(() => {}), [])
+  const checked = useRef(false)
+  const checkLlm = useCallback(() => {
+    checked.current = true
+    void api.llmStatuses(true).then(setLlms).catch(() => {})
+  }, [])
   useEffect(() => {
-    void checkLlm()
+    // The names of the models, from the settings alone.
+    void api.llmStatuses(false).then(names => !checked.current && setLlms(names)).catch(() => {})
+  }, [])
+  const aiShown = view === 'ai' || (view === 'doc' ? dockChat || (rightShown && rightTabNow !== 'note') || paperView === 'roadmap' : view === 'roadmap')
+  useEffect(() => {
+    if (!aiShown) return
+    checkLlm()
     window.addEventListener('focus', checkLlm)
     return () => window.removeEventListener('focus', checkLlm)
-  }, [checkLlm])
+  }, [aiShown, checkLlm])
   /** What the AI on screen does, so the model in the top bar is the one that answers there. */
   const aiRole: Role =
     dockChat || aiSide

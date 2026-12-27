@@ -1075,9 +1075,7 @@
   "Translate the paper to read it here, sentence by sentence, beside the PDF.": "Übersetze das Paper, um es hier Satz für Satz neben dem PDF zu lesen.",
   "Translate the selection": "Auswahl übersetzen",
   "Translates again from the start in a more readable style. The current translation stays until it finishes": "Übersetzt von Anfang an neu in einem besser lesbaren Stil. Die aktuelle Übersetzung bleibt bis zum Abschluss erhalten",
-  "Translating in a new tab. Click to go to it": "Wird in einem neuen Tab übersetzt. Klicken, um dorthin zu wechseln",
   "Translating {done}/{total}": "Übersetzen {done}/{total}",
-  "Translating…": "Übersetze…",
   "Translation": "Übersetzung",
   "Translation & app language": "Übersetzungs- & App-Sprache",
   "Translation cache": "Übersetzungs-Cache",
@@ -1595,5 +1593,9 @@
   "What the model is for": "Wofür das Modell ist",
   "Use the default": "Standard verwenden",
   "Same as the default": "Wie der Standard",
-  "Turn off to pick a model and reasoning effort just for this.": "Ausschalten, um dafür ein eigenes Modell und einen eigenen Denkaufwand zu wählen."
+  "Turn off to pick a model and reasoning effort just for this.": "Ausschalten, um dafür ein eigenes Modell und einen eigenen Denkaufwand zu wählen.",
+  "Start translating": "Übersetzung starten",
+  "Make a roadmap": "Roadmap erstellen",
+  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "Die KI wählt aus den Quellen dieser Arbeit und den Arbeiten, die sie zitieren, was davor und danach zu lesen ist.",
+  "Opening in a new tab. Click to go to it": "Wird in einem neuen Tab geöffnet. Klicken, um dorthin zu wechseln"
 }

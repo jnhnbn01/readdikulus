@@ -11,6 +11,8 @@ export type RoadmapState = {
   data: Roadmap | null
   step: RoadmapStep | null
   error: string | null
+  /** Still finding out whether one was made before. */
+  looking?: boolean
 }
 
 type Props = {
@@ -23,6 +25,8 @@ type Props = {
   onOpen: (item: RoadmapItem) => void
   onAddZotero?: (item: RoadmapItem) => void
   onWeb: (id: string) => void
+  /** Makes the paper's first roadmap; nothing is made until this is asked for. */
+  onBuild: () => void
   onRegenerate?: () => void
   onFeedbackRebuild?: () => void
   onOpenPromptSettings?: (id: PromptId) => void
@@ -69,6 +73,7 @@ export function RoadmapView({
   onOpen,
   onAddZotero,
   onWeb,
+  onBuild,
   onRegenerate,
   onFeedbackRebuild,
   onOpenPromptSettings,
@@ -84,7 +89,7 @@ export function RoadmapView({
     const bareId = item.id.replace(/v\d+$/i, '')
     const have = saved.has(item.id) || saved.has(bareId)
     const adding = !!addingZotero?.has(item.id) || !!addingZotero?.has(bareId)
-    const job = working[item.id]
+    const opening = working.has(item.id)
     return (
       <li key={item.id} className="rm-card">
         <div className="rm-card-head">
@@ -105,9 +110,9 @@ export function RoadmapView({
           <button
             className={have ? '' : 'primary'}
             onClick={() => onOpen(item)}
-            title={job ? t('Translating in a new tab. Click to go to it') : undefined}
+            title={opening ? t('Opening in a new tab. Click to go to it') : undefined}
           >
-            {job ? <WorkingLabel job={job} /> : t('Open')}
+            {opening ? <WorkingLabel /> : t('Open')}
           </button>
           {onAddZotero && (
             <button
@@ -182,6 +187,14 @@ export function RoadmapView({
         </ol>
       )}
       {error && <div className="error" role="alert">{error}</div>}
+      {!data && !step && !state.looking && (
+        <div className="rm-start">
+          <p>{t('The AI picks what to read before and after this paper, from its references and the papers that cite it.')}</p>
+          <button type="button" className="ui-btn primary" onClick={onBuild}>
+            {t('Make a roadmap')}
+          </button>
+        </div>
+      )}
 
       {data && !step && (
         <div className="rm-path">

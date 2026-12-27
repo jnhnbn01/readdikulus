@@ -1075,9 +1075,7 @@
   "Translate the paper to read it here, sentence by sentence, beside the PDF.": "ui",
   "Translate the selection": "ui",
   "Translates again from the start in a more readable style. The current translation stays until it finishes": "ui",
-  "Translating in a new tab. Click to go to it": "ui",
   "Translating {done}/{total}": "ui",
-  "Translating…": "ui",
   "Translation": "ui",
   "Translation & app language": "ui",
   "Translation cache": "ui",
@@ -1595,5 +1593,9 @@
   "What the model is for": "ui",
   "Use the default": "ui",
   "Same as the default": "ui",
-  "Turn off to pick a model and reasoning effort just for this.": "ui"
+  "Turn off to pick a model and reasoning effort just for this.": "ui",
+  "Start translating": "ui",
+  "Make a roadmap": "ui",
+  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "ui",
+  "Opening in a new tab. Click to go to it": "ui"
 }

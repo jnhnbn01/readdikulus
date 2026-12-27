@@ -21,6 +21,7 @@ export function PaperRoadmap({
   zotero,
   arxiv,
   opener,
+  onBuild,
   onRegenerate,
   onFeedbackRebuild,
   onBack,
@@ -31,7 +32,7 @@ export function PaperRoadmap({
   zotero: ZoteroLibraryState
   arxiv: ArxivJobsState
   opener: OpenPapersState
-} & Pick<ViewProps, 'state' | 'onRegenerate' | 'onFeedbackRebuild' | 'onBack'>) {
+} & Pick<ViewProps, 'state' | 'onBuild' | 'onRegenerate' | 'onFeedbackRebuild' | 'onBack'>) {
   const { setRoadmapIn, tab } = tabs
   const { addHitToZotero, addingZotero } = zotero
   const { openHit, openWeb, savedArxivIds } = opener
@@ -49,6 +50,7 @@ export function PaperRoadmap({
         onOpen={item => void openHit(asHit(item), failIn(tab.id))}
         onAddZotero={item => void addHitToZotero(asHit(item), failIn(tab.id))}
         onWeb={id => openWeb(id)}
+        onBuild={onBuild}
         onRegenerate={onRegenerate}
         onFeedbackRebuild={onFeedbackRebuild}
         onOpenPromptSettings={dialogs.openPromptSettings}

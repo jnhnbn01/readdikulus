@@ -188,12 +188,12 @@ export function useFinder({
         } else {
           if (target) pendingJumpRef.current = { docId: hit.docId, target }
           if (hit.matchKind === 'note' || hit.matchKind === 'annotation') setAnnOpen(true)
-          openPaperInTab(hit.docId, hit.title, false)
+          openPaperInTab(hit.docId, hit.title)
         }
         return
       }
       if (action.kind === 'open-local') {
-        openPaperInTab(action.docId, action.title, false)
+        openPaperInTab(action.docId, action.title)
         return
       }
       if (action.kind === 'open-zotero') {
@@ -203,7 +203,7 @@ export function useFinder({
         const existing =
           papers.find(p => p.id === zId) ?? (aId ? papers.find(p => p.id === aId) : undefined)
         if (existing) {
-          openPaperInTab(existing.id, existing.title, false)
+          openPaperInTab(existing.id, existing.title)
         } else {
           setBusy(t('Importing from Zotero…'))
           setError(null)

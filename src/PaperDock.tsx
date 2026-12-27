@@ -133,13 +133,13 @@ export function PaperDock({
   const switchPaperView = (next: PaperView) => {
     setDockPop(null)
     if (next === 'roadmap') {
-      if (roadmap?.docId === doc.id && (roadmap.data || roadmap.step)) {
+      if (roadmap?.docId === doc.id && (roadmap.data || roadmap.step || roadmap.looking)) {
         setPaperView('roadmap')
       } else {
-        showRoadmap(doc.id, doc.title, false)
+        showRoadmap(doc.id, doc.title, 'saved')
       }
       if (inSplit && secondary.docId && secondary.roadmap?.docId !== secondary.docId) {
-        void secondary.loadRoadmap(false)
+        void secondary.loadRoadmap('saved')
       }
     } else {
       // The PDF and the text open where the other one was.
@@ -164,7 +164,7 @@ export function PaperDock({
   // Split view: each paper's own tools, in the header above it.
   const leftState: 'en' | 'plain' | 'easy' = (splitHasPdf.left ? splitPdf.left : splitColsL === 'en') ? 'en' : mode === 'easy' ? 'easy' : 'plain'
   const rightState: 'en' | 'plain' | 'easy' = (splitHasPdf.right ? splitPdf.right : secondary.cols === 'en') ? 'en' : secondary.mode === 'easy' ? 'easy' : 'plain'
-  // Each side cycles EN → <target> → Easy → EN on one button.
+  // Each side cycles EN → <target> → Easy → EN on one button. It only switches; what isn't translated offers to start.
   const showPdf = (side: 'left' | 'right', on: boolean) => {
     if (!splitHasPdf[side]) return
     handoff.docId = side === 'left' ? doc.id : secondary.docId
@@ -174,10 +174,10 @@ export function PaperDock({
     showPdf('left', leftState === 'easy')
     if (leftState === 'en') {
       setSplitColsL('tr')
-      if (mode !== 'plain' || (translated === 0 && !status?.running)) void open(doc.id, true, 'plain')
+      if (mode !== 'plain') void open(doc.id, false, 'plain', true)
     } else if (leftState === 'plain') {
       setSplitColsL('tr')
-      void open(doc.id, true, 'easy')
+      void open(doc.id, false, 'easy', true)
     } else {
       setSplitColsL('en')
     }
@@ -187,10 +187,10 @@ export function PaperDock({
     showPdf('right', rightState === 'easy')
     if (rightState === 'en') {
       secondary.setCols('tr')
-      void secondary.switchMode('plain', true)
+      void secondary.switchMode('plain', false)
     } else if (rightState === 'plain') {
       secondary.setCols('tr')
-      void secondary.switchMode('easy', true)
+      void secondary.switchMode('easy', false)
     } else {
       secondary.setCols('en')
     }
@@ -411,7 +411,7 @@ export function PaperDock({
                 type="button"
                 className={`dock-easy-toggle${mode === 'easy' ? ' on' : ''}`}
                 aria-pressed={mode === 'easy'}
-                onClick={() => void open(doc.id, true, mode === 'easy' ? 'plain' : 'easy')}
+                onClick={() => void open(doc.id, false, mode === 'easy' ? 'plain' : 'easy', true)}
                 title={mode === 'easy' ? t('Faithful translation') : t('Easy explanation with hard terms in plain words')}
               >
                 {t('Easy')}
