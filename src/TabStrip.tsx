@@ -139,6 +139,13 @@ export function TabStrip({
     window.addEventListener('pointercancel', onUp)
   }
 
+  /** A double-click on the empty strip opens a tab, so its second press must not reach Tauri, which would zoom the window. */
+  const keepFromZoom = (e: React.MouseEvent) => {
+    if (e.detail < 2 || e.target !== e.currentTarget) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
   return (
     <div
       ref={stripRef}
@@ -146,6 +153,8 @@ export function TabStrip({
       role="tablist"
       aria-label={t('Tabs')}
       data-tauri-drag-region
+      onMouseDown={keepFromZoom}
+      onMouseUp={keepFromZoom}
       onDoubleClick={e => {
         if (e.target === e.currentTarget) onNew()
       }}

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.3.3
+- **Fixed, Tab Bar**: a double-click on the empty part of the tab bar opened a new tab and also zoomed the window. It now only opens the tab.
+
 ## 1.4.3.2
 - **Faster, Long Papers**: opening a menu or a panel, or scrolling, no longer works through the whole text of the paper again.
 - **Fixed, Split View**: the keyboard shortcut went by the tab the window had first opened with. From a roadmap, it now puts the two papers side by side, as the button does.
