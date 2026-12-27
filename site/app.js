@@ -17,6 +17,7 @@
     });
     try { localStorage.setItem('rdk-lang', currentLang); } catch (e) {}
     syncDemoModeBadge();
+    filterFeatures();
   }
 
   document.querySelectorAll('[data-lang]').forEach(function (btn) {
@@ -276,7 +277,49 @@
     }
   });
 
-  /* ---- 7. Scroll Reveal ---- */
+  /* ---- 7. Feature List: filter and current group ---- */
+  function filterFeatures() {
+    var input = document.getElementById('allFilter');
+    if (!input) return;
+    var hint = input.getAttribute('data-' + currentLang);
+    input.placeholder = hint;
+    input.setAttribute('aria-label', hint);
+    var words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    var found = 0;
+    document.querySelectorAll('.all-group').forEach(function (group) {
+      var inTitle = group.querySelector('h3').textContent.toLowerCase();
+      var left = 0;
+      group.querySelectorAll('.all-item').forEach(function (item) {
+        // Both languages count, so an English term also finds its Korean entry.
+        var text = inTitle + ' ' + item.textContent.toLowerCase();
+        var hit = words.every(function (w) { return text.indexOf(w) >= 0; });
+        item.hidden = !hit;
+        if (hit) left += 1;
+      });
+      group.hidden = !left;
+      var link = document.querySelector('.all-nav a[href="#' + group.id + '"]');
+      link.hidden = !left;
+      link.querySelector('i').textContent = left;
+      found += left;
+    });
+    document.getElementById('allNone').hidden = found > 0;
+  }
+  var allFilter = document.getElementById('allFilter');
+  if (allFilter) allFilter.addEventListener('input', filterFeatures);
+
+  if ('IntersectionObserver' in window) {
+    var groupSpy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        document.querySelectorAll('.all-nav a').forEach(function (a) {
+          a.classList.toggle('is-active', a.getAttribute('href') === '#' + entry.target.id);
+        });
+      });
+    }, { rootMargin: '-15% 0px -80% 0px' });
+    document.querySelectorAll('.all-group').forEach(function (g) { groupSpy.observe(g); });
+  }
+
+  /* ---- 8. Scroll Reveal ---- */
   if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
@@ -285,8 +328,8 @@
           io.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.08 });
-    document.querySelectorAll('main section:not(.hero)').forEach(function (sec) {
+    }, { rootMargin: '0px 0px -80px 0px' });
+    document.querySelectorAll('main > section:not(.hero)').forEach(function (sec) {
       sec.classList.add('reveal');
       io.observe(sec);
     });
