@@ -2,186 +2,6 @@
  * Controls every screen shares: buttons, segments, fields, floating surfaces, scrollbars.
  * One button shape in three voices — ink (the one main action), plain, and danger.
  */
-button:where(.more,
-  .zotero-more button,
-  .zotero-refresh-btn,
-  .zotero-add-pdf-btn,
-  .zotero-empty button,
-  .zotero-dup-head button,
-  .zotero-head-actions > button,
-  .zotero-empty-trash-btn,
-  .zotero-item-actions.always button,
-  .local-papers-view .zotero-item-actions button,
-  .storage-confirm button,
-  .key-row button,
-  .test-row button,
-  .storage-action-row button,
-  .storage-paper-btns button,
-  .settings-row-actions button,
-  .ann-composer-btns button,
-  .ann-edit-actions button,
-  .ann-info-foot button,
-  .ann-info-save-zotero button,
-  .zotero-conflict-actions button,
-  .zotero-connector-actions button,
-  .ws-actions > button,
-  .ws-inline-form button,
-  .rm-top-actions button,
-  .rm-actions button:not(.bar-link):not(.zotero-add-hit),
-  .ob-foot-right button,
-  .ob-z-actions button,
-  .ui-btn) {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
-  height: 28px; padding: 0 11px; border: 0; border-radius: var(--r-2);
-  background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2);
-  font-size: var(--fs-2); font-weight: 500; color: var(--text); white-space: nowrap;
-  transition: background .14s ease, color .14s ease, box-shadow .14s ease, opacity .14s ease;
-}
-button:where(.more,
-  .zotero-more button,
-  .zotero-refresh-btn,
-  .zotero-add-pdf-btn,
-  .zotero-empty button,
-  .zotero-dup-head button,
-  .zotero-head-actions > button,
-  .zotero-empty-trash-btn,
-  .zotero-item-actions.always button,
-  .local-papers-view .zotero-item-actions button,
-  .storage-confirm button,
-  .key-row button,
-  .test-row button,
-  .storage-action-row button,
-  .storage-paper-btns button,
-  .settings-row-actions button,
-  .ann-composer-btns button,
-  .ann-edit-actions button,
-  .ann-info-foot button,
-  .ann-info-save-zotero button,
-  .zotero-conflict-actions button,
-  .zotero-connector-actions button,
-  .ws-actions > button,
-  .ws-inline-form button,
-  .rm-top-actions button,
-  .rm-actions button:not(.bar-link):not(.zotero-add-hit),
-  .ob-foot-right button,
-  .ob-z-actions button,
-  .ui-btn):hover:not(:disabled) { background: var(--side); }
-button:where(.more,
-  .zotero-more button,
-  .zotero-refresh-btn,
-  .zotero-add-pdf-btn,
-  .zotero-empty button,
-  .zotero-dup-head button,
-  .zotero-head-actions > button,
-  .zotero-empty-trash-btn,
-  .zotero-item-actions.always button,
-  .local-papers-view .zotero-item-actions button,
-  .storage-confirm button,
-  .key-row button,
-  .test-row button,
-  .storage-action-row button,
-  .storage-paper-btns button,
-  .settings-row-actions button,
-  .ann-composer-btns button,
-  .ann-edit-actions button,
-  .ann-info-foot button,
-  .ann-info-save-zotero button,
-  .zotero-conflict-actions button,
-  .zotero-connector-actions button,
-  .ws-actions > button,
-  .ws-inline-form button,
-  .rm-top-actions button,
-  .rm-actions button:not(.bar-link):not(.zotero-add-hit),
-  .ob-foot-right button,
-  .ob-z-actions button,
-  .ui-btn).primary { background: var(--ink); box-shadow: none; color: var(--on-ink); }
-button:where(.more,
-  .zotero-more button,
-  .zotero-refresh-btn,
-  .zotero-add-pdf-btn,
-  .zotero-empty button,
-  .zotero-dup-head button,
-  .zotero-head-actions > button,
-  .zotero-empty-trash-btn,
-  .zotero-item-actions.always button,
-  .local-papers-view .zotero-item-actions button,
-  .storage-confirm button,
-  .key-row button,
-  .test-row button,
-  .storage-action-row button,
-  .storage-paper-btns button,
-  .settings-row-actions button,
-  .ann-composer-btns button,
-  .ann-edit-actions button,
-  .ann-info-foot button,
-  .ann-info-save-zotero button,
-  .zotero-conflict-actions button,
-  .zotero-connector-actions button,
-  .ws-actions > button,
-  .ws-inline-form button,
-  .rm-top-actions button,
-  .rm-actions button:not(.bar-link):not(.zotero-add-hit),
-  .ob-foot-right button,
-  .ob-z-actions button,
-  .ui-btn).primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
-button:where(.more,
-  .zotero-more button,
-  .zotero-refresh-btn,
-  .zotero-add-pdf-btn,
-  .zotero-empty button,
-  .zotero-dup-head button,
-  .zotero-head-actions > button,
-  .zotero-empty-trash-btn,
-  .zotero-item-actions.always button,
-  .local-papers-view .zotero-item-actions button,
-  .storage-confirm button,
-  .key-row button,
-  .test-row button,
-  .storage-action-row button,
-  .storage-paper-btns button,
-  .settings-row-actions button,
-  .ann-composer-btns button,
-  .ann-edit-actions button,
-  .ann-info-foot button,
-  .ann-info-save-zotero button,
-  .zotero-conflict-actions button,
-  .zotero-connector-actions button,
-  .ws-actions > button,
-  .ws-inline-form button,
-  .rm-top-actions button,
-  .rm-actions button:not(.bar-link):not(.zotero-add-hit),
-  .ob-foot-right button,
-  .ob-z-actions button,
-  .ui-btn):is(.danger-outline, .ui-btn.danger) { color: var(--danger); }
-button:where(.more,
-  .zotero-more button,
-  .zotero-refresh-btn,
-  .zotero-add-pdf-btn,
-  .zotero-empty button,
-  .zotero-dup-head button,
-  .zotero-head-actions > button,
-  .zotero-empty-trash-btn,
-  .zotero-item-actions.always button,
-  .local-papers-view .zotero-item-actions button,
-  .storage-confirm button,
-  .key-row button,
-  .test-row button,
-  .storage-action-row button,
-  .storage-paper-btns button,
-  .settings-row-actions button,
-  .ann-composer-btns button,
-  .ann-edit-actions button,
-  .ann-info-foot button,
-  .ann-info-save-zotero button,
-  .zotero-conflict-actions button,
-  .zotero-connector-actions button,
-  .ws-actions > button,
-  .ws-inline-form button,
-  .rm-top-actions button,
-  .rm-actions button:not(.bar-link):not(.zotero-add-hit),
-  .ob-foot-right button,
-  .ob-z-actions button,
-  .ui-btn).danger:not(.ui-btn) { background: var(--danger); box-shadow: none; color: var(--bg); }
 .ui-btn.is-saved { box-shadow: none; background: none; color: var(--ok); opacity: 1; }
 .storage-confirm { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 
@@ -206,19 +26,17 @@ select {
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Segments: a recessed track with a paper thumb */
-.seg-control, .ann-panel-tabs, .effort-pills, .ann-type-switch {
+.seg-control, .effort-pills, .ann-type-switch {
   display: inline-flex; align-items: center; gap: 1px; flex: none; padding: 2px; border: 0; border-radius: var(--r-2); background: var(--hover);
 }
-.seg-control button, .ann-panel-tabs button, .effort-pill, .ann-type-switch button {
+.seg-control button, .effort-pill, .ann-type-switch button {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 10px;
   border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-2); font-weight: 500; color: var(--text-3); white-space: nowrap;
   transition: background .14s ease, color .14s ease;
 }
-.seg-control button:hover:not(.on), .ann-panel-tabs button:hover:not(.on), .effort-pill:hover:not(.on), .ann-type-switch button:hover:not(.on) { color: var(--text); }
-.seg-control button.on, .ann-panel-tabs button.on, .effort-pill.on, .ann-type-switch button.on { background: var(--paper); box-shadow: var(--shadow-1); color: var(--text); }
+.seg-control button:hover:not(.on), .effort-pill:hover:not(.on), .ann-type-switch button:hover:not(.on) { color: var(--text); }
+.seg-control button.on, .effort-pill.on, .ann-type-switch button.on { background: var(--paper); box-shadow: var(--shadow-1); color: var(--text); }
 .seg-control button.icon-seg { width: 30px; padding: 0; }
-.ann-panel-tabs { width: 100%; }
-.ann-panel-tabs button { flex: 1 1 0; min-width: 0; padding: 0 6px; }
 .effort-pills { width: 100%; overflow-x: auto; scrollbar-width: none; }
 .effort-pills::-webkit-scrollbar { display: none; }
 .effort-pill { flex: 1 1 0; min-width: max-content; padding: 0 9px; }

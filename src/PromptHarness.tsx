@@ -1,30 +1,10 @@
 import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type Lang, type PromptDoc, type PromptId } from './api'
-import { ENABLE_RESEARCH_WORKSPACES } from './features'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 
-const DISABLED_PROMPT_IDS: ReadonlySet<PromptId> = ENABLE_RESEARCH_WORKSPACES
-  ? new Set()
-  : new Set<PromptId>(['matrix_extract', 'synthesis', 'experiment_plan'])
-
-const ALL_PROMPT_IDS: PromptId[] = (
-  [
-    'translation',
-    'translation_easy',
-    'roadmap',
-    'survey_plan',
-    'survey_pick',
-    'ask',
-    'summary',
-    'gloss',
-    'compare',
-    'matrix_extract',
-    'synthesis',
-    'experiment_plan',
-  ] as PromptId[]
-).filter(id => !DISABLED_PROMPT_IDS.has(id))
+const ALL_PROMPT_IDS: PromptId[] = ['translation', 'translation_easy', 'roadmap', 'survey_plan', 'survey_pick', 'ask', 'summary', 'gloss', 'compare']
 
 export function PromptNavIcon({ size = 15 }: { size?: number }) {
   return (
@@ -99,12 +79,6 @@ export function promptLabel(id: PromptId): string {
       return t('Quick gloss')
     case 'compare':
       return t('Paper compare')
-    case 'matrix_extract':
-      return t('Matrix extract')
-    case 'synthesis':
-      return t('Synthesis note')
-    case 'experiment_plan':
-      return t('Experiment plan')
   }
 }
 
@@ -179,7 +153,7 @@ export function PromptHarnessPane({
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    setActiveId(DISABLED_PROMPT_IDS.has(initialPrompt) ? 'translation' : initialPrompt)
+    setActiveId(initialPrompt)
   }, [initialPrompt])
 
   useEffect(() => {
@@ -200,7 +174,7 @@ export function PromptHarnessPane({
   }, [lang])
 
   const active = docs.find(d => d.id === activeId) ?? null
-  const anyCustom = docs.some(d => !DISABLED_PROMPT_IDS.has(d.id) && d.isCustom)
+  const anyCustom = docs.some(d => d.isCustom)
 
   const replaceDoc = (next: PromptDoc) => {
     setDocs(prev => prev.map(d => (d.id === next.id ? next : d)))

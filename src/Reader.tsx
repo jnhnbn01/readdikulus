@@ -1138,7 +1138,7 @@ const SPLIT_MAX = 0.75
 /** Which columns the reader shows: both, only the original (`en`), or only the translation (`tr`). */
 export type Cols = 'both' | 'en' | 'tr'
 
-export function Reader({
+export const Reader = memo(function Reader({
   doc,
   tr,
   lang,
@@ -1853,4 +1853,4 @@ export function Reader({
     </WebFigures.Provider>
     </PaperId.Provider>
   )
-}
+})

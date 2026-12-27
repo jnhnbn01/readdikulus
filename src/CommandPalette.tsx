@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type HybridHit, type Lang, type Meta, type ZoteroItem } from './api'
-import { ENABLE_RESEARCH_WORKSPACES } from './features'
 import { t, useT } from './i18n'
 import { shortcutFor } from './keymap'
 
@@ -12,9 +11,6 @@ export type PaletteCommandId =
   | 'ai-survey'
   | 'hot'
   | 'ranking'
-  | 'matrix'
-  | 'synthesis'
-  | 'experiment'
   | 'graph'
   | 'split'
   | 'dock-ai'
@@ -108,13 +104,6 @@ export function CommandPalette({
       { id: 'hot', label: t('Hot Papers'), sub: t('Trending AI papers from alphaXiv and Hugging Face') },
       { id: 'ranking', label: t('AI Ranking'), sub: t('Universities by their AI papers, from CSRankings') },
       { id: 'graph', label: t('Citation lineage graph'), sub: t('Explore library citation connections') },
-      ...(ENABLE_RESEARCH_WORKSPACES
-        ? [
-            { id: 'synthesis' as const, label: t('Synthesis notes'), sub: t('Cross-paper notes & claim verification') },
-            { id: 'matrix' as const, label: t('Literature Matrix'), sub: t('Structured AI comparison table') },
-            { id: 'experiment' as const, label: t('Experiments'), sub: t('Experiment analysis, reproduction & comparison guide') },
-          ]
-        : []),
       { id: 'quick-open', label: t('Quick open: tabs and papers'), sub: shortcutFor('quickOpen') },
       { id: 'go-symbol', label: t('Go to section, figure, table or equation'), sub: shortcutFor('goToSymbol') },
       { id: 'guide', label: t('Reading guide'), sub: t('Key sentences, evidence and symbols') },

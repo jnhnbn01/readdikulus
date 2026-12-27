@@ -8,7 +8,13 @@ Readdikulus is a macOS-native Tauri 2 desktop application (Rust backend + React 
 readdikulus/
 ├── src/                        # React + TypeScript frontend
 │   ├── main.tsx                # Entry: i18n provider, theme, mounts App
-│   ├── App.tsx                 # Multi-tab IDE shell: activity rail, sidebar, top bar, reader dock, split view
+│   ├── App.tsx                 # Joins the hooks below and lays out the window; holds no logic of its own
+│   ├── use*.ts                 # The window's state, one hook per subject (useTabs, usePaper, useAnnotations, …).
+│   │                           # App calls them in order; each takes the results of earlier ones as named inputs
+│   ├── TopBar.tsx / TabStrip.tsx / ActivityRail.tsx / SideBar.tsx / AppDialogs.tsx
+│   │                           # The window around the paper; each takes only the hook results it uses
+│   ├── MainView.tsx / PaperStage.tsx / SplitStage.tsx / RightPanel.tsx / PaperDock.tsx / DockMenus.tsx
+│   │                           # The main area, one paper or two side by side, the panel beside it and its dock
 │   ├── Reader.tsx              # Side-by-side original/translation reader, hover sync, citation jumps
 │   ├── PdfViewer.tsx           # PDF view (pdf.js): selection, links, block tools, sentence linking
 │   ├── TranslationPanel.tsx    # Translation beside the PDF, linked sentence by sentence
@@ -25,8 +31,6 @@ readdikulus/
 │   ├── Glossary.tsx / GlossaryTerms.tsx / HoverPreview.tsx / BlockCopy.tsx
 │   │                           # Paper glossary, in-text term hints, citation & figure previews, copy LaTeX/Markdown/CSV
 │   ├── Model.tsx / Settings.tsx / Storage.tsx / Shortcuts.tsx / PromptHarness.tsx
-│   ├── MatrixView.tsx / SynthesisView.tsx / ExperimentView.tsx
-│   │                           # Research workspaces, hidden behind ENABLE_RESEARCH_WORKSPACES (features.ts)
 │   ├── RichMarkdown.tsx / render.ts / references.ts
 │   │                           # Markdown + KaTeX, LaTeXML/xcolor macro sanitizer, clickable citations
 │   ├── api.ts                  # Typed Tauri IPC bridge
@@ -53,7 +57,6 @@ readdikulus/
 │   │   ├── link.rs / roadmap.rs / recommend.rs / search.rs / hotpapers.rs / hybrid.rs
 │   │   ├── llm.rs / translate.rs / ask.rs / prompts.rs / usage.rs
 │   │   │                       # CLI + HTTP LLM backends, batched translation, Q&A, prompt files, token ledger
-│   │   ├── matrix.rs / synthesis.rs / experiment.rs
 │   │   ├── library.rs / storage.rs
 │   │   │                       # Local paper store (<id>.doc.json, .meta.json, .<lang>.json …), cache cleanup
 │   │   ├── keychain.rs         # Encrypted local secrets.vault (mode 0600), no Keychain prompts

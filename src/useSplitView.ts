@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CompareRequestPaper } from './api'
+import { defaultView } from './defaultView'
+import { loadPdfViewer } from './loadPdfViewer'
+import { handoff } from './position'
+import { dragSplit, stored } from './resize'
+import type { LanguageState } from './useLanguage'
+import type { PaperState } from './usePaper'
+import type { PapersState } from './usePapers'
+import { type SplitCol, useSecondaryPaper } from './useSecondaryPaper'
+import type { TabsState } from './useTabs'
+import type { TextSettingsState } from './useTextSettings'
+
+/** What the main area shows of the paper (PDF, text or both sides of split view) and the second paper beside it. */
+export function useSplitView({
+  library,
+  tabs,
+  language,
+  paper,
+  textLook,
+}: {
+  library: PapersState
+  tabs: TabsState
+  language: LanguageState
+  paper: PaperState
+  textLook: TextSettingsState
+}) {
+  const { papers } = library
+  const { noPdf, paperView, setPaperView, setSplitDocId, setSplitOpen, splitOpen, tab, view } = tabs
+  const { lang } = language
+  const { doc, shownDoc } = paper
+  const { pdfZooms } = textLook
+
+  const [splitPct, setSplitPct] = useState(() => stored('readdikulus.splitPct', 50, 25, 75))
+  const [splitColsL, setSplitColsL] = useState<SplitCol>('en')
+  const splitStageRef = useRef<HTMLDivElement>(null)
+  /** In split view: each side shows its PDF, or that paper's translation. */
+  const [splitPdf, setSplitPdf] = useState({ left: true, right: true })
+  const pdfShown = useRef(false)
+  // The PDF engine is ready before the first paper is.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void Promise.all([loadPdfViewer(), import('./pdfjs').then(async m => m.prepareWorker((await m.loadPdfjs()).core))]).catch(() => {}), 50)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const inSplit = splitOpen && view === 'doc' && !!doc
+  /** One paper's PDF is on screen. */
+  const inPdf = view === 'doc' && !!doc && !inSplit && paperView === 'pdf'
+  pdfShown.current = inPdf
+  const scheduleSyncRef = useRef<(docId: string) => void>(() => {})
+  const onSecondaryAnnotationEdit = useCallback((id: string) => scheduleSyncRef.current(id), [])
+  const secondary = useSecondaryPaper(inSplit, doc?.id ?? null, tab.splitDocId ?? null, setSplitDocId, papers, lang, onSecondaryAnnotationEdit)
+  const secondaryCreate = useRef(secondary.createAnnotation)
+  secondaryCreate.current = secondary.createAnnotation
+  const secondaryRef = useRef(secondary)
+  secondaryRef.current = secondary
+  // In split view started from the PDF each side has its PDF, or the text when a paper has none.
+  const splitHasPdf = {
+    left: inSplit && paperView === 'pdf' && !noPdf.has(doc!.id),
+    right: inSplit && paperView === 'pdf' && !!secondary.doc && !noPdf.has(secondary.doc.id),
+  }
+  const pdfPane = { left: splitHasPdf.left && splitPdf.left, right: splitHasPdf.right && splitPdf.right }
+  const inWords = paperView === 'reader' || paperView === 'pdf'
+  /** The text of a paper is on screen, so it can be marked with the tools of the text view. */
+  const textPane = {
+    left: view === 'doc' && !!doc && (inSplit ? inWords && !pdfPane.left : paperView === 'reader'),
+    right: inSplit && !!secondary.doc && inWords && !pdfPane.right,
+  }
+  pdfZooms.current = inPdf || pdfPane.left || pdfPane.right
+  const toggleSplit = useCallback(() => {
+    if (paperView === 'pdf') {
+      setSplitPdf({ left: true, right: true })
+      handoff.docId = tab.docId
+    }
+    // Splitting a roadmap puts the two papers side by side; the switch in the dock shows both roadmaps.
+    if (paperView === 'roadmap' && !splitOpen) setPaperView(defaultView())
+    setSplitOpen(prev => !prev)
+  }, [paperView, splitOpen, setPaperView, setSplitOpen, tab.docId])
+  useEffect(() => {
+    if (inSplit && paperView === 'roadmap' && secondary.docId && secondary.roadmap?.docId !== secondary.docId) {
+      void secondary.loadRoadmap(false)
+    }
+  }, [inSplit, paperView, secondary.docId, secondary.roadmap?.docId, secondary.loadRoadmap])
+  const splitCompareContext = useMemo<CompareRequestPaper[] | null>(() => {
+    if (!inSplit || !shownDoc || !secondary.doc) return null
+    return [
+      { id: shownDoc.id, title: shownDoc.title, authors: [], year: '', venue: '', doi: '', url: shownDoc.source },
+      { id: secondary.doc.id, title: secondary.doc.title, authors: [], year: '', venue: '', doi: '', url: secondary.doc.source },
+    ]
+  }, [inSplit, shownDoc, secondary.doc])
+  const resizeSplitCenter = (e: React.PointerEvent) => {
+    const stage = splitStageRef.current
+    if (!stage) return
+    let pct = splitPct
+    dragSplit(
+      e,
+      x => {
+        const rect = stage.getBoundingClientRect()
+        if (rect.width <= 0) return
+        pct = Math.min(75, Math.max(25, Math.round(((x - rect.left) / rect.width) * 1000) / 10))
+        stage.style.setProperty('--split-pct', `${pct}%`)
+      },
+      () => {
+        localStorage.setItem('readdikulus.splitPct', String(pct))
+        setSplitPct(pct)
+      }
+    )
+  }
+
+  return {
+    inPdf, inSplit, pdfPane, pdfShown, resizeSplitCenter, scheduleSyncRef, secondary, secondaryCreate,
+    secondaryRef, setSplitColsL, setSplitPct, setSplitPdf, splitColsL, splitCompareContext, splitHasPdf, splitPct,
+    splitPdf, splitStageRef, textPane, toggleSplit,
+  }
+}
+export type SplitViewState = ReturnType<typeof useSplitView>

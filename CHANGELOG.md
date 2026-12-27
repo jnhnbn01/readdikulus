@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3.2
+- **Faster, Long Papers**: opening a menu or a panel, or scrolling, no longer works through the whole text of the paper again.
+- **Fixed, Split View**: the keyboard shortcut went by the tab the window had first opened with. From a roadmap, it now puts the two papers side by side, as the button does.
+- **Legacy Removed**: old code that was switched off and no longer used is gone.
+
 ## 1.4.3.1
 - **Fixed, Formula Preview**: with a space before the closing `$`, a formula over several lines, or one not closed yet, the card showed only the part before the cursor, or nothing. It now always shows the whole formula, wherever the cursor is in it.
 - **Fixed, Formula Preview**: a very long formula is no longer cut off at the edge of the card. The card gets wider and its letters smaller until all of it fits.

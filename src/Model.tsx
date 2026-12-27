@@ -24,7 +24,7 @@ const ROLES: { id: RoleOrMain; name: string; sub: string; icon: GlyphName }[] = 
   { id: 'translate', name: 'Translation', sub: 'Paper translation and the glossary.', icon: 'translate' },
   { id: 'guide', name: 'Guide and roadmap', sub: 'The reading guide, roadmaps and summaries.', icon: 'guide' },
   { id: 'code', name: 'Code', sub: "Finding a paper's code and linking it to the text.", icon: 'code' },
-  { id: 'research', name: 'Research', sub: 'The AI finder, comparisons, surveys and experiment plans.', icon: 'search' },
+  { id: 'research', name: 'Research', sub: 'The AI finder, comparisons and surveys.', icon: 'search' },
 ]
 
 /** Icons only: what the model below is for. A dot marks the ones with a model of their own. */

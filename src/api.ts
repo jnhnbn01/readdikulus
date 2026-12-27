@@ -817,52 +817,7 @@ export const api = {
   // v1.1.3 Hybrid Local Semantic Search
   librarySearchHybrid: (query: string, lang: Lang, limit = 30) =>
     invoke<HybridHit[]>('library_search_hybrid', { query, lang, limit }),
-  // v1.5.0 AI Resources, Literature Matrix, Synthesis Notes & Citation Lineage Graph
   paperResources: (docId: string) => invoke<PaperResource[]>('paper_resources', { docId }),
-  matrixList: () => invoke<MatrixSummary[]>('matrix_list'),
-  matrixDelete: (id: string) => invoke<void>('matrix_delete', { id }),
-  matrixLoad: (id: string, name: string) => invoke<LiteratureMatrix>('matrix_load', { id, name }),
-  matrixSave: (matrix: LiteratureMatrix) => invoke<LiteratureMatrix>('matrix_save', { matrix }),
-  matrixExtractRow: (docId: string, columns: MatrixColumn[], lang: Lang) =>
-    invoke<Record<string, MatrixCell>>('matrix_extract_row', { docId, columns, lang }),
-  synthesisList: () => invoke<SynthesisNote[]>('synthesis_list'),
-  synthesisSave: (note: SynthesisNote) => invoke<SynthesisNote>('synthesis_save', { note }),
-  synthesisDelete: (id: string) => invoke<void>('synthesis_delete', { id }),
-  synthesisDraft: (
-    topic: string,
-    paperIds: string[],
-    lang: Lang,
-    opts?: { kind?: string; instruction?: string; existingNote?: string }
-  ) =>
-    invoke<string>('synthesis_draft', {
-      topic,
-      paperIds,
-      lang,
-      kind: opts?.kind ?? null,
-      instruction: opts?.instruction ?? null,
-      existingNote: opts?.existingNote ?? null,
-    }),
-  synthesisVerify: (markdown: string, paperIds: string[], lang: Lang) =>
-    invoke<ClaimCheck[]>('synthesis_verify', { markdown, paperIds, lang }),
-  experimentList: () => invoke<ExperimentPlan[]>('experiment_list'),
-  experimentSave: (plan: ExperimentPlan) => invoke<ExperimentPlan>('experiment_save', { plan }),
-  experimentDelete: (id: string) => invoke<void>('experiment_delete', { id }),
-  experimentGenerate: (
-    topic: String | string,
-    paperIds: string[],
-    lang: Lang,
-    opts?: { focus?: ExperimentFocus; instruction?: string; existingNote?: string }
-  ) =>
-    invoke<string>('experiment_generate', {
-      topic: String(topic),
-      paperIds,
-      lang,
-      focus: opts?.focus ?? 'full',
-      instruction: opts?.instruction ?? null,
-      existingNote: opts?.existingNote ?? null,
-    }),
-  experimentVerify: (markdown: string, paperIds: string[], lang: Lang) =>
-    invoke<ClaimCheck[]>('experiment_verify', { markdown, paperIds, lang }),
   roadmapList: (lang: Lang) =>
     invoke<SavedRoadmapSummary[]>('roadmap_list', { lang }),
   aiChatLoad: () => invoke<string | null>('ai_chat_load'),
@@ -978,53 +933,6 @@ export type PaperResource = {
   url: string
 }
 
-export type MatrixColumn = {
-  key: string
-  label: string
-  hint: string
-}
-
-export type MatrixCell = {
-  value: string
-  evidence: string
-  confidence?: 'high' | 'medium' | 'low' | ''
-}
-
-export type MatrixRow = {
-  paperId: string
-  title: string
-  shortTitle?: string
-  year: string
-  rating: number
-  cells: Record<string, MatrixCell>
-}
-
-export type MatrixSummary = {
-  id: string
-  name: string
-  rowCount: number
-  colCount: number
-  updatedAt: number
-}
-
-export type LiteratureMatrix = {
-  id: string
-  name: string
-  columns: MatrixColumn[]
-  rows: MatrixRow[]
-  updatedAt: number
-}
-
-export type ClaimCheck = {
-  claim: string
-  status: 'verified' | 'needs_check' | 'unsupported'
-  reason: string
-  paperId: string
-  anchor: string
-}
-
-export type NoteKind = 'note' | 'analysis' | 'review' | 'synthesis' | 'idea'
-
 export type SavedRoadmapSummary = {
   docId: string
   seedTitle: string
@@ -1032,29 +940,6 @@ export type SavedRoadmapSummary = {
   stageCount: number
   itemCount: number
   createdAt: number
-}
-
-export type ExperimentFocus = 'full' | 'repro' | 'benchmark' | 'ablation'
-
-export type ExperimentPlan = {
-  id: string
-  title: string
-  focus?: ExperimentFocus | string
-  markdown: string
-  paperIds: string[]
-  checks: ClaimCheck[]
-  updatedAt: number
-}
-
-export type SynthesisNote = {
-  id: string
-  title: string
-  kind?: NoteKind | string
-  tags?: string[]
-  markdown: string
-  paperIds: string[]
-  checks: ClaimCheck[]
-  updatedAt: number
 }
 
 export type AiSubfield =
@@ -1202,9 +1087,6 @@ export type PromptId =
   | 'summary'
   | 'gloss'
   | 'compare'
-  | 'matrix_extract'
-  | 'synthesis'
-  | 'experiment_plan'
 
 export type PromptDoc = {
   id: PromptId

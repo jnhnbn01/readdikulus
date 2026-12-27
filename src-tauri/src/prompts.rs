@@ -1,6 +1,6 @@
 //! Per-language user-editable Agent Harness Markdown files (`<app_data>/prompts/<lang>/<id>.md`).
 //!
-//! All 14 built-in prompt files live under `src-tauri/prompts/` (`ko/*.md` and `template/*.md`)
+//! The built-in prompt files live under `src-tauri/prompts/` (`ko/*.md` and `template/*.md`)
 //! as the single source of truth — embedded at compile time with `include_str!` and lazily
 //! materialized per language under `<app_data>/prompts/<lang>/`.
 //!
@@ -20,7 +20,7 @@ use std::sync::{Mutex, OnceLock};
 
 const MAX_MARKDOWN_CHARS: usize = 24_000;
 
-// ---- Embedded Single-Source Prompt Markdowns (14 files) ---------------------------------------
+// ---- Embedded Single-Source Prompt Markdowns --------------------------------------------------
 
 const KO_TRANSLATION_MD: &str = include_str!("../prompts/ko/translation.md");
 const KO_TRANSLATION_EASY_MD: &str = include_str!("../prompts/ko/translation_easy.md");
@@ -29,9 +29,6 @@ const KO_SURVEY_PICK_MD: &str = include_str!("../prompts/ko/survey_pick.md");
 const KO_ASK_MD: &str = include_str!("../prompts/ko/ask.md");
 const KO_SUMMARY_MD: &str = include_str!("../prompts/ko/summary.md");
 const KO_COMPARE_MD: &str = include_str!("../prompts/ko/compare.md");
-const KO_MATRIX_EXTRACT_MD: &str = include_str!("../prompts/ko/matrix_extract.md");
-const KO_SYNTHESIS_MD: &str = include_str!("../prompts/ko/synthesis.md");
-const KO_EXPERIMENT_PLAN_MD: &str = include_str!("../prompts/ko/experiment_plan.md");
 
 const TPL_TRANSLATION_MD: &str = include_str!("../prompts/template/translation.md");
 const TPL_TRANSLATION_EASY_MD: &str = include_str!("../prompts/template/translation_easy.md");
@@ -42,9 +39,6 @@ const TPL_ASK_MD: &str = include_str!("../prompts/template/ask.md");
 const TPL_SUMMARY_MD: &str = include_str!("../prompts/template/summary.md");
 const TPL_GLOSS_MD: &str = include_str!("../prompts/template/gloss.md");
 const TPL_COMPARE_MD: &str = include_str!("../prompts/template/compare.md");
-const TPL_MATRIX_EXTRACT_MD: &str = include_str!("../prompts/template/matrix_extract.md");
-const TPL_SYNTHESIS_MD: &str = include_str!("../prompts/template/synthesis.md");
-const TPL_EXPERIMENT_PLAN_MD: &str = include_str!("../prompts/template/experiment_plan.md");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,13 +52,10 @@ pub enum PromptId {
     Summary,
     Gloss,
     Compare,
-    MatrixExtract,
-    Synthesis,
-    ExperimentPlan,
 }
 
 impl PromptId {
-    pub const ALL: [PromptId; 12] = [
+    pub const ALL: [PromptId; 9] = [
         PromptId::Translation,
         PromptId::TranslationEasy,
         PromptId::Roadmap,
@@ -74,9 +65,6 @@ impl PromptId {
         PromptId::Summary,
         PromptId::Gloss,
         PromptId::Compare,
-        PromptId::MatrixExtract,
-        PromptId::Synthesis,
-        PromptId::ExperimentPlan,
     ];
 
     pub fn filename(self) -> &'static str {
@@ -90,9 +78,6 @@ impl PromptId {
             PromptId::Summary => "summary.md",
             PromptId::Gloss => "gloss.md",
             PromptId::Compare => "compare.md",
-            PromptId::MatrixExtract => "matrix_extract.md",
-            PromptId::Synthesis => "synthesis.md",
-            PromptId::ExperimentPlan => "experiment_plan.md",
         }
     }
 
@@ -106,9 +91,6 @@ impl PromptId {
             (Lang::Ko, PromptId::Ask) => KO_ASK_MD.to_string(),
             (Lang::Ko, PromptId::Summary) => KO_SUMMARY_MD.to_string(),
             (Lang::Ko, PromptId::Compare) => KO_COMPARE_MD.to_string(),
-            (Lang::Ko, PromptId::MatrixExtract) => KO_MATRIX_EXTRACT_MD.to_string(),
-            (Lang::Ko, PromptId::Synthesis) => KO_SYNTHESIS_MD.to_string(),
-            (Lang::Ko, PromptId::ExperimentPlan) => KO_EXPERIMENT_PLAN_MD.to_string(),
             (_, PromptId::Translation) => translate::fill(TPL_TRANSLATION_MD, lang),
             (_, PromptId::TranslationEasy) => translate::fill(TPL_TRANSLATION_EASY_MD, lang),
             (_, PromptId::Roadmap) => translate::fill(TPL_ROADMAP_MD, lang),
@@ -125,9 +107,6 @@ impl PromptId {
             }
             (_, PromptId::Gloss) => translate::fill(TPL_GLOSS_MD, lang),
             (_, PromptId::Compare) => translate::fill(TPL_COMPARE_MD, lang),
-            (_, PromptId::MatrixExtract) => translate::fill(TPL_MATRIX_EXTRACT_MD, lang),
-            (_, PromptId::Synthesis) => translate::fill(TPL_SYNTHESIS_MD, lang),
-            (_, PromptId::ExperimentPlan) => translate::fill(TPL_EXPERIMENT_PLAN_MD, lang),
         };
         normalize_md(&raw)
     }
@@ -206,13 +185,7 @@ impl PromptStore {
                 let norm = normalize_md(&s);
                 let disk_fp = fingerprint(&norm);
                 // Auto-upgrade unmodified built-in prompts when the app ships an improved harness.
-                // Also auto-upgrade legacy pre-hash `experiment_plan.md` files that
-                // still carry the initial built-in headers without user edits.
-                let is_legacy_unmodified = last_builtin_fp.is_none()
-                    && matches!(id, PromptId::ExperimentPlan)
-                    && (norm.contains("Beginner-Friendly 0 → 1 Reproduction Playbook")
-                        || norm.contains("초보자용 0 → 1 단계별 재현 플랜"));
-                if disk_fp != def_fp && (last_builtin_fp.as_deref() == Some(disk_fp.as_str()) || is_legacy_unmodified) {
+                if disk_fp != def_fp && last_builtin_fp.as_deref() == Some(disk_fp.as_str()) {
                     let _ = write_atomic(&path, def.as_bytes());
                     hashes.insert(key, def_fp);
                     self.save_hashes(&hashes);
@@ -311,7 +284,7 @@ pub fn with_json_guard(prompt: String, marker: &str, fallback_contract: &str) ->
     }
 }
 
-/// Lists all 8 prompt documents for `lang` with their current raw Markdown and status flags.
+/// Lists every prompt document for `lang` with their current raw Markdown and status flags.
 pub fn list(lang: Lang) -> Vec<PromptDoc> {
     if let Some(lock) = STORE.get() {
         if let Ok(mut guard) = lock.lock() {
@@ -395,7 +368,7 @@ pub fn reset(id: PromptId, lang: Lang) -> Result<PromptDoc, String> {
     Ok(guard.build_doc(lang, id))
 }
 
-/// Restores all 8 prompt files for `lang` back to their built-in defaults (saving 1-step Undo).
+/// Restores every prompt file for `lang` back to their built-in defaults (saving 1-step Undo).
 pub fn reset_all(lang: Lang) -> Result<Vec<PromptDoc>, String> {
     let Some(lock) = STORE.get() else {
         return Err("Prompt store not initialized".into());
