@@ -299,25 +299,46 @@
       group.hidden = !left;
       var link = document.querySelector('.all-nav a[href="#' + group.id + '"]');
       link.hidden = !left;
-      link.querySelector('i').textContent = left;
       found += left;
     });
     document.getElementById('allNone').hidden = found > 0;
+    if (allWords !== input.value) document.getElementById('allBody').scrollTop = 0;
+    allWords = input.value;
+    markGroup();
   }
   var allFilter = document.getElementById('allFilter');
   if (allFilter) allFilter.addEventListener('input', filterFeatures);
 
-  if ('IntersectionObserver' in window) {
-    var groupSpy = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        document.querySelectorAll('.all-nav a').forEach(function (a) {
-          a.classList.toggle('is-active', a.getAttribute('href') === '#' + entry.target.id);
-        });
-      });
-    }, { rootMargin: '-15% 0px -80% 0px' });
-    document.querySelectorAll('.all-group').forEach(function (g) { groupSpy.observe(g); });
+  // The list scrolls inside its own box, so the group links move the box and never the page.
+  var allWords = '';
+  function groupTop(group) {
+    var box = document.getElementById('allBody');
+    return group.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
   }
+  function markGroup() {
+    var box = document.getElementById('allBody');
+    var shown = Array.prototype.slice.call(box.querySelectorAll('.all-group:not([hidden])'));
+    var now = shown[0];
+    shown.forEach(function (g) { if (groupTop(g) <= box.scrollTop + 80) now = g; });
+    if (box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) now = shown[shown.length - 1];
+    document.querySelectorAll('.all-nav a').forEach(function (a) {
+      var on = !!now && a.getAttribute('href') === '#' + now.id;
+      if (on && !a.classList.contains('is-active')) {
+        var row = a.parentNode;
+        if (row.scrollWidth > row.clientWidth) row.scrollLeft = a.offsetLeft - row.offsetLeft - 20;
+      }
+      a.classList.toggle('is-active', on);
+    });
+  }
+  document.querySelectorAll('.all-nav a').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      var box = document.getElementById('allBody');
+      var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      box.scrollTo({ top: groupTop(document.querySelector(a.getAttribute('href'))) - 24, behavior: calm ? 'auto' : 'smooth' });
+    });
+  });
+  document.getElementById('allBody').addEventListener('scroll', markGroup, { passive: true });
 
   /* ---- 8. Scroll Reveal ---- */
   if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
