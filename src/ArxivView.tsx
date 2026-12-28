@@ -57,11 +57,10 @@ export function ArxivView({
   lang,
   modelLogoId = 'claude',
   busy,
-  saved,
+  inZotero,
   working,
   zoteroConnected,
   addingZotero,
-  addedZotero,
   onOpen,
   onOpenLink,
   onAddZotero,
@@ -70,11 +69,10 @@ export function ArxivView({
   lang: Lang
   modelLogoId?: LogoId
   busy: boolean
-  saved: Set<string>
+  inZotero: Set<string>
   working: Working
   zoteroConnected: boolean
   addingZotero: Set<string>
-  addedZotero: Set<string>
   onOpen: (hit: Hit, onError: (msg: string) => void) => void
   /** An arXiv ID, a DOI or a link typed in the field opens that paper, of any subject. */
   onOpenLink: (raw: string) => void
@@ -207,7 +205,7 @@ export function ArxivView({
             </p>
           )}
           {list?.hits.map(h => {
-            const inZotero = saved.has(h.id) || addedZotero.has(h.id)
+            const have = inZotero.has(h.id)
             const isAdding = addingZotero.has(h.id)
             const open = () => {
               setActionError(null)
@@ -235,19 +233,19 @@ export function ArxivView({
                 <p className="hit-summary" lang="en">{h.summary}</p>
                 <div className="hit-actions">
                   <button type="button" className="open" onClick={open} title={working.has(h.id) ? t('Opening in a new tab. Click to go to it') : undefined}>
-                    {working.has(h.id) ? <WorkingLabel /> : saved.has(h.id) ? t('Open from library') : t('Open')}
+                    {working.has(h.id) ? <WorkingLabel /> : have ? t('Open from library') : t('Open')}
                   </button>
                   {zoteroConnected && (
                     <button
                       type="button"
-                      className={inZotero ? 'done' : undefined}
-                      disabled={isAdding || inZotero}
+                      className={have ? 'done' : undefined}
+                      disabled={isAdding || have}
                       onClick={() => {
                         setActionError(null)
                         onAddZotero(h, setActionError)
                       }}
                     >
-                      {isAdding ? t('Adding…') : inZotero ? t('In Zotero') : t('Add to Zotero')}
+                      {isAdding ? t('Adding…') : have ? t('In Zotero') : t('Add to Zotero')}
                     </button>
                   )}
                   <button type="button" onClick={() => onWeb(h)} title={t('Open on arXiv')}>arXiv <ExternalIcon /></button>

@@ -92,16 +92,15 @@ export function MainView({
   const { activeLogo, llm } = models
   const { openPromptSettings, setSettingsTab } = dialogs
   const {
-    activeTags, addHitToZotero, addedZotero, addingZotero, allZoteroItems, forceRefreshAllZoteroItems,
+    activeTags, addHitToZotero, addingZotero, allZoteroItems, forceRefreshAllZoteroItems,
     handleDeleteSavedSearch, handleSaveSearch, handleToggleTag, localOnly, savedSearches, selectedColName,
     selectedZoteroCol, setActiveTags, setAllZoteroItems, setZoteroRefresh, setZoteroSearch, tagColors, zoteroCols, zoteroConfig,
-    zoteroConnected, zoteroRefresh, zoteroSearch,
+    zoteroArxivIds, zoteroConnected, zoteroRefresh, zoteroSearch,
   } = zotero
   const { busyTabs, working } = arxiv
   const { keptOldReading, open, reloadDocComponents, reloadingDoc, setKeptOldReading } = loader
   const {
     handleMergedDuplicates, handleZoteroImported, openCompareForZoteroItems, openHit, openPaperInTab, openWeb,
-    savedArxivIds,
   } = opener
   const { openLink, pickPdf } = imports
   const { aiMode, ask, chat, chatError, savedRoadmaps, setAiMode, setChat, showRoadmap } = survey
@@ -155,10 +154,6 @@ export function MainView({
                 setAllZoteroItems(prev =>
                   prev.some(it => it.key === res.item.key) ? prev : [res.item, ...prev]
                 )
-                setTabState(prev => ({
-                  ...prev,
-                  tabs: prev.tabs.map(x => (x.docId === id ? { ...x, docId: res.meta.id, title: res.meta.title } : x)),
-                }))
                 await refreshList()
                 setZoteroRefresh(n => n + 1)
               }}
@@ -249,12 +244,11 @@ export function MainView({
           lang={lang}
           mode={aiMode}
           onMode={setAiMode}
-          saved={savedArxivIds}
+          inZotero={zoteroArxivIds}
           working={working}
           savedRoadmaps={savedRoadmaps}
           zoteroConnected={zoteroConnected}
           addingZotero={addingZotero}
-          addedZotero={addedZotero}
           onAsk={q => void ask(q)}
           onTranslate={hit => void openHit(hit, chatError)}
           onAddZotero={hit => void addHitToZotero(hit, chatError)}
@@ -270,11 +264,10 @@ export function MainView({
             lang={lang}
             modelLogoId={activeLogo}
             busy={!!busy}
-            saved={savedArxivIds}
+            inZotero={zoteroArxivIds}
             working={working}
             zoteroConnected={zoteroConnected}
             addingZotero={addingZotero}
-            addedZotero={addedZotero}
             onOpen={(hit, onError) => void openHit(hit, onError)}
             onOpenLink={openLink}
             onAddZotero={(hit, onError) => void addHitToZotero(hit, onError)}
@@ -294,7 +287,7 @@ export function MainView({
           <HotPapersView
             lang={lang}
             modelLogoId={activeLogo}
-            saved={savedArxivIds}
+            inZotero={zoteroArxivIds}
             working={working}
             addingZotero={addingZotero}
             onOpen={item => {

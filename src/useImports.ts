@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { useEffect } from 'react'
-import { api, errorText, looksLikeArxivId } from './api'
+import { api, errorText, looksLikeArxivId, plainArxivId } from './api'
 import { t } from './i18n'
 import type { NoticesState } from './useNotices'
 import type { OpenPapersState } from './useOpenPapers'
@@ -18,38 +18,22 @@ export function useImports({
 }) {
   const { busy, setBusy, setError } = notices
   const { realSelectedCol, setAddZoteroReq, setAllZoteroItems, setZoteroRefresh, zoteroCols, zoteroConnected } = zotero
-  const { imported } = opener
+  const { imported, openKnown } = opener
 
-  /** Opens a typed ID or link to read; `addToZotero` (the collection picker's Add) also saves it to Zotero. */
-  const runSubmitArxiv = async (raw: string, collections: string[], addToZotero = false) => {
-    const arxiv = looksLikeArxivId(raw)
-    const adding = addToZotero && zoteroConnected
-    setBusy(
-      adding
-        ? t('Adding paper to Zotero…')
-        : arxiv
-          ? t('Fetching the paper from arXiv…')
-          : t('Fetching the paper…')
-    )
+  /** An ID or link typed on the arXiv screen. Opening it only reads the paper; adding it to Zotero is a separate step. */
+  const openLink = async (raw: string) => {
+    if (busy) return
+    setBusy(looksLikeArxivId(raw) ? t('Fetching the paper from arXiv…') : t('Fetching the paper…'))
     setError(null)
     try {
-      const meta = adding ? await api.openArxiv(raw, null, collections, true) : await api.openToRead(raw)
-      if (adding) {
-        const freshAll = await api.zoteroAllItems(true).catch(() => null)
-        if (freshAll) setAllZoteroItems(freshAll)
-        setZoteroRefresh(n => n + 1)
-      }
-      await imported(meta)
+      const id = plainArxivId(raw)
+      if (id && (await openKnown(id))) return
+      await imported(await api.openToRead(raw))
     } catch (err) {
       setError(errorText(err))
     } finally {
       setBusy(null)
     }
-  }
-
-  /** An ID or link typed on the arXiv screen. Opening it only reads the paper; adding it to Zotero is a separate step. */
-  const openLink = (raw: string) => {
-    if (!busy) void runSubmitArxiv(raw, [])
   }
 
   const runPickPdf = async (collections: string[]) => {
@@ -115,6 +99,6 @@ export function useImports({
     }
   }, [realSelectedCol, zoteroConnected])
 
-  return { openLink, pickPdf, runPickPdf, runSubmitArxiv }
+  return { openLink, pickPdf, runPickPdf }
 }
 export type ImportsState = ReturnType<typeof useImports>

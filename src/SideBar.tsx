@@ -13,7 +13,6 @@ import type { AnnotationsState } from './useAnnotations'
 import type { DialogsState } from './useDialogs'
 import type { NoticesState } from './useNotices'
 import type { PaperState } from './usePaper'
-import type { PaperLoaderState } from './usePaperLoader'
 import type { PapersState } from './usePapers'
 import { SIDE_W, type SideTab, type SidebarsState } from './useSidebars'
 import type { TabsState } from './useTabs'
@@ -72,7 +71,6 @@ export function SideBar({
   dialogs,
   zotero,
   marks,
-  loader,
 }: {
   notices: NoticesState
   library: PapersState
@@ -82,12 +80,11 @@ export function SideBar({
   dialogs: DialogsState
   zotero: ZoteroLibraryState
   marks: AnnotationsState
-  loader: PaperLoaderState
 }) {
   const { annSyncError, annSyncNotice, annSyncing } = notices
   const { refreshList, setPapers, setRecentIds } = library
   const { focusZoteroTab, setTabState, showPaper, tab, view } = tabs
-  const { crumbPath, doc, jumpToBlock, mode, outline, refreshActiveTranslations, setDoc, setJumpTo } = paper
+  const { crumbPath, doc, jumpToBlock, outline, refreshActiveTranslations, setDoc, setJumpTo } = paper
   const { pickSideTab, resizeSide, setSideW, sideHidden, sideTab } = sides
   const { setSettingsTab } = dialogs
   const {
@@ -100,7 +97,6 @@ export function SideBar({
     annotations, createAnnotation, deleteAnnotation, exportStudyNote, selectedAnnId, setSelectedAnnId,
     syncAnnotations, updateAnnotation, zoteroLink,
   } = marks
-  const { open } = loader
 
   return (
     <>
@@ -161,13 +157,6 @@ export function SideBar({
                   })
                   await refreshList()
                   setZoteroRefresh(n => n + 1)
-                  if (res.meta.id !== doc.id) {
-                    setTabState(prev => ({
-                      ...prev,
-                      tabs: prev.tabs.map(t => (t.docId === doc.id ? { ...t, docId: res.meta.id, title: res.meta.title } : t)),
-                    }))
-                    await open(res.meta.id, false, mode, true)
-                  }
                 }}
                 onCopyMarkdown={() => exportStudyNote(doc, 'copy')}
                 onExportMarkdown={() => void exportStudyNote(doc, 'save')}

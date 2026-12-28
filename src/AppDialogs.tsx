@@ -78,7 +78,7 @@ export function AppDialogs({
   } = zotero
   const { open, restoredFigsRef } = loader
   const { openPaperInTab } = opener
-  const { runPickPdf, runSubmitArxiv } = imports
+  const { runPickPdf } = imports
   const { handlePaletteAction, quickPapers, quickTabs } = finder
 
   return (
@@ -251,9 +251,7 @@ export function AppDialogs({
         subtitle={
           addZoteroReq.kind === 'hit'
             ? addZoteroReq.hit.title
-            : addZoteroReq.kind === 'input'
-              ? addZoteroReq.raw
-              : t('Choose Zotero collections, then select a PDF file.')
+            : t('Choose Zotero collections, then select a PDF file.')
         }
         collections={zoteroCols}
         initialSelected={realSelectedCol ? [realSelectedCol] : []}
@@ -262,7 +260,6 @@ export function AppDialogs({
           const req = addZoteroReq
           setAddZoteroReq(null)
           if (req.kind === 'hit') void runAddHitToZotero(req.hit, cols, req.onError)
-          else if (req.kind === 'input') void runSubmitArxiv(req.raw, cols, true)
           else void runPickPdf(cols)
         }}
         onClose={() => setAddZoteroReq(null)}

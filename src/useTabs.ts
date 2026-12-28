@@ -206,7 +206,8 @@ export function useTabs({ notices }: { notices: NoticesState }) {
     backgroundTabs.current.clear()
     setTabState(s => (s.tabs.some(x => x.id === id) ? { ...s, active: id } : s))
   }, [])
-  const [previewTabs, setPreviewTabs] = useState(() => localStorage.getItem(PREVIEW_TABS_KEY) !== '0')
+  // Off unless asked for: every paper opens in a tab of its own.
+  const [previewTabs, setPreviewTabs] = useState(() => localStorage.getItem(PREVIEW_TABS_KEY) === '1')
   const previewTabsRef = useRef(previewTabs)
   previewTabsRef.current = previewTabs
   /** A preview tab becomes a normal one: double-click, pin, notes, reading on, or a split. */

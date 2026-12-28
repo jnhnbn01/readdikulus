@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { api } from './api'
 import { copyText } from './clipboard'
 import { t, useT } from './i18n'
-import { openReference, useRefCard, useSavedIds } from './refCards'
+import { openReference, useRefCard, useZoteroIds } from './refCards'
 import type { ReferenceIndex } from './references'
 
 export type Preview =
@@ -223,7 +223,7 @@ export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold
     ...(below ? { top: shown.rect.bottom + 8 } : { bottom: window.innerHeight - shown.rect.top + 8 }),
   }
   const card = useRefCard(shown.kind === 'ref' ? shown.text : null)
-  const saved = useSavedIds()
+  const inZotero = useZoteroIds()
   const arxiv = card?.arxivId ?? (shown.kind === 'ref' ? arxivIn(shown.text) : null)
   const where = [card?.venue, card?.year, card && card.citedBy > 0 ? t('Cited by {n}', { n: card.citedBy.toLocaleString() }) : ''].filter(Boolean).join(' · ')
 
@@ -264,7 +264,7 @@ export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold
               {card.authors.length > 0 && <p>{card.authors.length > 4 ? t('{names} and {n} more', { names: card.authors.slice(0, 3).join(', '), n: card.authors.length - 3 }) : card.authors.join(', ')}</p>}
               <p className="hp-where">
                 {where}
-                {card.arxivId && saved.has(card.arxivId) && <span className="hp-saved">{t('In library')}</span>}
+                {card.arxivId && inZotero.has(card.arxivId) && <span className="hp-saved">{t('In Zotero')}</span>}
               </p>
               {card.summary && <div className="hp-abstract">{card.summary}</div>}
             </div>

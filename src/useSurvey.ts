@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatState } from './Ai'
 import type { RoadmapState } from './Roadmap'
-import { type AiMode, type Lang, type SavedRoadmapSummary, api, arxivDocId, arxivIdOf, errorText } from './api'
+import { type AiMode, type Lang, type SavedRoadmapSummary, api, arxivDocId, errorText } from './api'
 import { t } from './i18n'
 import type { LanguageState } from './useLanguage'
 import type { PaperState } from './usePaper'
 import type { PapersState } from './usePapers'
 import type { TabsState } from './useTabs'
+import type { ZoteroLibraryState } from './useZoteroLibrary'
+import { findArxivPaper } from './zoteroSmart'
 
 const AI_CHAT_KEY = 'readdikulus.aiChat.v1'
 
@@ -16,11 +18,13 @@ export function useSurvey({
   tabs,
   language,
   paper,
+  zotero,
 }: {
   library: PapersState
   tabs: TabsState
   language: LanguageState
   paper: PaperState
+  zotero: ZoteroLibraryState
 }) {
   const { papers, refreshList } = library
   const { activeTab, paperView, patchTab, roadmap, setRoadmapIn, tab, tabsRef, view } = tabs
@@ -153,8 +157,7 @@ export function useSurvey({
   const roadmapFromChat = async (seed: string) => {
     const say = (text: string, roadmapRef?: { docId: string; title: string }) =>
       setChat(c => ({ messages: [...c.messages, { role: 'assistant', text, picks: [], lang, roadmapRef }], loading: false }))
-    // A saved copy may carry a version (arxiv-2005.14165v4); match on the bare ID.
-    const saved = seed && seed !== 'this' ? papers.find(p => arxivIdOf(p.id) === seed) : undefined
+    const saved = seed && seed !== 'this' ? findArxivPaper(papers, zotero.allZoteroItems, seed).copy : undefined
     let docId = seed === 'this' ? doc?.id ?? null : saved?.id ?? (seed ? arxivDocId(seed) : null)
     if (!docId) return say(t('Which paper should the roadmap start from? Open one or give its arXiv ID'))
     let title = saved?.title ?? (doc?.id === docId ? doc.title : '')

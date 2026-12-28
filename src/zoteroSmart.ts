@@ -303,18 +303,33 @@ export function buildMergedPatch(primary: ZoteroItem, others: ZoteroItem[]): Zot
   }
 }
 
+const bareArxiv = (id: string) => id.toLowerCase().replace(/v\d+$/, '')
+
+/**
+ * An arXiv paper's Zotero item and its copy on this Mac. The copy tied to Zotero comes before one that
+ * was only opened to read: marks made on the other would never reach Zotero.
+ */
+export function findArxivPaper(papers: Meta[], allItems: ZoteroItem[], arxivId: string): { item?: ZoteroItem; copy?: Meta } {
+  const id = bareArxiv(arxivId)
+  const items = allItems.filter(it => it.arxivId && bareArxiv(it.arxivId) === id)
+  for (const item of items) {
+    const copy = papers.find(p => p.id === `zotero-${item.key.toLowerCase()}`)
+    if (copy) return { item, copy }
+  }
+  return { item: items[0], copy: papers.find(p => bareArxiv(arxivIdOf(p.id) ?? '') === id) }
+}
+
 /**
  * Papers in the local library that are not in Zotero: not imported from it (`zotero-<key>`) and
  * not an arXiv paper whose ID any Zotero item carries. Newest first.
  */
 export function localOnlyPapers(papers: Meta[], allItems: ZoteroItem[]): Meta[] {
-  const bare = (id: string) => id.toLowerCase().replace(/v\d+$/, '')
-  const inZotero = new Set(allItems.filter(it => it.arxivId).map(it => bare(it.arxivId!)))
+  const inZotero = new Set(allItems.filter(it => it.arxivId).map(it => bareArxiv(it.arxivId!)))
   return papers
     .filter(p => !p.id.startsWith('zotero-'))
     .filter(p => {
       const ax = arxivIdOf(p.id)
-      return !ax || !inZotero.has(bare(ax))
+      return !ax || !inZotero.has(bareArxiv(ax))
     })
     .sort((a, b) => b.addedAt - a.addedAt)
 }

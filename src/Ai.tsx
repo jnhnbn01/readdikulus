@@ -20,12 +20,11 @@ type Props = {
   lang: Lang
   mode: AiMode
   onMode: (mode: AiMode) => void
-  saved: Set<string>
+  inZotero: Set<string>
   working: Working
   savedRoadmaps?: SavedRoadmapSummary[]
   zoteroConnected?: boolean
   addingZotero?: Set<string>
-  addedZotero?: Set<string>
   onAsk: (text: string) => void
   onTranslate: (hit: Hit) => void
   onAddZotero?: (hit: Hit) => void
@@ -50,12 +49,11 @@ export function AiChat({
   lang,
   mode,
   onMode,
-  saved,
+  inZotero,
   working,
   savedRoadmaps = [],
   zoteroConnected,
   addingZotero,
-  addedZotero,
   onAsk,
   onTranslate,
   onAddZotero,
@@ -153,8 +151,7 @@ export function AiChat({
                     </div>
                   )}
                   {m.picks.map(({ hit, why }) => {
-                    const isSaved = saved.has(hit.id)
-                    const isInZotero = isSaved || !!addedZotero?.has(hit.id)
+                    const isInZotero = inZotero.has(hit.id)
                     const isAddingZotero = !!addingZotero?.has(hit.id)
                     return (
                       <div key={hit.id} className="pick">
@@ -172,7 +169,7 @@ export function AiChat({
                             onClick={() => onTranslate(hit)}
                             title={working.has(hit.id) ? t('Opening in a new tab. Click to go to it') : undefined}
                           >
-                            {working.has(hit.id) ? <WorkingLabel /> : isSaved ? t('Open from library') : t('Open')}
+                            {working.has(hit.id) ? <WorkingLabel /> : isInZotero ? t('Open from library') : t('Open')}
                           </button>
                           {zoteroConnected && onAddZotero && (
                             <button

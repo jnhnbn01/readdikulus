@@ -34,8 +34,8 @@ export function PaperRoadmap({
   opener: OpenPapersState
 } & Pick<ViewProps, 'state' | 'onBuild' | 'onRegenerate' | 'onFeedbackRebuild' | 'onBack'>) {
   const { setRoadmapIn, tab } = tabs
-  const { addHitToZotero, addingZotero } = zotero
-  const { openHit, openWeb, savedArxivIds } = opener
+  const { addHitToZotero, addingZotero, zoteroArxivIds } = zotero
+  const { openHit, openWeb } = opener
   /** Shows what went wrong in the tab the card was in, even if another tab is open by then. */
   const failIn = (tabId: number) => (msg: string | null) => setRoadmapIn(tabId, r => (r ? { ...r, error: msg } : r))
 
@@ -44,7 +44,7 @@ export function PaperRoadmap({
       <RoadmapView
         state={state}
         lang={language.lang}
-        saved={savedArxivIds}
+        inZotero={zoteroArxivIds}
         working={arxiv.working}
         addingZotero={addingZotero}
         onOpen={item => void openHit(asHit(item), failIn(tab.id))}

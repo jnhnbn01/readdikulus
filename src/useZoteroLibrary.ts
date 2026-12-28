@@ -46,7 +46,15 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
   const [activeTags, setActiveTags] = useState<string[]>([])
   const [tagColors, setTagColors] = useState<Record<string, string>>(loadTagColors)
   const [addingZotero, setAddingZotero] = useState<Set<string>>(() => new Set())
-  const [addedZotero, setAddedZotero] = useState<Set<string>>(() => new Set())
+  /** The Zotero item of each paper added since the start, by arXiv ID: a reused item may not carry the ID itself. */
+  const [addedZotero, setAddedZotero] = useState<Record<string, string>>({})
+  /** What is in the Zotero library, by arXiv ID without its version. A paper that is only opened is not. */
+  const zoteroArxivIds = useMemo(() => {
+    const keys = new Set(allZoteroItems.map(it => it.key))
+    const ids = allZoteroItems.flatMap(it => (it.arxivId ? [it.arxivId] : []))
+    const added = Object.keys(addedZotero).filter(id => keys.has(addedZotero[id]!))
+    return new Set([...ids, ...added].map(id => id.replace(/v\d+$/i, '')))
+  }, [allZoteroItems, addedZotero])
   const syncZoteroConfig = useCallback(() => {
     void api
       .zoteroConfig()
@@ -242,18 +250,24 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
   const [addZoteroReq, setAddZoteroReq] = useState<
     | { kind: 'hit'; hit: Hit; onError: (msg: string) => void }
     | { kind: 'pdf' }
-    | { kind: 'input'; raw: string }
     | null
   >(null)
 
   const runAddHitToZotero = async (hit: Hit, collections: string[], onError: (msg: string) => void) => {
     setAddingZotero(prev => new Set(prev).add(hit.id))
     try {
-      await api.openArxiv(hit.id, null, collections, true)
-      setAddedZotero(prev => new Set(prev).add(hit.id))
+      const meta = await api.openArxiv(hit.id, null, collections, true)
+      const key = meta.id.replace(/^zotero-/, '').toUpperCase()
+      setAddedZotero(prev => ({ ...prev, [hit.id]: key }))
       await refreshList()
       const freshAll = await api.zoteroAllItems(true).catch(() => null)
-      if (freshAll) setAllZoteroItems(freshAll)
+      // Until the library can be read again, what is known of the paper stands in for its item.
+      const known: ZoteroItem = {
+        key, title: meta.title, authors: hit.authors, year: hit.published.slice(0, 4), itemType: 'preprint', doi: '',
+        url: `https://arxiv.org/abs/${hit.id}`, arxivId: hit.id, tags: [], collections, attachmentKey: null,
+        attachmentFilename: null, hasLocalPdf: false, hasCloudPdf: false, dateModified: '',
+      }
+      setAllZoteroItems(prev => freshAll ?? (prev.some(it => it.key === key) ? prev : [known, ...prev]))
       setZoteroRefresh(n => n + 1)
     } catch (err) {
       onError(errorText(err))
@@ -290,13 +304,13 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
   }, [zoteroConnected])
 
   return {
-    activeTags, addHitToZotero, addZoteroReq, addedZotero, addingZotero, allZoteroItems, autoSyncOn,
+    activeTags, addHitToZotero, addZoteroReq, addingZotero, allZoteroItems, autoSyncOn,
     forceRefreshAllZoteroItems, handleDeleteSavedSearch, handleDeleteTag, handleDropPapers, handleRenameTag,
     handleSaveSearch, handleSetTagColor, handleToggleTag, localOnly, offlineQueue, papersSyncedRef,
     realSelectedCol, refreshZotero, runAddHitToZotero, savedSearches, selectedColName, selectedZoteroCol,
     setActiveTags, setAddZoteroReq, setAllZoteroItems, setSavedSearches, setSelectedZoteroCol, setTagColors,
     setZoteroCols, setZoteroRefresh, setZoteroSearch, tagColors, zoteroAutoSyncRef, zoteroCols, zoteroColsLoading, zoteroConfig,
-    zoteroConnected, zoteroRefresh, zoteroSearch,
+    zoteroArxivIds, zoteroConnected, zoteroRefresh, zoteroSearch,
   }
 }
 export type ZoteroLibraryState = ReturnType<typeof useZoteroLibrary>

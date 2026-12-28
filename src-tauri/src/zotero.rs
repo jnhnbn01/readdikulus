@@ -2682,6 +2682,15 @@ pub fn add_pdf_to_zotero(
     Ok(meta)
 }
 
+/// A paper that was put into Zotero.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Added {
+    pub meta: Meta,
+    /// The opened copies that became this paper; their IDs are gone.
+    pub moved: Vec<String>,
+}
+
 /// Fetches a paper from arXiv / DOI / link, enriches it with full Zotero-parity metadata,
 /// adds it to Zotero (reusing any existing matching Zotero item so retries never duplicate),
 /// writes the PDF to local Zotero storage & uploads to WebDAV/Cloud, and saves it locally.
@@ -2690,10 +2699,17 @@ pub fn add_arxiv_to_zotero(
     store: &Store,
     input: &str,
     collections: &[String],
-) -> Result<Meta, String> {
+) -> Result<Added, String> {
     let (user_id, key, settings) = require_auth(store)?;
     let webdav_pass = store.webdav_password();
-    let mut doc = link::fetch(input)?;
+    // A paper opened before is added as it is, so its translation and marks still fit its text.
+    let opened = arxiv::parse_id(input)
+        .and_then(|id| library.doc(&format!("arxiv-{}", id.replace('/', "_"))).ok())
+        .filter(|d| !is_unread(d));
+    let mut doc = match opened {
+        Some(d) => d.as_ref().clone(),
+        None => link::fetch(input)?,
+    };
 
     let arxiv_id = arxiv::parse_id(input)
         .or_else(|| doc.id.strip_prefix("arxiv-").map(|s| s.replace('_', "/")))
@@ -2818,9 +2834,6 @@ pub fn add_arxiv_to_zotero(
     let old_id = doc.id.clone();
     doc.id = doc_id.clone();
     let meta = library.save(&doc)?;
-    if old_id != doc_id {
-        let _ = library.migrate_paper_cache(&old_id, &doc_id);
-    }
     if let Some(ref m) = pdf_map_opt {
         let _ = library.set_pdf_map(&doc.id, m);
     }
@@ -2840,7 +2853,12 @@ pub fn add_arxiv_to_zotero(
     library.set_zotero_link(&doc.id, &zlink)?;
     invalidate_api_cache();
     let _ = std::fs::remove_file(store.index_path(&user_id));
-    Ok(meta)
+    let mut copies = arxiv_id.as_deref().map(|a| library.arxiv_copies(a)).unwrap_or_default();
+    if !copies.contains(&old_id) {
+        copies.push(old_id);
+    }
+    copies.retain(|id| library.move_paper(id, &doc_id));
+    Ok(Added { meta, moved: copies })
 }
 
 /// Saves an already-open local/arXiv paper into Zotero (reusing any existing Zotero entry) and
@@ -2850,25 +2868,26 @@ pub fn add_existing_doc_to_zotero(
     store: &Store,
     doc_id: &str,
     collections: &[String],
-) -> Result<(Meta, ZoteroItem), String> {
+) -> Result<(Added, ZoteroItem), String> {
     let doc = library.doc(doc_id)?;
     let arxiv_id = doc_id
         .strip_prefix("arxiv-")
         .map(|s| s.replace('_', "/"))
         .or_else(|| arxiv::find_id_in_text(&doc.source));
-    let meta = if let Some(ref aid) = arxiv_id {
+    let mut added = if let Some(ref aid) = arxiv_id {
         add_arxiv_to_zotero(library, store, aid, collections)?
     } else if let Ok(bytes) = resolve_pdf_bytes_for_doc(library, store, doc_id) {
         let fname = format!("{}.pdf", doc_id.replace('/', "_"));
-        add_pdf_to_zotero(library, store, &bytes, &fname, &doc.title, collections)?
+        Added { meta: add_pdf_to_zotero(library, store, &bytes, &fname, &doc.title, collections)?, moved: Vec::new() }
     } else {
         return Err("Couldn't find an arXiv ID or PDF to upload to Zotero".into());
     };
-    if meta.id != doc_id {
-        let _ = library.migrate_paper_cache(doc_id, &meta.id);
+    if library.move_paper(doc_id, &added.meta.id) {
+        added.moved.push(doc_id.to_string());
     }
     let items = list_all_items(store, true)?;
-    let key = meta
+    let key = added
+        .meta
         .id
         .strip_prefix("zotero-")
         .unwrap_or("")
@@ -2877,7 +2896,7 @@ pub fn add_existing_doc_to_zotero(
         .into_iter()
         .find(|it| it.key.eq_ignore_ascii_case(&key))
         .ok_or_else(|| "Saved to Zotero, but couldn't reload the Zotero item".to_string())?;
-    Ok((meta, item))
+    Ok((added, item))
 }
 
 /// Resolves the original PDF file path on disk for `doc_id`, fetching & caching it from local
@@ -7737,6 +7756,47 @@ one <strong>bold</strong>
         let dir = library.root().join("zotero/storage/ATTA0009");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("paper.pdf"), pdf).unwrap();
+    }
+
+    #[test]
+    fn an_opened_paper_becomes_its_zotero_copy_with_all_that_was_made_on_it() {
+        use crate::{lang::Lang, translate::Mode};
+        let (library, store, fake) = with_pdfs("move", &[("ATTA0001", 0)]);
+        let mut doc = library.doc(PAPER).unwrap().as_ref().clone();
+        doc.id = "arxiv-2612.00001v2".into();
+        library.save(&doc).unwrap();
+        library.set_read(&doc.id, true).unwrap();
+        library.set_translations(&doc.id, Mode::Plain, Lang::Ko, &HashMap::from([(1, vec!["특징을 모은다.".to_string()])])).unwrap();
+        let input = CreateAnnotationInput {
+            annotation_type: AnnotationType::Highlight,
+            color: "#ffd400".into(),
+            text: "assemble features".into(),
+            comment: "mine".into(),
+            tags: vec![],
+            anchor: None,
+            page_hint: None,
+            position: None,
+            page_label: None,
+        };
+        let mark = create_local(input, None, library.pdf_map(PAPER).as_ref());
+        library.update_annotations(&doc.id, |all| { all.push(mark.clone()); true }).unwrap();
+        std::fs::write(library.root().join(format!("{}.notes.json", doc.id)), r#"[{"id":"n1","markdown":"my note","dateModified":"2026-12-28"}]"#).unwrap();
+
+        assert_eq!(library.arxiv_copies("2612.00001"), [doc.id.clone()]);
+        assert!(!library.move_paper(&doc.id, "zotero-notheree"), "nothing goes while its Zotero copy is not here");
+        assert!(library.meta(&doc.id).is_some());
+        assert!(!library.move_paper(PAPER, &doc.id), "a Zotero paper is never moved out");
+
+        assert!(library.move_paper(&doc.id, PAPER));
+        assert!(library.meta(&doc.id).is_none() && library.annotations(&doc.id).is_empty());
+        assert!(library.meta(PAPER).unwrap().read);
+        assert_eq!(library.translations(PAPER, Mode::Plain, Lang::Ko)[&1], ["특징을 모은다."]);
+        assert_eq!(read_notes(&library, PAPER)[0].markdown, "my note");
+        let left = std::fs::read_dir(library.root()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("arxiv-")).count();
+        assert_eq!(left, 0);
+        // The mark made before the paper was in Zotero goes there with the next sync.
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert!(fake.lock().unwrap().items.iter().any(|i| i["data"]["annotationComment"] == "mine"));
     }
 
     #[test]

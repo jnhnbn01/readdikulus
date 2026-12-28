@@ -27,20 +27,20 @@ export function useRefCard(entry: string | null): RefCard | null | undefined {
   return got?.entry === entry ? got.card : undefined
 }
 
-// The papers already in the library, by arXiv ID without its version.
-let saved: ReadonlySet<string> = new Set()
+// The papers in the Zotero library, by arXiv ID without its version.
+let inZotero: ReadonlySet<string> = new Set()
 const listeners = new Set<() => void>()
-export function setSavedIds(ids: ReadonlySet<string>) {
-  saved = ids
+export function setZoteroIds(ids: ReadonlySet<string>) {
+  inZotero = ids
   listeners.forEach(f => f())
 }
-export const useSavedIds = () =>
+export const useZoteroIds = () =>
   useSyncExternalStore(
     f => {
       listeners.add(f)
       return () => void listeners.delete(f)
     },
-    () => saved
+    () => inZotero
   )
 
 /** Asks the window to open a cited paper in a tab of its own. */

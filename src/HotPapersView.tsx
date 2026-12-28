@@ -28,7 +28,7 @@ function shortDate(iso: string): string {
 export function HotPapersView({
   lang,
   modelLogoId = 'claude',
-  saved,
+  inZotero,
   working,
   addingZotero,
   onOpen,
@@ -37,7 +37,7 @@ export function HotPapersView({
 }: {
   lang: Lang
   modelLogoId?: LogoId
-  saved: Set<string>
+  inZotero: Set<string>
   working: Working
   addingZotero: Set<string>
   onOpen: (paper: HotPaper) => void
@@ -166,7 +166,7 @@ export function HotPapersView({
           <div className="hot-list">
             {visibleItems.map((item, idx) => {
               const bareArxiv = item.arxivId ? item.arxivId.replace(/v\d+$/i, '') : null
-              const isSaved = bareArxiv ? saved.has(bareArxiv) : false
+              const isSaved = bareArxiv ? inZotero.has(bareArxiv) : false
               const isWorking = bareArxiv ? working.has(bareArxiv) : false
               const isAdding = bareArxiv ? addingZotero.has(bareArxiv) : false
 
@@ -216,7 +216,7 @@ export function HotPapersView({
                             }}
                           >
                             {isSaved && <CheckIcon size={13} />}
-                            {isSaved ? t('Saved') : isAdding ? t('Adding…') : t('Add to Zotero')}
+                            {isSaved ? t('In Zotero') : isAdding ? t('Adding…') : t('Add to Zotero')}
                           </button>
                         )}
                         {externalUrl && (

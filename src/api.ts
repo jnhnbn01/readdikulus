@@ -522,7 +522,7 @@ export const api = {
   setRead: (id: string, read: boolean) => invoke<Meta>('library_set_read', { id, read }),
   folders: () => invoke<Folder[]>('library_folders'),
   setFolders: (folders: Folder[]) => invoke<Folder[]>('library_set_folders', { folders }),
-  /** Opens a paper to read. It goes into Zotero only with `addToZotero` (an explicit Add). */
+  /** Fetches a paper with its text. It goes into Zotero only with `addToZotero` (an explicit Add). */
   openArxiv: (input: string, collection?: string | null, collections?: string[], addToZotero = false) =>
     invoke<Meta>('open_arxiv', {
       input,
@@ -1220,6 +1220,13 @@ export function looksLikePaperLink(input: string): boolean {
   if (/\s/.test(s)) return false
   // The host must end in a letters-only top-level domain, so a search like `GPT-4.5/o1` stays a search.
   return /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(s) && (/^https?:\/\//i.test(s) || s.includes('/'))
+}
+
+/** The bare arXiv ID in an ID, `arXiv:` reference or arxiv.org link; null when it asks for a certain version. */
+export function plainArxivId(input: string): string | null {
+  if (!looksLikeArxivId(input)) return null
+  const m = /(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(v\d+)?(?:\.pdf)?(?:[?#].*)?\/?$/i.exec(input.trim())
+  return m && !m[2] ? m[1]! : null
 }
 
 /** True for inputs the importer accepts directly: an arXiv ID, `arXiv:` reference or arxiv.org URL. */

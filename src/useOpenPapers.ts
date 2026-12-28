@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, arxivIdOf, errorText, isUnread } from './api'
+import { listen } from '@tauri-apps/api/event'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, errorText, isUnread } from './api'
 import { OPEN_SOURCE_EVENT } from './libraryMode'
-import { OPEN_REF_EVENT, setSavedIds } from './refCards'
+import { movePaperState } from './moveReading'
+import { OPEN_REF_EVENT, setZoteroIds } from './refCards'
 import type { ArxivJobsState } from './useArxivJobs'
 import type { DialogsState } from './useDialogs'
 import type { NoticesState } from './useNotices'
@@ -11,6 +13,7 @@ import type { PapersState } from './usePapers'
 import type { SidebarsState } from './useSidebars'
 import { type Tab, type TabsState, blankTab } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
+import { findArxivPaper } from './zoteroSmart'
 
 /** The PDFs of papers opened one after another are asked for at least this far apart; arXiv allows four a second. */
 const ARXIV_GAP = 350
@@ -38,12 +41,12 @@ export function useOpenPapers({
   loader: PaperLoaderState
 }) {
   const { setError } = notices
-  const { papers, refreshList } = library
+  const { papers, refreshList, setRecentIds } = library
   const { activeTab, backgroundTabs, closeTab, patchTab, pickTab, previewTabsRef, setTabState, showPaper, tabsRef, viewRef } = tabs
   const { doc, loadedRef, mode, pendingJumpRef, setJumpTo } = paper
   const { setFolded } = sides
   const { setComparePapers } = dialogs
-  const { addedZotero, allZoteroItems, setAllZoteroItems, setZoteroRefresh } = zotero
+  const { allZoteroItems, setAllZoteroItems, setZoteroRefresh, zoteroArxivIds, zoteroConnected } = zotero
   const { arxivQueue, jobsRef, lastArxiv, setJobs, textQueue } = arxiv
   const { open, reimported } = loader
 
@@ -64,22 +67,7 @@ export function useOpenPapers({
     [refreshList]
   )
 
-  const savedArxivIds = useMemo(() => {
-    const s = new Set<string>()
-    for (const p of papers) {
-      const id = arxivIdOf(p.id)
-      if (id) s.add(id.replace(/v\d+$/i, ''))
-    }
-    for (const it of allZoteroItems) {
-      if (it.arxivId) s.add(it.arxivId.replace(/v\d+$/i, ''))
-    }
-    for (const id of addedZotero) {
-      s.add(id.replace(/v\d+$/i, ''))
-    }
-    return s
-  }, [papers, allZoteroItems, addedZotero])
-
-  useEffect(() => setSavedIds(savedArxivIds), [savedArxivIds])
+  useEffect(() => setZoteroIds(zoteroArxivIds), [zoteroArxivIds])
   const openRef = useRef<(card: RefCard) => void>(() => {})
   openRef.current = card =>
     void openHit({ id: card.arxivId!, title: card.title, authors: card.authors, summary: card.summary, published: card.year ? String(card.year) : '', category: '' }, setError)
@@ -116,6 +104,31 @@ export function useOpenPapers({
     },
     [doc, mode, open, refreshList]
   )
+
+  // A paper that was only opened has been added to Zotero and goes on as its Zotero copy: what shows it follows.
+  const moved = useRef<(from: string[], to: Meta) => void>(() => {})
+  moved.current = (from, to) => {
+    for (const id of from) movePaperState(id, to.id)
+    const follow = (id: string) => (from.includes(id) ? to.id : id)
+    setTabState(prev => ({
+      ...prev,
+      tabs: prev.tabs.map(x => ({
+        ...x,
+        docId: x.docId && follow(x.docId),
+        title: x.view === 'doc' && x.docId && from.includes(x.docId) ? to.title : x.title,
+        splitDocId: x.splitDocId && follow(x.splitDocId),
+        roadmapSeed: x.roadmapSeed && { ...x.roadmapSeed, docId: follow(x.roadmapSeed.docId) },
+        roadmap: x.roadmap && { ...x.roadmap, docId: follow(x.roadmap.docId) },
+      })),
+    }))
+    setRecentIds(prev => [...new Set(prev.map(follow))])
+    if (loadedRef.current && from.includes(loadedRef.current.id)) void open(to.id, false, mode, true)
+    void refreshList()
+  }
+  useEffect(() => {
+    const stop = listen<{ meta: Meta; moved: string[] }>('paper-moved', e => moved.current(e.payload.moved, e.payload.meta))
+    return () => void stop.then(un => un()).catch(() => {})
+  }, [])
 
   // Tabs. ⌘T opens an empty one next to the current tab, ⌘W closes the current one (with the last
   // tab left, ⌘W closes the window on macOS as before), ⌃Tab and ⌘1-9 switch, ⌘-click opens a paper in a new tab.
@@ -164,7 +177,7 @@ export function useOpenPapers({
         return existing.id
       }
       if (!inBackground && previewTabsRef.current) {
-        // Like an editor's preview tab: a paper opened this way takes the place of the previous preview.
+        // Preview tabs are turned on: as in an editor, a paper opened this way takes the place of the previous preview.
         const prev = tabsRef.current.find(x => x.preview && !x.pinned && x.view === 'doc')
         const fresh: Tab = { ...blankTab(docId, title), preview: true }
         backgroundTabs.current.clear()
@@ -183,29 +196,27 @@ export function useOpenPapers({
   )
   openPaperInTabRef.current = openPaperInTab
 
+  /** Opens an arXiv paper that is on this Mac or in Zotero; false when it has to come from arXiv. */
+  const openKnown = async (arxivId: string): Promise<boolean> => {
+    const { item, copy } = findArxivPaper(papers, allZoteroItems, arxivId)
+    if (copy) openPaperInTab(copy.id, copy.title)
+    else if (item && zoteroConnected) await handleZoteroImported(await api.zoteroImport(item))
+    else return false
+    return true
+  }
+
   /**
-   * A search, AI or roadmap pick. A paper in the library opens here. Otherwise it is fetched in a new tab
+   * A search, AI or roadmap pick. A paper on this Mac or in Zotero opens here. Otherwise it is fetched in a new tab
    * behind this one, so the list stays on screen and more papers can be started; clicking a
    * paper that is still on its way switches to its tab.
    */
   const openHit = async (hit: Hit, onError: (msg: string) => void) => {
-    const bareId = hit.id.replace(/v\d+$/i, '')
-    // A saved copy may carry a version (arxiv-2005.14165v4) or live under a zotero-<key> doc id.
-    const zMatch = allZoteroItems.find(it => it.arxivId && it.arxivId.replace(/v\d+$/i, '') === bareId)
-    const have =
-      papers.find(p => arxivIdOf(p.id)?.replace(/v\d+$/i, '') === bareId) ??
-      (zMatch ? papers.find(p => p.id === `zotero-${zMatch.key.toLowerCase()}`) : undefined)
     const job = jobsRef.current[hit.id]
     if (job && tabsRef.current.some(x => x.id === job.tab)) return pickTab(job.tab)
-    if (have) return void openPaperInTab(have.id, have.title)
-    if (zMatch) {
-      try {
-        const res = await api.zoteroImport(zMatch)
-        await handleZoteroImported(res)
-      } catch (err) {
-        onError(errorText(err))
-      }
-      return
+    try {
+      if (await openKnown(hit.id)) return
+    } catch (err) {
+      return onError(errorText(err))
     }
     if (job) return
     const tabId = newTab(null, hit.title, true)
@@ -286,7 +297,7 @@ export function useOpenPapers({
 
   return {
     handleMergedDuplicates, handleZoteroImported, imported, newTab, openCompareForZoteroItems, openHit,
-    openPaperInTab, openWeb, savedArxivIds,
+    openKnown, openPaperInTab, openWeb,
   }
 }
 export type OpenPapersState = ReturnType<typeof useOpenPapers>

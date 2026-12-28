@@ -171,14 +171,28 @@ pub fn library_set_read(
     state.library.set_read(&id, read)
 }
 
-#[tauri::command(async)]
-pub fn library_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
+/// Stops the translations of a paper that is going away.
+fn cancel_jobs(state: &AppState, id: &str) {
     state.jobs().retain(|(doc, _, _), job| {
-        if *doc == id {
+        if doc == id {
             job.cancel.store(true, Ordering::Relaxed);
         }
-        *doc != id
+        doc != id
     });
+}
+
+/// Tells every window that opened copies became a Zotero paper, so their tabs follow.
+fn paper_moved(app: &tauri::AppHandle, state: &AppState, added: &zotero::Added) {
+    if added.moved.is_empty() {
+        return;
+    }
+    added.moved.iter().for_each(|id| cancel_jobs(state, id));
+    let _ = tauri::Emitter::emit(app, "paper-moved", added);
+}
+
+#[tauri::command(async)]
+pub fn library_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
+    cancel_jobs(&state, &id);
     state.library.remove(&id)
 }
 
@@ -187,6 +201,7 @@ pub fn library_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<(),
 /// It is only read here (a local copy the cache settings can clear) unless `add_to_zotero` is set
 /// and Zotero is configured: then the paper (and its PDF) goes into Zotero first so it stays synced.
 pub async fn open_arxiv(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     input: String,
     collection: Option<String>,
@@ -207,7 +222,9 @@ pub async fn open_arxiv(
     let state = state.inner().clone();
     blocking(move || {
         if add_to_zotero.unwrap_or(false) && state.zotero.is_configured() {
-            return zotero::add_arxiv_to_zotero(&state.library, &state.zotero, &input, &cols);
+            let added = zotero::add_arxiv_to_zotero(&state.library, &state.zotero, &input, &cols)?;
+            paper_moved(&app, &state, &added);
+            return Ok(added.meta);
         }
         if let Some(id) = arxiv::parse_id(&input).filter(|_| pdf_first.unwrap_or(false)) {
             if let Some(meta) = arxiv::open_pdf_first(&state.library, &id, title.as_deref()) {
@@ -1543,15 +1560,17 @@ pub struct ZoteroSavedDoc {
 
 #[tauri::command]
 pub async fn zotero_add_existing_doc(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     doc_id: String,
     collections: Vec<String>,
 ) -> Result<ZoteroSavedDoc, String> {
     let state = state.inner().clone();
     blocking(move || {
-        let (meta, item) =
+        let (added, item) =
             zotero::add_existing_doc_to_zotero(&state.library, &state.zotero, &doc_id, &collections)?;
-        Ok(ZoteroSavedDoc { meta, item })
+        paper_moved(&app, &state, &added);
+        Ok(ZoteroSavedDoc { meta: added.meta, item })
     })
     .await
 }

@@ -964,6 +964,71 @@ impl Library {
         Ok(migrated)
     }
 
+    /// The copies of an arXiv paper that were opened to read, whatever version their ID carries.
+    pub fn arxiv_copies(&self, arxiv_id: &str) -> Vec<String> {
+        let bare = |id: &str| crate::search::strip_version(id).to_ascii_lowercase();
+        let wanted = bare(arxiv_id);
+        self.list()
+            .into_iter()
+            .map(|m| m.id)
+            .filter(|id| id.strip_prefix("arxiv-").is_some_and(|a| bare(&a.replace('_', "/")) == wanted))
+            .collect()
+    }
+
+    /// Hands what a paper opened to read has (translations, marks, notes, AI results) over to its
+    /// Zotero copy `to_id`, then removes the opened copy: with both here, the old one would open again
+    /// and its marks would never reach Zotero. False when it stays, because `to_id` is not here or
+    /// something of the reader's did not arrive.
+    pub fn move_paper(&self, from_id: &str, to_id: &str) -> bool {
+        if from_id == to_id || from_id.starts_with("zotero-") {
+            return false;
+        }
+        let Some(from) = self.meta(from_id) else { return false };
+        if self.meta(to_id).is_none() || self.migrate_paper_cache(from_id, to_id).is_err() {
+            return false;
+        }
+        for suffix in ["repo".to_string()].into_iter().chain(Lang::ALL.iter().flat_map(|l| [guide_suffix(*l), code_suffix(*l)])) {
+            if let (Ok(f), Ok(t)) = (self.path(from_id, &suffix), self.path(to_id, &suffix)) {
+                if f.exists() && !t.exists() {
+                    let _ = std::fs::copy(f, t);
+                }
+            }
+        }
+        if from.read {
+            let _ = self.set_read(to_id, true);
+        }
+        let there: std::collections::HashSet<String> = self.annotations(to_id).into_iter().map(|a| a.id).collect();
+        let marks_arrived = self.annotations(from_id).iter().all(|a| there.contains(&a.id));
+        let notes = |id: &str| std::fs::read(self.root.join(format!("{id}.notes.json"))).ok();
+        let note_ids = |bytes: Vec<u8>| -> Option<std::collections::HashSet<String>> {
+            let all: Vec<serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+            Some(all.iter().filter_map(|n| n["id"].as_str().map(String::from)).collect())
+        };
+        let notes_arrived = match notes(from_id) {
+            None => true,
+            Some(old) => match (note_ids(old), notes(to_id).and_then(note_ids)) {
+                (Some(old), Some(new)) => old.is_subset(&new),
+                _ => false,
+            },
+        };
+        if !marks_arrived || !notes_arrived {
+            return false;
+        }
+        let mut folders = self.folders();
+        if folders.iter().any(|f| f.papers.iter().any(|p| p == from_id)) {
+            for f in &mut folders {
+                let has = f.papers.iter().any(|p| p == to_id);
+                f.papers.iter_mut().filter(|p| *p == from_id && !has).for_each(|p| *p = to_id.to_string());
+            }
+            let _ = self.set_folders(folders);
+        }
+        if self.remove(from_id).is_err() {
+            return false;
+        }
+        let _ = std::fs::remove_file(self.root.join(format!("{from_id}.notes.json")));
+        true
+    }
+
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let _guard = self.write.lock().unwrap();
         for suffix in all_suffixes() {

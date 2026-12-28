@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.4.1
+- **Fixed, New Tabs**: a paper you clicked took over the tab of the one opened before it. Every paper now opens in a tab of its own. To reuse one tab for papers you only glance at, turn preview tabs on in the command palette.
+- **Fixed, "In Zotero"**: a paper that was only opened was shown as being in Zotero in arXiv, AI Survey, Roadmaps, Hot Papers and reference cards. Only papers in your Zotero library are now.
+- **Adding an Opened Paper**: its translation, highlights, notes, reading position and AI chat move to its Zotero copy, and its open tab goes on with that copy. Before, the old copy stayed and opened again, and marks made on it never reached Zotero.
+- **Zotero Copy First**: a paper picked from a list, or typed as an arXiv ID, opens its Zotero copy when there is one.
+
 ## 1.4.4
 - **arXiv Screen**: a new icon in the left menu, under AI Survey, lists the newest AI papers on arXiv. Pick categories such as cs.CL, cs.CV or cs.RO to narrow the list, and search among those papers by relevance or date. An arXiv ID or a paper link typed there opens that paper.
 - **When arXiv Is Busy**: if arXiv refuses the search, the newest list shows the papers it announced on the latest day instead, and says so.

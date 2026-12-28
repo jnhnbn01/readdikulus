@@ -67,7 +67,7 @@ export function App() {
   const dock = useDockMenus({ notices, tabs, paper, split, assist, zotero })
   const opener = useOpenPapers({ notices, library, tabs, paper, sides, dialogs, zotero, arxiv, loader })
   const imports = useImports({ notices, zotero, opener })
-  const survey = useSurvey({ library, tabs, language, paper })
+  const survey = useSurvey({ library, tabs, language, paper, zotero })
   const workspace = useWorkspace({ tabs, sides })
   const finder = useFinder({ notices, library, tabs, paper, split, assist, sides, models, dialogs, zotero, arxiv, opener, imports, workspace })
   useAppShortcuts({ tabs, paper, split, assist, sides, dialogs, marks, dock, opener, workspace })
@@ -140,7 +140,6 @@ export function App() {
         dialogs={dialogs}
         zotero={zotero}
         marks={marks}
-        loader={loader}
       />
 
       <div className="main-col">

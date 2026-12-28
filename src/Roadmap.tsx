@@ -19,7 +19,7 @@ type Props = {
   state: RoadmapState
   lang: Lang
   /** arXiv IDs already in the library or Zotero. */
-  saved: Set<string>
+  inZotero: Set<string>
   working: Working
   addingZotero?: Set<string>
   onOpen: (item: RoadmapItem) => void
@@ -67,7 +67,7 @@ function count(n: number): string {
 export function RoadmapView({
   state,
   lang,
-  saved,
+  inZotero,
   working,
   addingZotero,
   onOpen,
@@ -87,7 +87,7 @@ export function RoadmapView({
 
   const card = (item: RoadmapItem) => {
     const bareId = item.id.replace(/v\d+$/i, '')
-    const have = saved.has(item.id) || saved.has(bareId)
+    const have = inZotero.has(bareId)
     const adding = !!addingZotero?.has(item.id) || !!addingZotero?.has(bareId)
     const opening = working.has(item.id)
     return (
