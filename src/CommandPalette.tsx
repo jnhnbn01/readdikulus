@@ -9,6 +9,7 @@ export type PaletteCommandId =
   | 'new-tab'
   | 'reopen-tab'
   | 'ai-survey'
+  | 'arxiv'
   | 'hot'
   | 'ranking'
   | 'graph'
@@ -101,6 +102,7 @@ export function CommandPalette({
 
     const commands: { id: PaletteCommandId; label: string; sub: string }[] = [
       { id: 'ai-survey', label: t('AI Survey'), sub: t('Find papers with AI') },
+      { id: 'arxiv', label: 'arXiv', sub: t('Newest AI papers on arXiv, and search') },
       { id: 'hot', label: t('Hot Papers'), sub: t('Trending AI papers from alphaXiv and Hugging Face') },
       { id: 'ranking', label: t('AI Ranking'), sub: t('Universities by their AI papers, from CSRankings') },
       { id: 'graph', label: t('Citation lineage graph'), sub: t('Explore library citation connections') },

@@ -41,6 +41,8 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
     }
   })
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>(loadSavedSearches)
+  /** What the library is searched for; set when the search is sent, not while it is typed. */
+  const [zoteroSearch, setZoteroSearch] = useState('')
   const [activeTags, setActiveTags] = useState<string[]>([])
   const [tagColors, setTagColors] = useState<Record<string, string>>(loadTagColors)
   const [addingZotero, setAddingZotero] = useState<Set<string>>(() => new Set())
@@ -293,8 +295,8 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
     handleSaveSearch, handleSetTagColor, handleToggleTag, localOnly, offlineQueue, papersSyncedRef,
     realSelectedCol, refreshZotero, runAddHitToZotero, savedSearches, selectedColName, selectedZoteroCol,
     setActiveTags, setAddZoteroReq, setAllZoteroItems, setSavedSearches, setSelectedZoteroCol, setTagColors,
-    setZoteroCols, setZoteroRefresh, tagColors, zoteroAutoSyncRef, zoteroCols, zoteroColsLoading, zoteroConfig,
-    zoteroConnected, zoteroRefresh,
+    setZoteroCols, setZoteroRefresh, setZoteroSearch, tagColors, zoteroAutoSyncRef, zoteroCols, zoteroColsLoading, zoteroConfig,
+    zoteroConnected, zoteroRefresh, zoteroSearch,
   }
 }
 export type ZoteroLibraryState = ReturnType<typeof useZoteroLibrary>

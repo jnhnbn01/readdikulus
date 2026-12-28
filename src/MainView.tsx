@@ -6,10 +6,9 @@ import { ProblemNotice } from './Model'
 import { PaperStage } from './PaperStage'
 import { ContinueReading } from './ReadingBoard'
 import { RightPanel } from './RightPanel'
-import { SearchResults } from './Search'
 import { ViewBoundary } from './ViewBoundary'
 import { ZoteroLibrary } from './Zotero'
-import { api, arxivIdOf, errorText, isOldPdfReading } from './api'
+import { api, errorText, isOldPdfReading } from './api'
 import { t, tx } from './i18n'
 import type { AnnotationsState } from './useAnnotations'
 import type { ArxivJobsState } from './useArxivJobs'
@@ -36,6 +35,7 @@ import { PaperRoadmap } from './PaperRoadmap'
 const AiChat = lazy(() => import('./Ai').then(m => ({ default: m.AiChat })))
 const CitationGraphView = lazy(() => import('./CitationGraph').then(m => ({ default: m.CitationGraphView })))
 const RankingView = lazy(() => import('./RankingView').then(m => ({ default: m.RankingView })))
+const ArxivView = lazy(() => import('./ArxivView').then(m => ({ default: m.ArxivView })))
 const HotPapersView = lazy(() => import('./HotPapersView').then(m => ({ default: m.HotPapersView })))
 
 /** The main area: the library, the AI finder, the other workspaces, or the open paper. */
@@ -84,7 +84,7 @@ export function MainView({
 }) {
   const { busy, setError } = notices
   const { papers, recentIds, refreshList, setPapers, setRecentIds } = library
-  const { paperView, roadmap, search, setSearchIn, setTabState, tab, view } = tabs
+  const { paperView, roadmap, setTabState, tab, view } = tabs
   const { lang } = language
   const { doc, refreshActiveTranslations, setDoc, status, tr } = paper
   const { inSplit } = split
@@ -94,8 +94,8 @@ export function MainView({
   const {
     activeTags, addHitToZotero, addedZotero, addingZotero, allZoteroItems, forceRefreshAllZoteroItems,
     handleDeleteSavedSearch, handleSaveSearch, handleToggleTag, localOnly, savedSearches, selectedColName,
-    selectedZoteroCol, setActiveTags, setAllZoteroItems, setZoteroRefresh, tagColors, zoteroCols, zoteroConfig,
-    zoteroConnected, zoteroRefresh,
+    selectedZoteroCol, setActiveTags, setAllZoteroItems, setZoteroRefresh, setZoteroSearch, tagColors, zoteroCols, zoteroConfig,
+    zoteroConnected, zoteroRefresh, zoteroSearch,
   } = zotero
   const { busyTabs, working } = arxiv
   const { keptOldReading, open, reloadDocComponents, reloadingDoc, setKeptOldReading } = loader
@@ -103,11 +103,11 @@ export function MainView({
     handleMergedDuplicates, handleZoteroImported, openCompareForZoteroItems, openHit, openPaperInTab, openWeb,
     savedArxivIds,
   } = opener
-  const { pickPdf, runSearch } = imports
+  const { openLink, pickPdf } = imports
   const { aiMode, ask, chat, chatError, savedRoadmaps, setAiMode, setChat, showRoadmap } = survey
 
   return (
-    <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'graph' || view === 'hot' || view === 'ranking' ? ' in-workspace' : ''}`}>
+    <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'graph' || view === 'arxiv' || view === 'hot' || view === 'ranking' ? ' in-workspace' : ''}`}>
       <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${paperView}`}>
       {llm?.problem && !llm.backups && <ProblemNotice status={llm} onOpen={() => setSettingsTab('model')} />}
       <ErrorNotice notices={notices} tabs={tabs} paper={paper} dialogs={dialogs} loader={loader} />
@@ -237,6 +237,8 @@ export function MainView({
           onSaveSearch={handleSaveSearch}
           onDeleteSavedSearch={handleDeleteSavedSearch}
           onComparePapers={openCompareForZoteroItems}
+          search={zoteroSearch}
+          onSearch={setZoteroSearch}
           onForceRefreshAll={forceRefreshAllZoteroItems}
           onMergedDuplicates={handleMergedDuplicates}
         />
@@ -261,6 +263,23 @@ export function MainView({
           onClearChat={() => setChat({ messages: [], loading: false })}
           onOpenPromptSettings={openPromptSettings}
         />
+        </Suspense>
+      ) : view === 'arxiv' ? (
+        <Suspense fallback={null}>
+          <ArxivView
+            lang={lang}
+            modelLogoId={activeLogo}
+            busy={!!busy}
+            saved={savedArxivIds}
+            working={working}
+            zoteroConnected={zoteroConnected}
+            addingZotero={addingZotero}
+            addedZotero={addedZotero}
+            onOpen={(hit, onError) => void openHit(hit, onError)}
+            onOpenLink={openLink}
+            onAddZotero={(hit, onError) => void addHitToZotero(hit, onError)}
+            onWeb={hit => openWeb(hit.id)}
+          />
         </Suspense>
       ) : view === 'ranking' ? (
         <Suspense fallback={null}>
@@ -356,25 +375,6 @@ export function MainView({
           onRegenerate={() => showRoadmap(roadmap.docId, roadmap.seedTitle, true)}
           onBack={() => void open(roadmap.docId, false)}
         />
-      ) : view === 'search' && search ? (
-        <SearchResults
-          state={search}
-          saved={new Set(papers.map(p => arxivIdOf(p.id)).filter((x): x is string => !!x))}
-          working={working}
-          zoteroConnected={zoteroConnected}
-          addingZotero={addingZotero}
-          addedZotero={addedZotero}
-          onOpen={hit => {
-            const inTab = tab.id
-            void openHit(hit, msg => setSearchIn(inTab, prev => (prev ? { ...prev, error: msg } : prev)))
-          }}
-          onAddZotero={hit => {
-            const inTab = tab.id
-            void addHitToZotero(hit, msg => setSearchIn(inTab, prev => (prev ? { ...prev, error: msg } : prev)))
-          }}
-          onWeb={hit => openWeb(hit.id)}
-          onMore={() => void runSearch(search.query, search.hits.length)}
-        />
       ) : doc ? (
         <div className={`reader-shell${rightShown ? ' with-tr' : ''}${inSplit ? ' with-split' : ''}`}>
           <PaperStage
@@ -415,7 +415,7 @@ export function MainView({
           <div className="welcome">
             <h1>{t('Read papers side by side with a translation')}</h1>
             <p>
-              {tx('In the sidebar, type {search} or {id}, or open a PDF.', {
+              {tx('On the arXiv screen, type {search} or {id}, or open a PDF.', {
                 search: <span className="nowrap">{t('a search (e.g. flash attention)')}</span>,
                 id: <span className="nowrap">{t('an arXiv ID (e.g. 1706.03762)')}</span>,
               })}

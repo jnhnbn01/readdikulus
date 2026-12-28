@@ -64,7 +64,7 @@ export function useSidebars({
     setFolded(f)
   }
   const sidebarAllowed = useRef(true)
-  sidebarAllowed.current = view === 'zotero' || view === 'doc' || view === 'search'
+  sidebarAllowed.current = view === 'zotero' || view === 'doc'
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (matches(e, 'toggleSidebar')) {
@@ -127,7 +127,7 @@ export function useSidebars({
   // The left sidebar: the library, the paper's outline, its annotations, or its details.
   const [sideMode, setSideMode] = useState<SideTab>(() => (localStorage.getItem('readdikulus.sideMode') === 'outline' ? 'outline' : 'library'))
   const sideTab: SideTab = view === 'doc' && doc ? sideMode : 'library'
-  const showSidebar = view === 'zotero' || view === 'doc' || view === 'search'
+  const showSidebar = view === 'zotero' || view === 'doc'
   const sideHidden = !showSidebar || folded
   /** The annotations are on screen. */
   const annOpen = sideTab === 'notes' && !sideHidden

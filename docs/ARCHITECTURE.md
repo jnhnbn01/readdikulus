@@ -24,7 +24,7 @@ readdikulus/
 │   ├── CitationGraph.tsx       # Library citation graph: canvas physics, clusters, timeline, OpenAlex notice
 │   ├── Roadmap.tsx             # Per-paper reading roadmap
 │   ├── HotPapersView.tsx       # Trending papers feed
-│   ├── Search.tsx / Ai.tsx     # arXiv search & AI paper finder
+│   ├── ArxivView.tsx / Ai.tsx  # Newest AI papers on arXiv with search & AI paper finder
 │   ├── Outline.tsx / QuickOpen.tsx / CommandPalette.tsx / StatusBar.tsx / BottomPanel.tsx
 │   │                           # IDE pieces: outline explorer, ⌘P / ⌘⇧O, ⌘K, status bar, Problems/Tasks/AI activity
 │   ├── ReadingBoard.tsx        # To read → Reading → Done / Revisit board

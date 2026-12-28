@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BilingualIcon, PdfIcon } from './AppIcons'
 import { GearIcon, ThemeToggleSunIcon } from './Icons'
-import { looksLikeArxivId, looksLikePaperLink } from './api'
 import { t } from './i18n'
 import { shortcut } from './platform'
 import { type Theme, applyTheme, initialTheme, subscribeTheme } from './theme'
@@ -15,8 +14,8 @@ import type { TabsState } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 
 const RAIL_ORDER_KEY = 'readdikulus.railOrder.v1'
-type RailItemId = 'library' | 'ai' | 'hot' | 'ranking' | 'graph'
-const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'ai', 'hot', 'ranking', 'graph']
+type RailItemId = 'library' | 'ai' | 'arxiv' | 'hot' | 'ranking' | 'graph'
+const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'ai', 'arxiv', 'hot', 'ranking', 'graph']
 
 function loadRailOrder(): RailItemId[] {
   try {
@@ -62,8 +61,8 @@ export function ActivityRail({
   const { llm } = models
   const { setSettingsTab } = dialogs
   const { zoteroConnected } = zotero
-  const { clearImport, importText, pickPdf } = imports
-  const { ask, chat } = survey
+  const { pickPdf } = imports
+  const { chat } = survey
 
   const [theme, setTheme] = useState<Theme>(initialTheme)
   useEffect(() => subscribeTheme(() => setTheme(initialTheme())), [])
@@ -173,20 +172,27 @@ export function ActivityRail({
       active: view === 'ai',
       title: t('AI Survey'),
       label: t('AI Survey'),
-      onClick: () => {
-        const q = importText.current.trim()
-        setView('ai')
-        if (q && !looksLikeArxivId(q) && !looksLikePaperLink(q)) {
-          clearImport()
-          void ask(q)
-        }
-      },
+      onClick: () => setView('ai'),
       icon: (
         <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M8 2.2 9.4 6l3.8 1.4-3.8 1.4L8 12.6 6.6 8.8 2.8 7.4 6.6 6 8 2.2Z" />
         </svg>
       ),
       dot: chat.loading,
+    },
+    arxiv: {
+      active: view === 'arxiv',
+      title: t('Newest AI papers on arXiv, and search'),
+      label: 'arXiv',
+      onClick: () => setView('arxiv'),
+      icon: (
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6.4 13.8H4a1.2 1.2 0 0 1-1.2-1.2V3.4A1.2 1.2 0 0 1 4 2.2h4.8l3.4 3.3v1.2" />
+          <path d="M5.4 5.6h2.2M5.4 8.4h1.2" />
+          <circle cx="10.2" cy="10.6" r="2.5" />
+          <path d="m12.1 12.5 1.7 1.7" />
+        </svg>
+      ),
     },
     hot: {
       active: view === 'hot',

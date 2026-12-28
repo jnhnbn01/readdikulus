@@ -194,7 +194,22 @@ export type Hit = {
   category: string
 }
 
-export type SearchPage = { total: number; start: number; hits: Hit[] }
+/** The arXiv categories the arXiv screen covers, with arXiv's own names; the backend's `AI_TAGS` is the same list. */
+export const AI_TAGS: Record<string, string> = {
+  'cs.AI': 'Artificial Intelligence',
+  'cs.LG': 'Machine Learning',
+  'cs.CL': 'Computation and Language',
+  'cs.CV': 'Computer Vision and Pattern Recognition',
+  'cs.RO': 'Robotics',
+  'cs.IR': 'Information Retrieval',
+  'cs.NE': 'Neural and Evolutionary Computing',
+  'cs.MA': 'Multiagent Systems',
+  'cs.SD': 'Sound',
+  'eess.AS': 'Audio and Speech Processing',
+  'stat.ML': 'Machine Learning (Statistics)',
+}
+/** `day` is set when arXiv refused the search and this is its list of that day; pass it on for the next page. */
+export type AiPapers = { total: number | null; hits: Hit[]; next: number | null; day: string | null }
 
 export type ZoteroSettings = {
   userId: string
@@ -460,7 +475,7 @@ async function remade<T extends Doc | null>(id: string, fresh: Promise<T>): Prom
   return doc
 }
 
-/** Opened with its PDF alone: the text is still to be read (Rust `zotero::UNREAD`). */
+/** Opened with its PDF alone, from Zotero or arXiv: the text is still to be read (Rust `zotero::UNREAD`). */
 export const isUnread = (d: Doc) => d.source === 'zotero/unread.pdf' && d.blocks.length === 0
 
 /** Papers whose text is being read right now. */
@@ -515,7 +530,12 @@ export const api = {
       collections: collections && collections.length ? collections : null,
       addToZotero,
     }),
-  search: (query: string, start: number) => invoke<SearchPage>('arxiv_search', { query, start }),
+  /** Opens a paper only to read it. An arXiv paper comes as its PDF first; `readText` gets the rest. */
+  openToRead: (input: string, title?: string) =>
+    invoke<Meta>('open_arxiv', { input, title: title || null, pdfFirst: defaultView() === 'pdf' }),
+  /** Newest AI papers on arXiv, or those matching `query`, in any of `tags`; no tag is all of `AI_TAGS`. */
+  arxivPapers: (query: string, tags: string[], relevance: boolean, start: number, daily: boolean) =>
+    invoke<AiPapers>('arxiv_papers', { query, tags, relevance, start, daily }),
   llmStatus: (role: RoleOrMain = '') => invoke<LlmStatus>('llm_status', { role }),
   /** The main choice's status, under `''`, and that of every role with a model of its own. */
   /** Without `check` no CLI is started, so it isn't known whether one is missing or logged out. */

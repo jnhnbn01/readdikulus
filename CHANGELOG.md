@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.4
+- **arXiv Screen**: a new icon in the left menu, under AI Survey, lists the newest AI papers on arXiv. Pick categories such as cs.CL, cs.CV or cs.RO to narrow the list, and search among those papers by relevance or date. An arXiv ID or a paper link typed there opens that paper.
+- **When arXiv Is Busy**: if arXiv refuses the search, the newest list shows the papers it announced on the latest day instead, and says so.
+- **Library Search**: the field at the top of the library sidebar now searches your whole Zotero library, from an open paper as well.
+- **Faster Opening**: a paper picked from arXiv, AI Survey, a Roadmap or Hot Papers opens as its PDF at once. Its text is read behind it, and several papers opened in a row no longer wait for each other's text.
+- **Fixed, Library Tab**: a tab with a long collection name kept its full length. It is now shortened like the others.
+
 ## 1.4.3.4
 - **Papers Open as Their PDF**: a Zotero paper opened for the first time shows its pages and your Zotero annotations right away. Its text, needed for search, translation and AI, is read behind it.
 - **Nothing Starts by Itself**: opening a paper, from the library, a link, Trending or a saved tab, no longer starts a translation. Open the Translation panel and press **Start translating**. Translations made before still show.

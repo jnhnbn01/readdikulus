@@ -192,6 +192,8 @@ pub async fn open_arxiv(
     collection: Option<String>,
     collections: Option<Vec<String>>,
     add_to_zotero: Option<bool>,
+    pdf_first: Option<bool>,
+    title: Option<String>,
 ) -> Result<Meta, String> {
     if arxiv::parse_id(&input).is_none() && !crate::link::looks_like(&input) {
         return Err("Enter an arXiv ID or arxiv.org link (for example 1706.03762)".to_string());
@@ -207,6 +209,11 @@ pub async fn open_arxiv(
         if add_to_zotero.unwrap_or(false) && state.zotero.is_configured() {
             return zotero::add_arxiv_to_zotero(&state.library, &state.zotero, &input, &cols);
         }
+        if let Some(id) = arxiv::parse_id(&input).filter(|_| pdf_first.unwrap_or(false)) {
+            if let Some(meta) = arxiv::open_pdf_first(&state.library, &id, title.as_deref()) {
+                return Ok(meta);
+            }
+        }
         let doc = crate::link::fetch(&input)?;
         state.library.save(&doc)
     })
@@ -214,8 +221,14 @@ pub async fn open_arxiv(
 }
 
 #[tauri::command]
-pub async fn arxiv_search(query: String, start: usize) -> Result<search::Page, String> {
-    blocking(move || search::search(&query, start)).await
+pub async fn arxiv_papers(
+    query: String,
+    tags: Vec<String>,
+    relevance: bool,
+    start: usize,
+    daily: bool,
+) -> Result<search::AiPage, String> {
+    blocking(move || search::ai_papers(&query, &tags, relevance, start, daily)).await
 }
 
 /// Whether the chosen model backend can run (installed, logged in, key and model set).

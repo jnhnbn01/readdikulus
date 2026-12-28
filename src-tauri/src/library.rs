@@ -566,6 +566,11 @@ impl Library {
     }
 
     /// Marks a paper read or not. Returns its updated info.
+    pub fn meta(&self, id: &str) -> Option<Meta> {
+        self.doc_stamp(id).ok()?;
+        serde_json::from_slice(&std::fs::read(self.path(id, "meta").ok()?).ok()?).ok()
+    }
+
     pub fn set_read(&self, id: &str, read: bool) -> Result<Meta, String> {
         let _guard = self.write.lock().unwrap();
         let path = self.path(id, "meta")?;

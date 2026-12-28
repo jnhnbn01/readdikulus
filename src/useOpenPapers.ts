@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, arxivIdOf, errorText } from './api'
+import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, arxivIdOf, errorText, isUnread } from './api'
 import { OPEN_SOURCE_EVENT } from './libraryMode'
 import { OPEN_REF_EVENT, setSavedIds } from './refCards'
 import type { ArxivJobsState } from './useArxivJobs'
@@ -12,8 +12,8 @@ import type { SidebarsState } from './useSidebars'
 import { type Tab, type TabsState, blankTab } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 
-/** Keep arXiv requests from the app at least this far apart (the Rust side uses the same gap). */
-const ARXIV_GAP = 1100
+/** The PDFs of papers opened one after another are asked for at least this far apart; arXiv allows four a second. */
+const ARXIV_GAP = 350
 
 /** Opening papers in tabs: from the library, a search result, a citation or an AI answer. */
 export function useOpenPapers({
@@ -44,7 +44,7 @@ export function useOpenPapers({
   const { setFolded } = sides
   const { setComparePapers } = dialogs
   const { addedZotero, allZoteroItems, setAllZoteroItems, setZoteroRefresh } = zotero
-  const { arxivQueue, jobsRef, lastArxiv, setJobs } = arxiv
+  const { arxivQueue, jobsRef, lastArxiv, setJobs, textQueue } = arxiv
   const { open, reimported } = loader
 
   const openPaperInTabRef = useRef<(docId: string, title: string, inBackground?: boolean) => number>(() => 0)
@@ -221,7 +221,7 @@ export function useOpenPapers({
         const wait = lastArxiv.current + ARXIV_GAP - Date.now()
         if (wait > 0) await new Promise(r => setTimeout(r, wait))
         try {
-          return await api.openArxiv(hit.id)
+          return await api.openToRead(hit.id, hit.title)
         } finally {
           lastArxiv.current = Date.now()
         }
@@ -229,6 +229,11 @@ export function useOpenPapers({
       arxivQueue.current = fetched.catch(() => {})
       const meta = await fetched
       drop()
+      // Its text is made ready behind the list, one paper after another; showing the tab reads it at once.
+      textQueue.current = textQueue.current.then(async () => {
+        const d = await api.get(meta.id)
+        if (isUnread(d)) await api.readText(meta.id)
+      }).catch(() => {})
       patchTab(tabId, () => ({ docId: meta.id, title: meta.title, view: 'doc' }))
       void refreshList()
       // Already switched to the tab while it was fetching: show the paper now.

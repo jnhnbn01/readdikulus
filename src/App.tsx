@@ -66,7 +66,7 @@ export function App() {
   const loader = usePaperLoader({ notices, library, tabs, language, paper, noteStore, marks, zotero })
   const dock = useDockMenus({ notices, tabs, paper, split, assist, zotero })
   const opener = useOpenPapers({ notices, library, tabs, paper, sides, dialogs, zotero, arxiv, loader })
-  const imports = useImports({ notices, tabs, zotero, opener })
+  const imports = useImports({ notices, zotero, opener })
   const survey = useSurvey({ library, tabs, language, paper })
   const workspace = useWorkspace({ tabs, sides })
   const finder = useFinder({ notices, library, tabs, paper, split, assist, sides, models, dialogs, zotero, arxiv, opener, imports, workspace })
@@ -141,7 +141,6 @@ export function App() {
         zotero={zotero}
         marks={marks}
         loader={loader}
-        imports={imports}
       />
 
       <div className="main-col">
@@ -282,8 +281,8 @@ export function App() {
       />
       {view !== 'ai' && view !== 'zotero' && (
         <>
-          {/* The hot-papers, ranking and graph docks have their own AI button; a second one floating beside it only confuses. */}
-          {view !== 'doc' && (assistant.open || (view !== 'hot' && view !== 'ranking' && view !== 'graph')) && (
+          {/* The arXiv, hot-papers, ranking and graph docks have their own AI button; a second one floating beside it only confuses. */}
+          {view !== 'doc' && (assistant.open || (view !== 'arxiv' && view !== 'hot' && view !== 'ranking' && view !== 'graph')) && (
             <FloatingAssistant
               ask={assistant}
               docTitle={shownDoc?.title ?? null}

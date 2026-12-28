@@ -1,19 +1,18 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RoadmapState } from './Roadmap'
-import type { SearchState } from './Search'
 import { api, errorText } from './api'
 import { DETACHED, nativeMenu } from './appWindow'
 import { defaultView, pdfDefaultIsNew } from './defaultView'
 import type { NoticesState } from './useNotices'
 
 export const PREVIEW_TABS_KEY = 'readdikulus.previewTabs'
-const VIEWS = ['doc', 'search', 'ai', 'hot', 'ranking', 'roadmap', 'zotero', 'graph'] as const
+const VIEWS = ['doc', 'ai', 'arxiv', 'hot', 'ranking', 'roadmap', 'zotero', 'graph'] as const
 type View = (typeof VIEWS)[number]
 export type PaperView = 'reader' | 'roadmap' | 'pdf'
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 
-/** A tab: what the main area shows, with its own paper, optional split companion paper, search and roadmap. */
+/** A tab: what the main area shows, with its own paper, optional split companion paper and roadmap. */
 export type Tab = {
   id: number
   view: View
@@ -23,7 +22,6 @@ export type Tab = {
   splitOpen?: boolean
   splitDocId?: string | null
   roadmapSeed?: { docId: string; seedTitle: string } | null
-  search: SearchState | null
   roadmap: RoadmapState | null
   /** Opened by a single click: the next paper opened this way replaces it, until it is kept. */
   preview?: boolean
@@ -43,7 +41,6 @@ export const blankTab = (docId: string | null = null, title = ''): Tab => ({
   splitOpen: false,
   splitDocId: null,
   roadmapSeed: null,
-  search: null,
   roadmap: null,
 })
 
@@ -80,7 +77,7 @@ export function useTabs({ notices }: { notices: NoticesState }) {
               ? t.docId
                 ? 'doc'
                 : 'zotero'
-              : t.view && t.view !== 'search' && VIEWS.includes(t.view)
+              : t.view && VIEWS.includes(t.view)
                 ? t.view
                 : t.docId
                   ? 'doc'
@@ -109,7 +106,7 @@ export function useTabs({ notices }: { notices: NoticesState }) {
     (id: number, f: (tab: Tab) => Partial<Tab>) => setTabState(s => ({ ...s, tabs: s.tabs.map(x => (x.id === id ? { ...x, ...f(x) } : x)) })),
     []
   )
-  const { view, search, roadmap } = tab
+  const { view, roadmap } = tab
   // Papers whose PDF can't be had: they open as text, unless the PDF is asked for again.
   const [noPdf, setNoPdf] = useState<ReadonlySet<string>>(new Set())
   const askedForPdf = useRef(new Set<string>())
@@ -131,7 +128,7 @@ export function useTabs({ notices }: { notices: NoticesState }) {
     [patchTab]
   )
   /**
-   * Shows a workspace view (search, graph, hot papers …) in its own tab: the one already open, or a
+   * Shows a workspace view (arXiv, graph, hot papers …) in its own tab: the one already open, or a
    * new one beside the current tab. A paper is never replaced by it. Returns the tab's id.
    */
   const openView = (v: Exclude<View, 'doc'>): number => {
@@ -157,7 +154,6 @@ export function useTabs({ notices }: { notices: NoticesState }) {
     () => patchTab(activeTab.current, x => (x.paperView === 'pdf' || x.paperView === 'reader' ? {} : { paperView: defaultView() })),
     [patchTab]
   )
-  const setSearchIn = (id: number, f: (prev: SearchState | null) => SearchState | null) => patchTab(id, x => ({ search: f(x.search) }))
   const setRoadmapIn = (id: number, f: (prev: RoadmapState | null) => RoadmapState | null) => patchTab(id, x => ({ roadmap: f(x.roadmap) }))
   // Tabs opened behind the current one since it was picked, so a row of them keeps the order they were started in.
   const backgroundTabs = useRef(new Set<number>())
@@ -317,7 +313,7 @@ export function useTabs({ notices }: { notices: NoticesState }) {
   return {
     activeTab, askedForPdf, backgroundTabs, closeCurrentTab, closeOtherTabs, closeTab, detachTab, focusZoteroTab,
     keepTab, noPdf, openView, paperView, patchTab, pdfNext, pickTab, previewTabsRef, reopenClosedTab, reorderTabs,
-    roadmap, search, setNoPdf, setPaperView, setPreviewTabs, setRoadmapIn, setSearchIn, setSplitDocId,
+    roadmap, setNoPdf, setPaperView, setPreviewTabs, setRoadmapIn, setSplitDocId,
     setSplitOpen, setTabState, setView, showPaper, splitOpen, tab, tabState, tabsRef, togglePin, view, viewRef,
   }
 }

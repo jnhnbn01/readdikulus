@@ -4373,7 +4373,7 @@ pub fn import_item(
 /// The source of a paper whose PDF is here to read but whose text hasn't been read yet.
 pub const UNREAD: &str = "zotero/unread.pdf";
 
-/// Whether only the PDF of a paper is here so far (see [`open_pdf_first`]).
+/// Whether only the PDF of a paper is here so far (see [`open_pdf_first`] and `arxiv::open_pdf_first`).
 pub fn is_unread(doc: &model::Doc) -> bool {
     doc.source == UNREAD && doc.blocks.is_empty()
 }
@@ -4442,7 +4442,14 @@ pub fn read_text(
     if !is_unread(&unread) {
         return Ok(unread.as_ref().clone());
     }
-    let link = library.zotero_link(doc_id).ok_or_else(|| "This paper is not linked to a Zotero item".to_string())?;
+    let Some(link) = library.zotero_link(doc_id) else {
+        // Opened from arXiv, not from Zotero.
+        let id = doc_id.strip_prefix("arxiv-").ok_or_else(|| "This paper is not linked to a Zotero item".to_string())?;
+        let pdf = library.pdf_cache_path(doc_id).and_then(|p| std::fs::read(p).map_err(|e| e.to_string())).ok();
+        let doc = arxiv::fetch_with(&id.replace('_', "/"), pdf.as_deref())?;
+        library.doc_stamp(doc_id)?;
+        return crate::storage::replace_text(library, doc_id, &unread, doc);
+    };
     let html = arxiv_hint
         .and_then(arxiv::parse_id)
         .or_else(|| doi_hint.and_then(arxiv::find_id_in_text))

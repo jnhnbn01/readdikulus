@@ -9,9 +9,10 @@ export function useArxivJobs() {
   jobsRef.current = jobs
   const arxivQueue = useRef<Promise<unknown>>(Promise.resolve())
   const lastArxiv = useRef(0)
+  const textQueue = useRef<Promise<unknown>>(Promise.resolve())
   const working = useMemo<Working>(() => new Set(Object.keys(jobs)), [jobs])
   const busyTabs = new Set(Object.values(jobs).map(j => j.tab))
 
-  return { arxivQueue, busyTabs, jobsRef, lastArxiv, setJobs, working }
+  return { arxivQueue, busyTabs, jobsRef, lastArxiv, setJobs, textQueue, working }
 }
 export type ArxivJobsState = ReturnType<typeof useArxivJobs>

@@ -129,8 +129,8 @@ export function useFinder({
     })
   }, [papers, recentIds, reading])
   const tabLabel = (x: Tab) =>
-    x.view === 'search' && x.search
-      ? t('Search: {query}', { query: x.search.query })
+    x.view === 'arxiv'
+      ? 'arXiv'
       : x.view === 'ai'
         ? t('AI search')
         : x.view === 'hot'
@@ -219,6 +219,7 @@ export function useFinder({
         if (action.id === 'new-tab') newTab()
         else if (action.id === 'reopen-tab') reopenClosedTab()
         else if (action.id === 'ai-survey') setView('ai')
+        else if (action.id === 'arxiv') setView('arxiv')
         else if (action.id === 'hot') setView('hot')
         else if (action.id === 'ranking') setView('ranking')
         else if (action.id === 'graph') setView('graph')

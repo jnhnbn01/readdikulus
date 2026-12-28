@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { AnnotationsPanel } from './Annotations'
 import { SearchIcon } from './AppIcons'
 import type { GlyphName } from './Glyph'
+import { CloseIcon } from './Icons'
 import { OutlinePanel } from './Outline'
 import { PanelTabs } from './PanelTabs'
 import { ViewBoundary } from './ViewBoundary'
@@ -9,7 +11,6 @@ import { api } from './api'
 import { t } from './i18n'
 import type { AnnotationsState } from './useAnnotations'
 import type { DialogsState } from './useDialogs'
-import type { ImportsState } from './useImports'
 import type { NoticesState } from './useNotices'
 import type { PaperState } from './usePaper'
 import type { PaperLoaderState } from './usePaperLoader'
@@ -25,6 +26,42 @@ const SIDE_TABS: { id: SideTab; name: string; icon: GlyphName }[] = [
   { id: 'info', name: 'Info', icon: 'info' },
 ]
 
+/** Searches the Zotero library. It keeps its own text: typing in it must not redraw the whole window. */
+function LibrarySearch({ search, onSearch }: { search: string; onSearch: (query: string) => void }) {
+  const [text, setText] = useState(search)
+  useEffect(() => setText(search), [search])
+  const sent = !!search && text.trim() === search
+  return (
+    <form
+      className="import"
+      onSubmit={e => {
+        e.preventDefault()
+        onSearch(text.trim())
+      }}
+    >
+      <input
+        value={text}
+        onChange={e => {
+          setText(e.target.value)
+          if (!e.target.value.trim() && search) onSearch('')
+        }}
+        placeholder={t('Search Zotero library')}
+        aria-label={t('Search Zotero library')}
+        spellCheck={false}
+      />
+      {sent ? (
+        <button type="button" className="import-search-btn" onClick={() => onSearch('')} title={t('Clear')} aria-label={t('Clear')}>
+          <CloseIcon size={11} />
+        </button>
+      ) : (
+        <button type="submit" className="import-search-btn" title={t('Search')} aria-label={t('Search')}>
+          <SearchIcon />
+        </button>
+      )}
+    </form>
+  )
+}
+
 /** The left sidebar: the paper’s annotations, info or outline, or the library’s collections. */
 export function SideBar({
   notices,
@@ -36,7 +73,6 @@ export function SideBar({
   zotero,
   marks,
   loader,
-  imports,
 }: {
   notices: NoticesState
   library: PapersState
@@ -47,26 +83,24 @@ export function SideBar({
   zotero: ZoteroLibraryState
   marks: AnnotationsState
   loader: PaperLoaderState
-  imports: ImportsState
 }) {
-  const { annSyncError, annSyncNotice, annSyncing, busy } = notices
+  const { annSyncError, annSyncNotice, annSyncing } = notices
   const { refreshList, setPapers, setRecentIds } = library
-  const { focusZoteroTab, search, setTabState, setView, showPaper, tab, view } = tabs
+  const { focusZoteroTab, setTabState, showPaper, tab, view } = tabs
   const { crumbPath, doc, jumpToBlock, mode, outline, refreshActiveTranslations, setDoc, setJumpTo } = paper
   const { pickSideTab, resizeSide, setSideW, sideHidden, sideTab } = sides
   const { setSettingsTab } = dialogs
   const {
     activeTags, allZoteroItems, handleDeleteSavedSearch, handleDeleteTag, handleDropPapers, handleRenameTag,
     handleSetTagColor, handleToggleTag, localOnly, offlineQueue, savedSearches, selectedZoteroCol,
-    setAllZoteroItems, setSelectedZoteroCol, setZoteroCols, setZoteroRefresh, tagColors, zoteroCols,
-    zoteroColsLoading, zoteroConfig, zoteroConnected,
+    setAllZoteroItems, setSelectedZoteroCol, setZoteroCols, setZoteroRefresh, setZoteroSearch, tagColors, zoteroCols,
+    zoteroColsLoading, zoteroConfig, zoteroConnected, zoteroSearch,
   } = zotero
   const {
     annotations, createAnnotation, deleteAnnotation, exportStudyNote, selectedAnnId, setSelectedAnnId,
     syncAnnotations, updateAnnotation, zoteroLink,
   } = marks
   const { open } = loader
-  const { importField, importText, submitArxiv } = imports
 
   return (
     <>
@@ -145,34 +179,18 @@ export function SideBar({
           <OutlinePanel items={outline} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpToBlock} />
         ) : (
         <>
-        <form className="import" noValidate onSubmit={submitArxiv}>
-          <input
-            ref={importField}
-            defaultValue={importText.current}
-            required
-            onChange={e => {
-              importText.current = e.target.value
+        {zoteroConnected && (
+          <LibrarySearch
+            search={zoteroSearch}
+            onSearch={query => {
+              setZoteroSearch(query)
+              // The whole library is searched; picking a collection afterwards narrows it.
+              if (query) {
+                setSelectedZoteroCol(null)
+                focusZoteroTab()
+              }
             }}
-            placeholder={t('Search arXiv · ID · URL')}
-            spellCheck={false}
-            disabled={!!busy}
-            aria-label={t('arXiv search, ID or URL')}
           />
-          <button
-            type="submit"
-            className="import-search-btn"
-            disabled={!!busy}
-            title={t('Search')}
-            aria-label={t('Search')}
-          >
-            <SearchIcon />
-          </button>
-        </form>
-        {search && (
-          <button className={`search-tab${view === 'search' ? ' active' : ''}`} onClick={() => setView('search')}>
-            <span className="t">{t('Search: {query}', { query: search.query })}</span>
-            <span className="n">{search.loading && !search.hits.length ? '…' : search.total.toLocaleString()}</span>
-          </button>
         )}
         <ZoteroCollectionsNav
           localOnlyCount={localOnly.length}

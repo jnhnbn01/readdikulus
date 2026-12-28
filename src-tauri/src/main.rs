@@ -131,7 +131,7 @@ fn main() {
             openpaper::commands::library_set_folders,
             openpaper::commands::open_arxiv,
             openpaper::commands::open_pdf,
-            openpaper::commands::arxiv_search,
+            openpaper::commands::arxiv_papers,
             openpaper::commands::ai_recommend,
             openpaper::commands::llm_status,
             openpaper::commands::llm_statuses,

@@ -1978,6 +1978,8 @@ export function ZoteroLibrary({
   onSaveSearch,
   onDeleteSavedSearch,
   onComparePapers,
+  search: activeQuery,
+  onSearch: setActiveQuery,
   onForceRefreshAll,
   onMergedDuplicates,
   renderLocalOnly,
@@ -2008,6 +2010,9 @@ export function ZoteroLibrary({
   onSaveSearch: (search: SavedSearch) => void
   onDeleteSavedSearch: (id: string) => void
   onComparePapers?: (items: ZoteroItem[]) => void
+  /** Shared with the search field of the sidebar. */
+  search: string
+  onSearch: (query: string) => void
   onForceRefreshAll?: () => Promise<void> | void
   onMergedDuplicates?: (primary: ZoteroItem, trashKeys: string[]) => void
   /** Renders the "Not in Zotero" view (papers kept only on this Mac). */
@@ -2017,8 +2022,8 @@ export function ZoteroLibrary({
   loadZoteroDiskCache()
   const connected = !!config?.keyHint && !!config.settings.userId
   const userId = config?.settings.userId ?? ''
-  const [query, setQuery] = useState('')
-  const [activeQuery, setActiveQuery] = useState('')
+  const [query, setQuery] = useState(activeQuery)
+  useEffect(() => setQuery(activeQuery), [activeQuery])
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [yearMin, setYearMin] = useState('')
   const [yearMax, setYearMax] = useState('')
@@ -2089,7 +2094,7 @@ export function ZoteroLibrary({
   const hasLocalFilters = activeTags.length > 0 || !!yearMin.trim() || !!yearMax.trim() || readFilter !== 'all'
 
   const initialCache =
-    connected && !isSmart ? zoteroMemCache.get(zoteroCacheKey(userId, selectedCol, '')) : undefined
+    connected && !isSmart ? zoteroMemCache.get(zoteroCacheKey(userId, selectedCol, activeQuery)) : undefined
   const [items, setItems] = useState<ZoteroItem[]>(() => initialCache?.items ?? [])
   const [total, setTotal] = useState(() => initialCache?.total ?? 0)
   const [loading, setLoading] = useState(false)

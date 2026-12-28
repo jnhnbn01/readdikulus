@@ -194,10 +194,8 @@ fn try_html(http: &reqwest::blocking::Client, id: &str, attempts: u32) -> Option
     let html = String::from_utf8_lossy(&bytes).into_owned();
     let mut builder = std::panic::catch_unwind(move || parse_html(&html, &base)).ok().flatten()?;
     if builder.title.trim().is_empty() {
-        // Some renderings have no title element; the API has it.
-        if let Ok(hit) = crate::search::lookup(&[id.to_string()]) {
-            builder.title = hit.into_iter().next().map(|h| h.title).unwrap_or_default();
-        }
+        // Some renderings have no title element; the abstract page has it.
+        builder.title = title_of(http, id).unwrap_or_default();
     }
     if builder.title.trim().is_empty() {
         builder.title = format!("arXiv:{id}");
@@ -205,12 +203,59 @@ fn try_html(http: &reqwest::blocking::Client, id: &str, attempts: u32) -> Option
     Some(builder.finish(doc_id, &format!("arXiv:{id}")))
 }
 
+/// The title on the paper's abstract page. The search API has it too, but is often too busy to answer.
+fn title_of(http: &reqwest::blocking::Client, id: &str) -> Option<String> {
+    let resp = http.get(format!("https://arxiv.org/abs/{id}")).timeout(Duration::from_secs(10)).send().ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    title_on_page(&String::from_utf8_lossy(&read_capped(resp, MAX_HTML).ok()?))
+}
+
+fn title_on_page(html: &str) -> Option<String> {
+    let sel = Selector::parse("meta[name='citation_title']").unwrap();
+    let page = Html::parse_document(html);
+    let title = page.select(&sel).next()?.value().attr("content")?;
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty()).then_some(title)
+}
+
+/// Opens an arXiv paper for reading at once: its PDF and title and nothing more, so the pages show
+/// while `zotero::read_text` gets the text, figures and references. A paper that is here already is
+/// opened as it is. `None` when there is no PDF to show; then the paper is fetched as a whole.
+pub fn open_pdf_first(library: &crate::library::Library, id: &str, title: Option<&str>) -> Option<crate::library::Meta> {
+    let doc_id = format!("arxiv-{}", id.replace('/', "_"));
+    if let Some(meta) = library.meta(&doc_id) {
+        return Some(meta);
+    }
+    let http = client();
+    let known = title.map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    let (bytes, title) = std::thread::scope(|scope| {
+        let title = scope.spawn(|| known.or_else(|| title_of(&http, id)));
+        (download_pdf(&http, id), title.join().ok().flatten())
+    });
+    std::fs::write(library.pdf_cache_path(&doc_id).ok()?, bytes.ok()?).ok()?;
+    library
+        .save(&Doc {
+            id: doc_id,
+            title: title.unwrap_or_else(|| format!("arXiv:{id}")),
+            source: crate::zotero::UNREAD.to_string(),
+            blocks: Vec::new(),
+            math: Vec::new(),
+            anchors: HashMap::new(),
+            reader: 0,
+            pictures: false,
+        })
+        .ok()
+}
+
 /// Adds images and repairs missing figures/references; never fails the import.
-fn finish_html(http: &reqwest::blocking::Client, id: &str, doc: &mut Doc) {
+/// `pdf` is the paper's PDF when it is here already.
+fn finish_html(http: &reqwest::blocking::Client, id: &str, doc: &mut Doc, pdf: Option<&[u8]>) {
     let backup = doc.clone();
     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         embed_images(http, doc);
-        repair_missing_figures_from_arxiv_pdf(http, id, doc);
+        repair_missing_figures_from_arxiv_pdf(http, id, doc, pdf);
     }))
     .is_ok();
     if !ok {
@@ -222,8 +267,7 @@ fn finish_html(http: &reqwest::blocking::Client, id: &str, doc: &mut Doc) {
     });
 }
 
-fn try_pdf(http: &reqwest::blocking::Client, id: &str) -> Result<Doc, String> {
-    let doc_id = format!("arxiv-{}", id.replace('/', "_"));
+fn download_pdf(http: &reqwest::blocking::Client, id: &str) -> Result<Vec<u8>, String> {
     let resp = get_retry(http, &format!("https://arxiv.org/pdf/{id}"), 3)?;
     let code = resp.status().as_u16();
     if code == 404 || code == 410 {
@@ -237,7 +281,15 @@ fn try_pdf(http: &reqwest::blocking::Client, id: &str) -> Result<Doc, String> {
         // arXiv serves a holding page while a fresh submission's PDF is still being built.
         return Err(format!("arXiv hasn't made the PDF for {id} available yet. Try again in a minute"));
     }
-    let mut builder = crate::pdf::parse(&bytes)?;
+    Ok(bytes)
+}
+
+fn try_pdf(http: &reqwest::blocking::Client, id: &str, pdf: Option<&[u8]>) -> Result<Doc, String> {
+    let doc_id = format!("arxiv-{}", id.replace('/', "_"));
+    let mut builder = match pdf {
+        Some(bytes) => crate::pdf::parse(bytes)?,
+        None => crate::pdf::parse(&download_pdf(http, id)?)?,
+    };
     if builder.title.trim().is_empty() {
         builder.title = format!("arXiv:{id}");
     }
@@ -258,7 +310,7 @@ pub fn fetch_html_only(id: &str) -> Option<Doc> {
         .build()
         .ok()?;
     let mut doc = try_html(&http, id, 2)?;
-    finish_html(&http, id, &mut doc);
+    finish_html(&http, id, &mut doc, None);
     Some(doc)
 }
 
@@ -266,23 +318,28 @@ pub fn fetch_html_only(id: &str) -> Option<Doc> {
 /// rendering (a failed conversion that kept little more than the abstract) is compared with the
 /// PDF and the fuller one is kept; if the PDF can't be read either, the HTML is still used.
 pub fn fetch(id: &str) -> Result<Doc, String> {
+    fetch_with(id, None)
+}
+
+/// Same as [`fetch`], with the paper's PDF when it was downloaded before.
+pub fn fetch_with(id: &str, pdf: Option<&[u8]>) -> Result<Doc, String> {
     let http = client();
     let html = try_html(&http, id, 3);
     if let Some(mut doc) = html.clone().filter(|d| prose_chars(d) >= THIN_HTML_CHARS) {
-        finish_html(&http, id, &mut doc);
+        finish_html(&http, id, &mut doc, pdf);
         return Ok(doc);
     }
-    match try_pdf(&http, id) {
+    match try_pdf(&http, id, pdf) {
         Ok(pdf_doc) => match html {
             Some(mut h) if prose_chars(&h) * 2 >= prose_chars(&pdf_doc) => {
-                finish_html(&http, id, &mut h);
+                finish_html(&http, id, &mut h, pdf);
                 Ok(h)
             }
             _ => Ok(pdf_doc),
         },
         Err(err) => match html {
             Some(mut h) => {
-                finish_html(&http, id, &mut h);
+                finish_html(&http, id, &mut h, pdf);
                 Ok(h)
             }
             None => Err(err),
@@ -1461,6 +1518,7 @@ fn repair_missing_figures_from_arxiv_pdf(
     http: &reqwest::blocking::Client,
     id: &str,
     doc: &mut Doc,
+    pdf: Option<&[u8]>,
 ) {
     let needs_fig_repair = doc.blocks.iter().any(|b| {
         matches!(
@@ -1475,20 +1533,18 @@ fn repair_missing_figures_from_arxiv_pdf(
     if !needs_fig_repair && !needs_ref_repair {
         return;
     }
-    let pdf_url = format!("https://arxiv.org/pdf/{id}.pdf");
-    let Ok(resp) = http.get(&pdf_url).timeout(Duration::from_secs(30)).send() else {
+    let downloaded = || {
+        let resp = http.get(format!("https://arxiv.org/pdf/{id}.pdf")).timeout(Duration::from_secs(30)).send().ok()?;
+        read_capped(resp.error_for_status().ok()?, MAX_PDF).ok()
+    };
+    let Some(pdf_bytes) = pdf.map(|b| b.to_vec()).or_else(downloaded) else {
         return;
     };
-    if !resp.status().is_success() {
-        return;
+    if needs_fig_repair {
+        repair_missing_figures_from_pdf(doc, &pdf_bytes);
     }
-    if let Ok(pdf_bytes) = read_capped(resp, MAX_PDF) {
-        if needs_fig_repair {
-            repair_missing_figures_from_pdf(doc, &pdf_bytes);
-        }
-        if needs_ref_repair {
-            repair_missing_references_from_pdf(doc, &pdf_bytes);
-        }
+    if needs_ref_repair {
+        repair_missing_references_from_pdf(doc, &pdf_bytes);
     }
 }
 
@@ -1514,6 +1570,14 @@ mod tests {
         assert!(title_is_on_page("GR00T 2: Scaling Robot Foundation Models for Dexterity", page));
         assert!(title_is_on_page("Scaling Robot Foundation Models ⟦M0⟧", page));
         assert!(!title_is_on_page("A Vision-Language-Action Flow Model for General Robot Control", page));
+    }
+
+    #[test]
+    fn the_title_comes_from_the_abstract_page() {
+        let page = r#"<html><head><meta name="citation_title" content="Attention &amp;
+  Friends" /></head></html>"#;
+        assert_eq!(title_on_page(page).as_deref(), Some("Attention & Friends"));
+        assert_eq!(title_on_page("<html></html>"), None);
     }
 
     #[test]
@@ -1785,5 +1849,38 @@ mod tests {
         assert!(doc.anchors.contains_key("S6"));
         assert!(doc.anchors.contains_key("bib.bib1"));
         assert_ne!(doc.anchors.get("S5.tab1"), doc.anchors.get("S6"));
+    }
+
+    #[test]
+    fn a_paper_that_is_here_opens_without_asking_arxiv() {
+        let root = std::env::temp_dir().join(format!("readdikulus-here-{}", std::process::id()));
+        let library = crate::library::Library::open(root.clone()).unwrap();
+        assert!(library.meta("arxiv-hep-th_9901001").is_none());
+        let doc = parse_html(r#"<article class="ltx_document"><h1 class="ltx_title ltx_title_document">Here</h1><div class="ltx_para"><p class="ltx_p">Some text.</p></div></article>"#, &Url::parse("https://arxiv.org/html/x").unwrap())
+            .unwrap()
+            .finish("arxiv-hep-th_9901001".into(), "arXiv:hep-th/9901001");
+        library.save(&doc).unwrap();
+        let meta = open_pdf_first(&library, "hep-th/9901001", Some("Another title")).unwrap();
+        assert_eq!((meta.id.as_str(), meta.title.as_str()), ("arxiv-hep-th_9901001", "Here"));
+        assert!(!library.pdf_cache_path(&meta.id).unwrap().exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Times opening papers: `cargo test --release --lib live_open_times -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_open_times() {
+        let root = std::env::temp_dir().join(format!("readdikulus-open-{}", std::process::id()));
+        let library = crate::library::Library::open(root.clone()).unwrap();
+        for id in ["2612.39780", "1706.03762", "2612.39779", "2303.08774"] {
+            let t = std::time::Instant::now();
+            let meta = open_pdf_first(&library, id, None).unwrap();
+            let shown = t.elapsed();
+            let pdf = std::fs::read(library.pdf_cache_path(&meta.id).unwrap()).unwrap();
+            let t = std::time::Instant::now();
+            let doc = fetch_with(id, Some(&pdf)).unwrap();
+            println!("{id}: pages {shown:?}, text {:?} ({} blocks, {}) {}", t.elapsed(), doc.blocks.len(), doc.source, meta.title);
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 }
