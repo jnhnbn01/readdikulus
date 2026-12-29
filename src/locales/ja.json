@@ -1292,7 +1292,6 @@
   "Go to section, figure, table or equation": "節・図・表・数式へ移動",
   "Keep a preview tab open": "プレビュータブを残す",
   "Keep open": "開いたままにする",
-  "Layout": "レイアウト",
   "Layout name": "レイアウト名",
   "Layout presets": "レイアウトプリセット",
   "Layout: Compare": "レイアウト：比較",
@@ -1629,5 +1628,12 @@
   "Remove from the list": "リストから外す",
   "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "この論文の上に浮かべた図、表、数式、ページの一部がここに並びます。ポップアップを閉じてもリストには残ります。",
   "Years": "年",
-  "{n} years": "直近 {n} 年"
+  "{n} years": "直近 {n} 年",
+  "Popups of this paper": "この論文のポップアップ",
+  "Open in the sidebar": "サイドバーで開く",
+  "Height": "高さ",
+  "Apply": "適用",
+  "No collections yet": "コレクションはまだありません",
+  "Changed the collections of {n} papers": "{n} 件の論文のコレクションを変更しました",
+  "More": "その他"
 }

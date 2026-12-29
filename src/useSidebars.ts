@@ -163,10 +163,8 @@ export function useSidebars({
   const [chatOpen, setChatOpen] = useState(false)
   /** Where the dock holds the PDF view's page and zoom controls. */
   const [pdfControls, setPdfControls] = useState<HTMLElement | null>(null)
-  const [pdfControlsR, setPdfControlsR] = useState<HTMLElement | null>(null)
-  /** Where each paper's own tools go in split view: the header above it. */
-  const [paneTools, setPaneTools] = useState<HTMLElement | null>(null)
-  const [paneToolsR, setPaneToolsR] = useState<HTMLElement | null>(null)
+  /** And its tool for cutting out a part of the page, which is with what helps reading on. */
+  const [cutSlot, setCutSlot] = useState<HTMLElement | null>(null)
   const [rightTab, setRightTab] = useState<RightTab>('translation')
   const rightShown = view === 'doc' && !!doc && (inPdf ? rightOpen : chatOpen)
   const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'guide', 'code', 'note'] : inSplit ? ['ai', 'note'] : ['ai', 'guide', 'code', 'note']
@@ -231,10 +229,9 @@ export function useSidebars({
   const rightPanelsW = rightShown ? trWShown : 0
 
   return {
-    aiSide, annOpen, app, codeLinked, dockChat, fold, folded, openAid, openNotesRef, openSideChat, paneTools,
-    paneToolsR, paperW, pdfControls, pdfControlsR, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
-    rightShown, rightTabNow, rightTabs, setAnnOpen, setFolded, setPaneTools, setPaneToolsR, setPdfControls,
-    setPdfControlsR, setRightTab, setSideW, setTrSideW, showRight, showSidebar, sideHidden, sideTab, sideWNow,
+    aiSide, annOpen, app, codeLinked, cutSlot, dockChat, fold, folded, openAid, openNotesRef, openSideChat,     paperW, pdfControls, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
+    rightShown, rightTabNow, rightTabs, setAnnOpen, setCutSlot, setFolded, setPdfControls,
+    setRightTab, setSideW, setTrSideW, showRight, showSidebar, sideHidden, sideTab, sideWNow,
     toggleTranslationSide, trSide,
   }
 }

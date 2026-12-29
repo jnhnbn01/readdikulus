@@ -1292,7 +1292,6 @@
   "Go to section, figure, table or equation": "跳转到章节、图、表或公式",
   "Keep a preview tab open": "保留预览标签页",
   "Keep open": "保持打开",
-  "Layout": "布局",
   "Layout name": "布局名称",
   "Layout presets": "布局预设",
   "Layout: Compare": "布局：对比",
@@ -1629,5 +1628,12 @@
   "Remove from the list": "从列表中移除",
   "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "在这篇论文上显示过的图、表、公式和页面区域会列在这里。关闭浮窗后仍会保留在列表中。",
   "Years": "年份",
-  "{n} years": "近 {n} 年"
+  "{n} years": "近 {n} 年",
+  "Popups of this paper": "这篇论文的浮窗",
+  "Open in the sidebar": "在侧边栏中打开",
+  "Height": "高度",
+  "Apply": "应用",
+  "No collections yet": "还没有分类",
+  "Changed the collections of {n} papers": "已更改 {n} 篇论文的分类",
+  "More": "更多"
 }

@@ -24,6 +24,7 @@ import {
   type CitekeyFormat,
   type CiteStyle,
 } from './citations'
+import { BatchCollections } from './BatchCollections'
 import { enqueueOfflineOp, inOrder, isNetworkError, laterEdit, newZoteroKey, queuedElsewhere } from './offlineQueue'
 import {
   TAG_COLORS,
@@ -533,11 +534,14 @@ function buildCollectionTree(list: ZoteroCollection[]): {
 export function CollapsibleCollectionPicker({
   collections,
   selected,
+  mixed,
   onToggle,
   emptyLabel,
 }: {
   collections: ZoteroCollection[]
   selected: Set<string>
+  /** Shown with a dash: neither checked nor not. */
+  mixed?: Set<string>
   onToggle: (key: string) => void
   emptyLabel?: string
 }) {
@@ -545,7 +549,7 @@ export function CollapsibleCollectionPicker({
   const { nodes, parentOf } = useMemo(() => buildCollectionTree(collections), [collections])
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     const init = new Set<string>()
-    for (const k of selected) {
+    for (const k of [...selected, ...(mixed ?? [])]) {
       let cur = parentOf.get(k) ?? null
       while (cur) {
         init.add(cur)
@@ -603,6 +607,9 @@ export function CollapsibleCollectionPicker({
             <input
               type="checkbox"
               checked={selected.has(c.key)}
+              ref={el => {
+                if (el) el.indeterminate = !!mixed?.has(c.key)
+              }}
               onChange={() => onToggle(c.key)}
             />
             <span>{c.name}</span>
@@ -2115,7 +2122,6 @@ export function ZoteroLibrary({
   const lastRefresh = useRef(refreshToken)
 
   const byId = useMemo(() => new Map(papers.map(p => [p.id, p])), [papers])
-  const colTree = useMemo(() => buildCollectionTree(collections).nodes, [collections])
   const colNameByKey = useMemo(() => new Map(collections.map(c => [c.key, c.name])), [collections])
   const duplicateGroups = useMemo(
     () => (isDuplicates ? findDuplicateGroups(allItems) : []),
@@ -2517,6 +2523,35 @@ export function ZoteroLibrary({
         setError(errorText(e))
       }
     } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  /** One change to Zotero takes one collection to add and one to remove. */
+  const runBatchCollections = async (add: string[], remove: string[]) => {
+    const keys = [...selectedKeys]
+    if (!keys.length || batchBusy) return
+    setBatchBusy(true)
+    setError(null)
+    let offline = false
+    try {
+      for (let i = 0; i < Math.max(add.length, remove.length); i++) {
+        const input = { itemKeys: keys, addCollection: add[i] ?? null, removeCollection: remove[i] ?? null }
+        try {
+          onBatchMutated?.(await inOrder(() => api.zoteroBatchModify(input)))
+        } catch (e) {
+          if (!isNetworkError(e)) throw e
+          enqueueOfflineOp({ kind: 'batchModify', input })
+          offline = true
+        }
+      }
+      setBatchMenu(null)
+      setSelectedKeys(new Set())
+      showToast(offline ? t('Saved offline — will sync when reconnected') : t('Changed the collections of {n} papers', { n: keys.length }))
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      zoteroMemCache.clear()
       setBatchBusy(false)
     }
   }
@@ -3322,58 +3357,9 @@ export function ZoteroLibrary({
               onClick={() => setBatchMenu(cur => (cur === 'col' ? null : 'col'))} title={t('Collection')} aria-label={t('Collection')}><Glyph name="folder" />
 <ChevronDownIcon size={11} /></button>
             {batchMenu === 'col' && (
-              <div className="zotero-batch-pop">
-                {selectedCol && !isSpecialView(selectedCol) && (
-                  <>
-                    <button
-                      type="button"
-                      className="zotero-batch-pop-item"
-                      onClick={() =>
-                        void runBatchModify(
-                          { removeCollection: selectedCol },
-                          t('Removed {n} papers from collection', { n: selectedKeys.size })
-                        )
-                      }
-                    >
-                      {t('Remove from current collection')}
-                    </button>
-                    <div className="zotero-cite-sep" />
-                  </>
-                )}
-                <div className="zotero-cite-pop-head">{t('Add to collection')}</div>
-                <div className="zotero-batch-col-scroll">
-                  {colTree.map(c => (
-                    <div key={c.key} className="zotero-batch-col-row" style={{ paddingLeft: `${8 + c.depth * 12}px` }}>
-                      <button
-                        type="button"
-                        className="zotero-batch-pop-item"
-                        onClick={() =>
-                          void runBatchModify(
-                            { addCollection: c.key },
-                            t('Added {n} papers to “{name}”', { n: selectedKeys.size, name: c.name })
-                          )
-                        }
-                      >
-                        {c.name}
-                      </button>
-                      {selectedCol && !isSpecialView(selectedCol) && selectedCol !== c.key && (
-                        <button
-                          type="button"
-                          className="zotero-batch-move-btn"
-                          onClick={() =>
-                            void runBatchModify(
-                              { addCollection: c.key, removeCollection: selectedCol },
-                              t('Moved {n} papers to “{name}”', { n: selectedKeys.size, name: c.name })
-                            )
-                          }
-                          title={t('Move here')}
-                        >
-                          {t('Move')}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+              <div className="zotero-batch-pop with-cols">
+                <div className="zotero-cite-pop-head">{t('Collections')}</div>
+                <BatchCollections collections={collections} items={selectedItems} busy={batchBusy} onApply={(add, remove) => void runBatchCollections(add, remove)} />
               </div>
             )}
           </div>

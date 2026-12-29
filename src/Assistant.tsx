@@ -7,6 +7,7 @@ import { QUICK_COLORS } from './Annotations'
 import { Logo, type LogoId } from './logos'
 import { RichMarkdown } from './RichMarkdown'
 import { CheckIcon, CloseIcon, TranslateIcon } from './Icons'
+import { useCardHeight } from './cardHeight'
 import { t, useT } from './i18n'
 import { copyText } from './clipboard'
 import { OPEN_SOURCE_EVENT, useLibraryMode } from './libraryMode'
@@ -852,6 +853,7 @@ export function DockAssistantChat({
   const last = messages[messages.length - 1]
   const waiting = loading && !(last?.role === 'assistant' && last.streaming)
   const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
+  const { style, grip } = useCardHeight('readdikulus.dockChatHeight', null)
 
   useEffect(() => {
     const el = log.current
@@ -864,7 +866,8 @@ export function DockAssistantChat({
   if (!open || (messages.length === 0 && !loading)) return null
 
   return (
-    <div className={`dock-chat${wide ? ' wide' : ''}`} role="dialog" aria-label={t('Ask AI')}>
+    <div className={`dock-chat${wide ? ' wide' : ''}`} role="dialog" aria-label={t('Ask AI')} style={style}>
+      {grip}
       <header className="asst-head">
         <span className="asst-title"><Logo id={modelLogoId} size={15} /> {t('Ask AI')}</span>
         {docTitle ? <span className="asst-chip" title={docTitle} lang="en">{docTitle}</span> : <span className="asst-gap" />}

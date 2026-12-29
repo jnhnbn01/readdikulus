@@ -1292,7 +1292,6 @@
   "Go to section, figure, table or equation": "ui",
   "Keep a preview tab open": "ui",
   "Keep open": "ui",
-  "Layout": "ui",
   "Layout name": "ui",
   "Layout presets": "ui",
   "Layout: Compare": "ui",
@@ -1629,5 +1628,12 @@
   "Remove from the list": "ui",
   "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "ui",
   "Years": "ui",
-  "{n} years": "ui"
+  "{n} years": "ui",
+  "Popups of this paper": "ui",
+  "Open in the sidebar": "ui",
+  "Height": "ui",
+  "Apply": "ui",
+  "No collections yet": "ui",
+  "Changed the collections of {n} papers": "ui",
+  "More": "ui"
 }

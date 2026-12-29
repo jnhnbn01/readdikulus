@@ -1,7 +1,8 @@
-import { createPortal } from 'react-dom'
+import { useState } from 'react'
 import { BibtexIcon, BilingualIcon, PaperViewIcon, RefreshIcon, SplitPaneIcon } from './AppIcons'
 import { DockAssistantBar, DockAssistantChat } from './Assistant'
 import { DockScroll } from './DockScroll'
+import { PiecesDock } from './PiecesDock'
 import { CompareIcon, TranslateIcon } from './Icons'
 import { Glyph } from './Glyph'
 import { StartMenu } from './StartMenu'
@@ -53,6 +54,7 @@ export function PaperDock({
   dock,
   opener,
   survey,
+  pieces,
 }: {
   notices: NoticesState
   tabs: TabsState
@@ -71,15 +73,17 @@ export function PaperDock({
   dock: DockMenusState
   opener: OpenPapersState
   survey: SurveyState
+  /** The paper whose popups are listed, and how to show a place in it. */
+  pieces: { docId: string; onGoTo: (docId: string, from: string) => void }
 }) {
   const { annSyncing } = notices
   const { askedForPdf, paperView, roadmap, setNoPdf, setPaperView, showPaper, view } = tabs
-  const { langCode } = language
+  const { lang, langCode } = language
   const { doc, mode, otherHas, remaining, setJumpTo, status, translated } = paper
   const { cols, setCols } = textLook
   const { anchored, endAnchor, inPdf, inSplit, pdfPane, secondary, setSplitColsL, setSplitPdf, splitColsL, splitHasPdf, splitPdf, startAnchor, toggleSplit } = split
   const { assistant } = assist
-  const { openSideChat, paneTools, paneToolsR, paperW, rightPanelsW, setPdfControls, toggleTranslationSide, trSide } = sides
+  const { fold, openSideChat, paperW, pickSideTab, rightPanelsW, setCutSlot, setPdfControls, toggleTranslationSide, trSide } = sides
   const { activeLogo } = models
   const { setComparePapers } = dialogs
   const { keeper, textPens } = marking
@@ -89,6 +93,7 @@ export function PaperDock({
     readerDockMorph, setDockPop, toggleDockPop,
   } = dock
   const { showRoadmap } = survey
+  const [piecesOpen, setPiecesOpen] = useState(false)
   if (view !== 'doc' || !doc) return null
 
   const inReader = paperView === 'reader'
@@ -156,7 +161,13 @@ export function PaperDock({
   }
 
   const dockMenu = (side: 'left' | 'right') =>
-    dockPop?.kind === 'refresh' ? (
+    dockPop?.kind === 'more' ? (
+      <div className="dock-more-pop">
+        <DockRefreshMenu side={side} notices={notices} paper={paper} split={split} dialogs={dialogs} marks={marks} loader={loader} dock={dock} />
+        <div className="dock-refresh-sep" />
+        <DockCiteMenu side={side} notices={notices} paper={paper} split={split} zotero={zotero} marks={marks} dock={dock} opener={opener} />
+      </div>
+    ) : dockPop?.kind === 'refresh' ? (
       <DockRefreshMenu side={side} notices={notices} paper={paper} split={split} dialogs={dialogs} marks={marks} loader={loader} dock={dock} />
     ) : (
       <DockCiteMenu side={side} notices={notices} paper={paper} split={split} zotero={zotero} marks={marks} dock={dock} opener={opener} />
@@ -197,63 +208,13 @@ export function PaperDock({
     }
   }
   const stateLabel = (s: 'en' | 'plain' | 'easy', side: 'left' | 'right') => (s === 'en' ? (splitHasPdf[side] ? 'PDF' : 'EN') : s === 'plain' ? langCode : t('Easy'))
-  /** Below the right end of a pane's bar, as far as the window has room for it. */
-  const underBar = (tools: HTMLElement | null): React.CSSProperties => {
-    const r = tools?.closest('.split-sec-head')?.getBoundingClientRect()
-    return r ? { top: r.bottom + 4, right: Math.max(8, Math.min(window.innerWidth - r.right + 10, window.innerWidth - 300)) } : {}
-  }
-  const sideTools = (side: 'left' | 'right') => {
-    const state = side === 'left' ? leftState : rightState
-    const missing = side === 'right' && !secondary.doc
-    const spinning = side === 'left' ? refreshSpinningL : refreshSpinningR
-    const refreshTitle = side === 'left' ? refreshTitleL : refreshTitleR
-    const citeTitle = side === 'left' ? t('Left paper: copy citation') : t('Right paper: copy citation')
-    return (
-      <>
-        {inPaper && (
-          <button
-            type="button"
-            disabled={missing}
-            className={`dock-side-state st-${state}`}
-            onClick={side === 'left' ? cycleLeft : cycleRight}
-            title={side === 'left' ? t('Left panel: Original → Translation → Easy') : t('Right panel: Original → Translation → Easy')}
-          >
-            {stateLabel(state, side)}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={missing}
-          className={`ann-icon-btn dock-refresh-btn dock-pop-trigger${spinning ? ' spinning' : ''}${dockPop?.kind === 'refresh' && dockPop.side === side ? ' active' : ''}`}
-          onClick={e => handleRefreshClick(side, e.currentTarget)}
-          aria-expanded={hasRefreshMenu ? dockPop?.kind === 'refresh' && dockPop.side === side : undefined}
-          title={refreshTitle}
-          aria-label={refreshTitle}
-        >
-          <RefreshIcon size={14} />
-        </button>
-        <button
-          type="button"
-          disabled={missing}
-          className={`ann-icon-btn dock-cite-btn dock-pop-trigger${dockPop?.kind === 'cite' && dockPop.side === side ? ' active' : ''}`}
-          onClick={e => toggleDockPop('cite', side, e.currentTarget)}
-          aria-expanded={dockPop?.kind === 'cite' && dockPop.side === side}
-          title={citeTitle}
-          aria-label={citeTitle}
-        >
-          <BibtexIcon size={15} />
-        </button>
-        {/* Outside the bar, which scrolls and would cut it off. */}
-        {dockPop?.side === side &&
-          createPortal(
-            <div ref={dockPopRef} className="split-pop" style={underBar(side === 'left' ? paneTools : paneToolsR)}>
-              {dockMenu(side)}
-            </div>,
-            document.body
-          )}
-      </>
-    )
-  }
+  /** What the dock works on: in split view the paper that was picked. */
+  const { side } = split
+  const pdfHere = inPdf || (inSplit && pdfPane[side])
+  const textHere = inSplit ? split.textPane[side] : inReader
+  const spinning = side === 'left' ? refreshSpinningL : refreshSpinningR
+  const refreshTitle = side === 'left' ? refreshTitleL : refreshTitleR
+  const state = side === 'left' ? leftState : rightState
 
   const chatTitle =
     inSplit && secondary.doc ? `${doc.title} + ${secondary.doc.title}` : doc.title
@@ -282,22 +243,81 @@ export function PaperDock({
           )
         })}
       </div>
+      <span className="dock-sep" aria-hidden="true" />
       <button
         type="button"
         className={`dock-btn dock-icon-btn dock-split-btn${inSplit ? ' on' : ''}`}
         aria-pressed={inSplit}
-        onClick={toggleSplit}
+        onClick={() => {
+          if (anchored) endAnchor('held')
+          toggleSplit()
+        }}
         title={inSplit ? t('Close split view ({shortcut})', { shortcut: shortcut('\\') }) : t('Split view: compare two papers ({shortcut})', { shortcut: shortcut('\\') })}
         aria-label={t('Toggle split view')}
       >
         <SplitPaneIcon />
       </button>
+      <button
+        type="button"
+        className={`dock-btn dock-icon-btn dock-split-btn${anchored ? ' on' : ''}`}
+        aria-pressed={anchored}
+        // It holds a place in a PDF.
+        disabled={!inPdf && !splitHasPdf.left}
+        onClick={() => {
+          if (anchored) return endAnchor('held')
+          if (inSplit) toggleSplit()
+          startAnchor()
+        }}
+        title={anchored ? t('Close Anchor View and go on at the place held on the left') : t('Anchor View: hold this place and look around the paper beside it')}
+        aria-label="Anchor View"
+      >
+        <Glyph name="anchorView" size={16} />
+      </button>
     </>
+  )
+  const piecesButton = inPaper && (
+    <button
+      type="button"
+      className={`dock-btn dock-icon-btn${piecesOpen ? ' active' : ''}`}
+      aria-pressed={piecesOpen}
+      aria-label="Popups"
+      title={t('Popups of this paper')}
+      onClick={() => {
+        setDockPop(null)
+        setPiecesOpen(!piecesOpen)
+      }}
+    >
+      <Glyph name="float" size={16} />
+    </button>
+  )
+  /** What is not needed while reading: refreshing, and citing. */
+  const moreButton = (
+    <button
+      type="button"
+      className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${spinning ? ' spinning' : ''}${dockPop?.kind === 'more' ? ' active' : ''}${bibtexState === 'copied' || copiedCiteStyle ? ' copied' : ''}`}
+      onClick={e => toggleDockPop('more', side, e.currentTarget)}
+      aria-expanded={dockPop?.kind === 'more'}
+      title={`${t('More')}: ${refreshTitle} · ${t('Copy citation')}`}
+      aria-label={t('More')}
+    >
+      {spinning ? <RefreshIcon size={14} /> : <Glyph name="more" size={16} />}
+    </button>
   )
   return (
   <div className="reader-dock-wrap" ref={dockWrapRef}>
-    {inSplit && paneTools && createPortal(sideTools('left'), paneTools)}
-    {inSplit && paneToolsR && createPortal(sideTools('right'), paneToolsR)}
+    {piecesOpen && inPaper && !assistant.open && !dockPop && (
+      <PiecesDock
+        docId={pieces.docId}
+        lang={lang}
+        onGoTo={pieces.onGoTo}
+        onSide={() => {
+          setPiecesOpen(false)
+          pickSideTab('pieces')
+          fold(false)
+        }}
+        onClose={() => setPiecesOpen(false)}
+      />
+    )}
     {inPaper && (
       <DockAssistantChat
         ask={assistant}
@@ -311,7 +331,7 @@ export function PaperDock({
         keeper={keeper}
       />
     )}
-    {dockPop && !inSplit && !assistant.open && (
+    {dockPop && !assistant.open && (
       <div
         ref={dockPopRef}
         className="dock-pop-anchor"
@@ -329,48 +349,46 @@ export function PaperDock({
     >
       {assistant.open && inPaper ? (
         <DockAssistantBar ask={assistant} docTitle={chatTitle} modelLogoId={activeLogo} />
-      ) : inSplit ? (
-        <DockScroll className="dock-tools">
-          {viewSwitch}
-          <span className="dock-sep" aria-hidden="true" />
-          <button
-            type="button"
-            disabled={!secondary.doc}
-            className="dock-btn dock-icon-btn"
-            onClick={() => {
-              if (!secondary.doc) return
-              setDockPop(null)
-              setComparePapers([
-                { id: doc.id, title: doc.title, authors: [], year: '', venue: '', doi: '', url: doc.source },
-                { id: secondary.doc.id, title: secondary.doc.title, authors: [], year: '', venue: '', doi: '', url: secondary.doc.source },
-              ])
-            }}
-            title={t('Compare both papers with AI')}
-            aria-label={t('Compare')}
-          >
-            <CompareIcon size={16} />
-          </button>
-          {inPaper && (
-            <button
-              type="button"
-              className={`dock-ai-trigger${assistant.messages.length > 0 ? ' has-chat' : ''}`}
-              onClick={() => {
-                setDockPop(null)
-                assistant.setOpen(true)
-              }}
-              title={t('Ask about both papers')}
-              aria-label={t('Ask about both papers')}
-            >
-              <Logo id={activeLogo} size={15} />
-              {assistant.loading && <span className="dock-ai-dot" />}
-            </button>
-          )}
-        </DockScroll>
       ) : (
         <DockScroll className="dock-tools">
           {viewSwitch}
+          {pdfHere && <span className="dock-cut" ref={setCutSlot} />}
+          {piecesButton}
           <span className="dock-sep" aria-hidden="true" />
-          {inPdf ? (
+          {inSplit ? (
+            <>
+              {pdfHere ? <span className="dock-pdf" ref={setPdfControls} /> : textHere ? textPens : null}
+              {(pdfHere || textHere) && <span className="dock-sep" aria-hidden="true" />}
+              {inPaper && (
+                <button
+                  type="button"
+                  className="dock-btn dock-side-state"
+                  onClick={side === 'left' ? cycleLeft : cycleRight}
+                  title={side === 'left' ? t('Left panel: Original → Translation → Easy') : t('Right panel: Original → Translation → Easy')}
+                >
+                  {stateLabel(state, side)}
+                </button>
+              )}
+              {inPaper && moreButton}
+              <button
+                type="button"
+                disabled={!secondary.doc}
+                className="dock-btn dock-icon-btn"
+                onClick={() => {
+                  if (!secondary.doc) return
+                  setDockPop(null)
+                  setComparePapers([
+                    { id: doc.id, title: doc.title, authors: [], year: '', venue: '', doi: '', url: doc.source },
+                    { id: secondary.doc.id, title: secondary.doc.title, authors: [], year: '', venue: '', doi: '', url: secondary.doc.source },
+                  ])
+                }}
+                title={t('Compare both papers with AI')}
+                aria-label={t('Compare')}
+              >
+                <CompareIcon size={16} />
+              </button>
+            </>
+          ) : inPdf ? (
             <>
               <span className="dock-pdf" ref={setPdfControls} />
               <span className="dock-sep" aria-hidden="true" />
@@ -384,16 +402,7 @@ export function PaperDock({
               >
                 <TranslateIcon size={16} />
               </button>
-              <button
-                type="button"
-                className={`dock-btn dock-icon-btn${anchored ? ' active' : ''}`}
-                aria-pressed={anchored}
-                aria-label="Anchor View"
-                title={anchored ? t('Close Anchor View and go on at the place held on the left') : t('Anchor View: hold this place and look around the paper beside it')}
-                onClick={() => (anchored ? endAnchor('held') : startAnchor())}
-              >
-                <Glyph name="anchorView" size={16} />
-              </button>
+              {moreButton}
             </>
           ) : inReader ? (
           <>
@@ -417,7 +426,7 @@ export function PaperDock({
           ) : null}
           <div className="progress dock-progress">
             {/* Beside the PDF, this is in the translation's sidebar. */}
-            {inReader && (translated > 0 || status?.running || otherHas) && (
+            {inReader && !inSplit && (translated > 0 || status?.running || otherHas) && (
               <button
                 type="button"
                 className={`dock-easy-toggle${mode === 'easy' ? ' on' : ''}`}
@@ -428,7 +437,7 @@ export function PaperDock({
                 {t('Easy')}
               </button>
             )}
-            {inReader && !status?.running && (
+            {inReader && !inSplit && !status?.running && (
               translated === 0 && !otherHas ? (
                 <StartMenu label={t('Translate')} onPick={m => void open(doc.id, true, m)} />
               ) : remaining > 0 && !status?.outdated ? (
@@ -443,27 +452,31 @@ export function PaperDock({
                 />
               ) : null
             )}
-            {inReader && <span className="dock-sep" aria-hidden="true" />}
-            <button
-              type="button"
-              className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${refreshSpinningL ? ' spinning' : ''}${dockPop?.kind === 'refresh' && dockPop.side === 'left' ? ' active' : ''}`}
-              onClick={e => handleRefreshClick('left', e.currentTarget)}
-              aria-expanded={hasRefreshMenu ? dockPop?.kind === 'refresh' && dockPop.side === 'left' : undefined}
-              title={refreshTitleL}
-              aria-label={refreshTitleL}
-            >
-              <RefreshIcon size={14} />
-            </button>
-            <button
-              type="button"
-              className={`dock-btn dock-icon-btn dock-cite-btn dock-pop-trigger${dockPop?.kind === 'cite' && dockPop.side === 'left' ? ' active' : ''}${bibtexState === 'copied' || copiedCiteStyle ? ' copied' : ''}`}
-              onClick={e => toggleDockPop('cite', 'left', e.currentTarget)}
-              aria-expanded={dockPop?.kind === 'cite' && dockPop.side === 'left'}
-              title={t('Copy citation')}
-              aria-label={t('Copy citation')}
-            >
-              <BibtexIcon size={16} />
-            </button>
+            {inReader && !inSplit && moreButton}
+            {!inPaper && (
+              <>
+                <button
+                  type="button"
+                  className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${spinning ? ' spinning' : ''}${dockPop?.kind === 'refresh' ? ' active' : ''}`}
+                  onClick={e => handleRefreshClick(side, e.currentTarget)}
+                  aria-expanded={hasRefreshMenu ? dockPop?.kind === 'refresh' : undefined}
+                  title={refreshTitle}
+                  aria-label={refreshTitle}
+                >
+                  <RefreshIcon size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`dock-btn dock-icon-btn dock-cite-btn dock-pop-trigger${dockPop?.kind === 'cite' ? ' active' : ''}${bibtexState === 'copied' || copiedCiteStyle ? ' copied' : ''}`}
+                  onClick={e => toggleDockPop('cite', side, e.currentTarget)}
+                  aria-expanded={dockPop?.kind === 'cite'}
+                  title={t('Copy citation')}
+                  aria-label={t('Copy citation')}
+                >
+                  <BibtexIcon size={16} />
+                </button>
+              </>
+            )}
           </div>
           {inPaper && (
             <button
@@ -473,8 +486,8 @@ export function PaperDock({
                 setDockPop(null)
                 assistant.setOpen(true)
               }}
-              title={t('Ask or summarize this paper')}
-              aria-label={t('Ask or summarize this paper')}
+              title={inSplit ? t('Ask about both papers') : t('Ask or summarize this paper')}
+              aria-label={inSplit ? t('Ask about both papers') : t('Ask or summarize this paper')}
             >
               <Logo id={activeLogo} size={15} />
               {assistant.loading && <span className="dock-ai-dot" />}

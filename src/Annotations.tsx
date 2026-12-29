@@ -914,36 +914,36 @@ export function AnnotationsPanel({
               }}
             >
               <div className="field">
-                <label htmlFor="ai-title">{t('Title')}</label>
+                <label htmlFor="ai-title">Title</label>
                 <input id="ai-title" value={infoTitle} onChange={e => setInfoTitle(e.target.value)} required />
               </div>
 
               {zoteroItem.authors.length > 0 && (
                 <div className="field">
-                  <span className="field-label">{t('Authors')}</span>
+                  <span className="field-label">Authors</span>
                   <div className="ann-info-readonly">{zoteroItem.authors.join(', ')}</div>
                 </div>
               )}
 
               <div className="ann-info-grid">
                 <div className="field">
-                  <label htmlFor="ai-short">{t('Short title')}</label>
+                  <label htmlFor="ai-short">Short title</label>
                   <input
                     id="ai-short"
                     value={infoShortTitle}
                     onChange={e => setInfoShortTitle(e.target.value)}
-                    placeholder={t('e.g. LoRA, FlashAttention')}
+                    placeholder="e.g. LoRA, FlashAttention"
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="ai-year">{t('Year / Date')}</label>
+                  <label htmlFor="ai-year">Year / Date</label>
                   <input id="ai-year" value={infoYear} onChange={e => setInfoYear(e.target.value)} placeholder="2025" />
                 </div>
               </div>
 
               {zoteroItem.publicationTitle && (
                 <div className="field">
-                  <span className="field-label">{t('Publication')}</span>
+                  <span className="field-label">Publication</span>
                   <div className="ann-info-readonly">{zoteroItem.publicationTitle}</div>
                 </div>
               )}
@@ -959,13 +959,13 @@ export function AnnotationsPanel({
               </div>
 
               <div className="field">
-                <label htmlFor="ai-tag-in">{t('Tags')}</label>
+                <label htmlFor="ai-tag-in">Tags</label>
                 <TagInput id="ai-tag-in" value={infoTags} onChange={setInfoTags} />
               </div>
 
               {collections.length > 0 && (
                 <div className="field">
-                  <span className="field-label">{t('Collections')}</span>
+                  <span className="field-label">Collections</span>
                   <CollapsibleCollectionPicker
                     collections={collections}
                     selected={infoCols}
@@ -1016,12 +1016,12 @@ export function AnnotationsPanel({
           ) : (
             <div className="ann-info-local">
               <div className="field">
-                <span className="field-label">{t('Title')}</span>
+                <span className="field-label">Title</span>
                 <div className="ann-info-readonly">{docTitle}</div>
               </div>
               {docSource && (
                 <div className="field">
-                  <span className="field-label">{t('Source')}</span>
+                  <span className="field-label">Source</span>
                   <div className="ann-info-readonly">{docSource}</div>
                 </div>
               )}

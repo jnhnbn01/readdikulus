@@ -23,7 +23,8 @@ readdikulus/
 │   │                           # Zoom at the printed size; memos of annotations beside the pages
 │   ├── PieceWindow.tsx / LiveArea.tsx / floatPieces.ts / ownWindow.ts
 │   │                           # Figures, tables, equations and cut-out areas held over the paper
-│   ├── PiecesPanel.tsx         # The list of a paper's popups in the left sidebar: fold, show, reorder, remove
+│   ├── PiecesPanel.tsx / PiecesDock.tsx
+│   │                           # The list of a paper's popups, in the left sidebar or over the dock: fold, show, reorder, remove
 │   ├── NoteWindow.tsx / noteWindows.ts
 │   │                           # A note in a window of its own, and what the windows tell each other
 │   ├── TranslationPanel.tsx    # Translation beside the PDF, linked sentence by sentence

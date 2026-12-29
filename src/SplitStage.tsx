@@ -1,5 +1,4 @@
 import { Suspense } from 'react'
-import { DockScroll } from './DockScroll'
 import { CloseIcon } from './Icons'
 import { Reader } from './Reader'
 import type { Mode } from './api'
@@ -9,7 +8,6 @@ import type { AnnotationsState } from './useAnnotations'
 import type { ArxivJobsState } from './useArxivJobs'
 import type { DialogsState } from './useDialogs'
 import type { LanguageState } from './useLanguage'
-import type { MarkingState } from './useMarking'
 import type { OpenPapersState } from './useOpenPapers'
 import type { PaperState } from './usePaper'
 import type { PaperLoaderState } from './usePaperLoader'
@@ -35,7 +33,7 @@ function StartTranslation({ mode, onStart }: { mode: Mode; onStart: () => void }
   )
 }
 
-/** Two papers side by side, each with its own bar. */
+/** Two papers side by side. The dock works on the one that was clicked, which has a frame. */
 export function SplitStage({
   library,
   tabs,
@@ -47,7 +45,6 @@ export function SplitStage({
   dialogs,
   zotero,
   marks,
-  marking,
   arxiv,
   loader,
   opener,
@@ -63,7 +60,6 @@ export function SplitStage({
   dialogs: DialogsState
   zotero: ZoteroLibraryState
   marks: AnnotationsState
-  marking: MarkingState
   arxiv: ArxivJobsState
   loader: PaperLoaderState
   opener: OpenPapersState
@@ -74,10 +70,11 @@ export function SplitStage({
   const { lang, langName } = language
   const { clearJump, doc, docResources, jumpTo, mode, onReaderProgress, pdfReload, pdfReloadR, setActiveBlock, status, tr, translated } = paper
   const { tocDepth, zoom } = textLook
-  const { pdfPane, resizeSplitCenter, secondary, setSplitPct, splitColsL, splitHasPdf, splitPct, splitStageRef, textPane } = split
-  const { pdfControls, pdfControlsR, setAnnOpen, setPaneTools, setPaneToolsR, setPdfControls, setPdfControlsR } = sides
+  const { anchorTool, jumpRight, pdfPane, resizeSplitCenter, secondary, setAnchorTool, setJumpRight, setSide, setSplitPct, side, splitColsL, splitHasPdf, splitPct, splitStageRef } = split
+  const { cutSlot, pdfControls, setAnnOpen } = sides
+  /** One pen for both, in the dock. */
+  const sharedTool = { tool: anchorTool, set: setAnchorTool }
   const { annotations, createAnnotation, deleteAnnotation, openAnnotation, setSelectedAnnId, updateAnnotation } = marks
-  const { textPens } = marking
   const { open, retryTranslationUnit } = loader
   const { showRoadmap } = survey
   if (!doc) return null
@@ -88,7 +85,7 @@ export function SplitStage({
       ref={splitStageRef}
       style={{ '--split-pct': `${splitPct}%` } as React.CSSProperties}
     >
-      <div className="split-pane-col split-left-col">
+      <div className={`split-pane-col split-left-col${side === 'left' ? ' picked' : ''}`} onPointerDownCapture={() => setSide('left')}>
         <header className="split-sec-head">
           <select
             className="split-paper-select"
@@ -108,10 +105,6 @@ export function SplitStage({
               </option>
             ))}
           </select>
-          <DockScroll className="split-bar">
-            {pdfPane.left ? <span className="dock-pdf" ref={setPdfControls} /> : textPane.left ? textPens : null}
-            <span className="split-tools" ref={setPaneTools} />
-          </DockScroll>
           <button
             type="button"
             className="ann-icon-btn"
@@ -154,7 +147,9 @@ export function SplitStage({
                 tocDepth={tocDepth}
                 jumpTo={jumpTo}
                 linked={false}
-                controls={pdfControls}
+                controls={side === 'left' ? pdfControls : null}
+                cutSlot={cutSlot}
+                sharedTool={sharedTool}
                 reloadKey={pdfReload}
                 onJumped={clearJump}
                 onProgress={onReaderProgress}
@@ -208,7 +203,7 @@ export function SplitStage({
           setSplitPct(50)
         }}
       />
-      <div className="split-pane-col split-right-col">
+      <div className={`split-pane-col split-right-col${side === 'right' ? ' picked' : ''}`} onPointerDownCapture={() => setSide('right')}>
         <header className="split-sec-head">
           <select
             className="split-paper-select"
@@ -222,10 +217,6 @@ export function SplitStage({
               </option>
             ))}
           </select>
-          <DockScroll className="split-bar">
-            {pdfPane.right ? <span className="dock-pdf" ref={setPdfControlsR} /> : textPane.right ? textPens : null}
-            <span className="split-tools" ref={setPaneToolsR} />
-          </DockScroll>
           <button
             type="button"
             className="ann-icon-btn"
@@ -265,11 +256,13 @@ export function SplitStage({
                 lang={lang}
                 annotations={secondary.annotations}
                 tocDepth={tocDepth}
-                jumpTo={null}
+                jumpTo={jumpRight}
                 linked={false}
-                controls={pdfControlsR}
+                controls={side === 'right' ? pdfControls : null}
+                cutSlot={cutSlot}
+                sharedTool={sharedTool}
                 reloadKey={pdfReloadR}
-                onJumped={nothing}
+                onJumped={() => setJumpRight(null)}
                 onProgress={nothing}
                 onActiveBlock={nothing}
                 onCreateAnnotation={secondary.createAnnotation}
@@ -293,6 +286,7 @@ export function SplitStage({
               annotations={secondary.annotations}
               tocDepth={tocDepth}
               resources={secondary.resources}
+              jumpTo={jumpRight}
               pane="right"
               onUpdateAnnotation={secondary.updateAnnotation}
               onDeleteAnnotation={secondary.deleteAnnotation}

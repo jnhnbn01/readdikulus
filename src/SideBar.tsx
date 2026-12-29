@@ -75,7 +75,7 @@ export function SideBar({
   marks,
   besidePages,
   lang,
-  onGoToPiece,
+  pieces,
 }: {
   notices: NoticesState
   library: PapersState
@@ -88,7 +88,8 @@ export function SideBar({
   /** A PDF is on screen, beside whose pages memos can be shown. */
   besidePages: boolean
   lang: Lang
-  onGoToPiece: (docId: string, from: string) => void
+  /** The paper whose popups are listed, and how to show a place in it. */
+  pieces: { docId: string; onGoTo: (docId: string, from: string) => void }
 }) {
   const { annSyncError, annSyncNotice, annSyncing } = notices
   const { refreshList, setPapers, setRecentIds } = library
@@ -174,7 +175,7 @@ export function SideBar({
         ) : view === 'doc' && doc && sideTab === 'outline' ? (
           <OutlinePanel items={outline} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpToBlock} />
         ) : view === 'doc' && doc && sideTab === 'pieces' ? (
-          <PiecesPanel key={doc.id} docId={doc.id} lang={lang} onGoTo={onGoToPiece} />
+          <PiecesPanel key={pieces.docId} docId={pieces.docId} lang={lang} onGoTo={pieces.onGoTo} />
         ) : (
         <>
         {zoteroConnected && (

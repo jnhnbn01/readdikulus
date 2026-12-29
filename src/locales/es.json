@@ -1292,7 +1292,6 @@
   "Go to section, figure, table or equation": "Ir a sección, figura, tabla o ecuación",
   "Keep a preview tab open": "Conservar una pestaña de vista previa",
   "Keep open": "Mantener abierta",
-  "Layout": "Diseño",
   "Layout name": "Nombre del diseño",
   "Layout presets": "Diseños predefinidos",
   "Layout: Compare": "Diseño: Comparar",
@@ -1629,5 +1628,12 @@
   "Remove from the list": "Quitar de la lista",
   "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "Aquí aparecen las figuras, tablas, ecuaciones y zonas de página que dejes flotando sobre este artículo. Al cerrar una ventana, sigue en la lista.",
   "Years": "Años",
-  "{n} years": "{n} años"
+  "{n} years": "{n} años",
+  "Popups of this paper": "Ventanas de este artículo",
+  "Open in the sidebar": "Abrir en la barra lateral",
+  "Height": "Altura",
+  "Apply": "Aplicar",
+  "No collections yet": "Aún no hay colecciones",
+  "Changed the collections of {n} papers": "Colecciones de {n} artículos cambiadas",
+  "More": "Más"
 }

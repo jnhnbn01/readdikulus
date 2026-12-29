@@ -101,6 +101,12 @@ export function App() {
   const paperOpen = view === 'doc' ? (doc?.id ?? null) : null
   useEffect(() => setNotePaper(paperOpen), [paperOpen])
 
+  const pickedRight = split.side === 'right' ? split.secondary.docId : null
+  const pieces = {
+    docId: pickedRight ?? doc?.id ?? '',
+    onGoTo: (id: string, from: string) => (id === pickedRight ? split.goInRight(from) : opener.goToPiece(id, from)),
+  }
+
   usePaperWindows(
     tabState.tabs.flatMap(x => [x.docId, x.splitDocId ?? null]).filter(id => id !== null),
     tab.view === 'doc' ? [tab.docId, tab.splitOpen ? tab.splitDocId : null].filter(id => !!id).map(String) : [],
@@ -153,7 +159,7 @@ export function App() {
         marks={marks}
         besidePages={split.inPdf || split.pdfPane.left || split.pdfPane.right}
         lang={language.lang}
-        onGoToPiece={opener.goToPiece}
+        pieces={pieces}
       />
 
       <div className="main-col">
@@ -197,7 +203,8 @@ export function App() {
         dock={dock}
         opener={opener}
         survey={survey}
-      />
+          pieces={pieces}
+        />
       {bottomOpen && !zen && (
         <ViewBoundary resetKey={bottomTab}>
         <BottomPanel

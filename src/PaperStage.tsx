@@ -64,7 +64,7 @@ export function PaperStage({
   const { cols, swapped, tocDepth, toggleSwap, zoom } = textLook
   const { anchorLink, anchorTool, anchored, endAnchor, inSplit, resizeSplitCenter, setAnchorTool, setSplitPct, splitPct, splitStageRef } = split
   const margins = useMarginNotes()
-  const { pdfControls, trSide } = sides
+  const { cutSlot, pdfControls, trSide } = sides
   const { annotations, createAnnotation, deleteAnnotation, openAnnotation, updateAnnotation } = marks
   const { readingText, retryTranslationUnit } = loader
   const { showRoadmap } = survey
@@ -77,6 +77,7 @@ export function PaperStage({
     tocDepth,
     margins,
     controls: pdfControls,
+    cutSlot,
     anchor: anchorLink,
     sharedTool: anchored ? { tool: anchorTool, set: setAnchorTool } : undefined,
     reloadKey: pdfReload,
@@ -105,7 +106,6 @@ export function PaperStage({
       dialogs={dialogs}
       zotero={zotero}
       marks={marks}
-      marking={marking}
       arxiv={arxiv}
       loader={loader}
       opener={opener}

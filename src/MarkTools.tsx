@@ -17,11 +17,12 @@ const DRAWN: Record<MarkTool, ReactNode> = {
   image: <path d="M2.6 3.800v-.900a1.4 1.4 0 0 1 1.4-1.400h1M11 1.500h1a1.4 1.4 0 0 1 1.4 1.400v.900M13.4 8v.900a1.4 1.4 0 0 1-1.4 1.400h-1M5 10.300H4a1.4 1.4 0 0 1-1.4-1.400V8M7.2 1.500h1.600M7.2 10.300h1.6" />,
 }
 
-export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool: (kind: MarkTool | null) => void } | { tools?: undefined; tool: PdfTool | null; setTool: (kind: PdfTool | null) => void }) {
+export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool: (kind: MarkTool | null) => void } | { tools?: undefined; tool: PdfTool | null; setTool: (kind: PdfTool | null) => void; /** Where cutting out goes, when not beside the marks. */ cutSlot?: HTMLElement | null }) {
   const { tools = TOOLS, tool } = p
   const setTool = p.setTool as (kind: MarkTool | null) => void
   /** On the pages of a PDF, where a part of them can be cut out too. */
   const cut = p.tools ? null : p.setTool
+  const cutSlot = p.tools ? null : p.cutSlot
   useT()
   const { shown, hide, enter, leave, stay } = useBesidePop<MarkTool>(120)
 
@@ -31,6 +32,23 @@ export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool
     text: t('Add a text box'),
     image: t('Add an area box'),
   }
+
+  const cutButton = cut && (
+    <button
+      type="button"
+      data-tool="cut"
+      className={`dock-btn dock-icon-btn${tool === 'cut' ? ' active' : ''}`}
+      aria-pressed={tool === 'cut'}
+      title={t('Hold a part of the page over the paper')}
+      aria-label={t('Hold a part of the page over the paper')}
+      onClick={() => {
+        hide()
+        cut(tool === 'cut' ? null : 'cut')
+      }}
+    >
+      <Glyph name="cutOut" size={16} />
+    </button>
+  )
 
   return (
     <span className="pdf-boxes" role="group" aria-label={t('Marks on the page')}>
@@ -48,22 +66,7 @@ export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool
           }}
         />
       ))}
-      {cut && (
-        <button
-          type="button"
-          data-tool="cut"
-          className={`dock-btn dock-icon-btn${tool === 'cut' ? ' active' : ''}`}
-          aria-pressed={tool === 'cut'}
-          title={t('Hold a part of the page over the paper')}
-          aria-label={t('Hold a part of the page over the paper')}
-          onClick={() => {
-            hide()
-            cut(tool === 'cut' ? null : 'cut')
-          }}
-        >
-          <Glyph name="cutOut" size={16} />
-        </button>
-      )}
+      {cutButton && (cutSlot ? createPortal(cutButton, cutSlot) : cutButton)}
       {shown &&
         createPortal(
           <div

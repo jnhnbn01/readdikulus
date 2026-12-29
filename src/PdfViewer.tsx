@@ -194,6 +194,7 @@ export function PdfViewer({
   jumpTo,
   linked,
   controls,
+  cutSlot,
   split = false,
   margins = false,
   held = false,
@@ -221,6 +222,8 @@ export function PdfViewer({
   linked: boolean
   /** The place in the dock for the marking tools. */
   controls: HTMLElement | null
+  /** Where the tool that cuts out a part of the page goes, if not beside the marks. */
+  cutSlot?: HTMLElement | null
   /** One of two papers side by side. */
   split?: boolean
   /** The memos on the annotations are shown beside the pages. */
@@ -1893,7 +1896,7 @@ export function PdfViewer({
       {ready &&
         controls &&
         !held &&
-        createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} />, controls)}
+        createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} cutSlot={cutSlot} />, controls)}
 
       <div className="pdf-stage" ref={stage}>
         <div ref={progressBar} className="pdf-progress" aria-hidden="true" />

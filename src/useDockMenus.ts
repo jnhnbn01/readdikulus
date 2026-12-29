@@ -32,13 +32,13 @@ export function useDockMenus({
   const { assistant } = assist
   const { allZoteroItems } = zotero
 
-  const [dockPop, setDockPop] = useState<{ kind: 'refresh' | 'cite'; side: 'left' | 'right'; anchorX: number } | null>(null)
+  const [dockPop, setDockPop] = useState<{ kind: 'refresh' | 'cite' | 'more'; side: 'left' | 'right'; anchorX: number } | null>(null)
   const [bibtexState, setBibtexState] = useState<'idle' | 'copying' | 'copied'>('idle')
   const [copiedCiteStyle, setCopiedCiteStyle] = useState<CiteStyle | null>(null)
   const bibtexTimer = useRef<number | null>(null)
   const dockWrapRef = useRef<HTMLDivElement>(null)
   const dockPopRef = useRef<HTMLDivElement>(null)
-  const toggleDockPop = useCallback((kind: 'refresh' | 'cite', side: 'left' | 'right', btn: HTMLElement) => {
+  const toggleDockPop = useCallback((kind: 'refresh' | 'cite' | 'more', side: 'left' | 'right', btn: HTMLElement) => {
     setDockPop(prev => {
       if (prev && prev.kind === kind && prev.side === side) return null
       const wrap = dockWrapRef.current

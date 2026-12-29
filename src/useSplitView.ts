@@ -38,6 +38,10 @@ export function useSplitView({
   const splitStageRef = useRef<HTMLDivElement>(null)
   /** In split view: each side shows its PDF, or that paper's translation. */
   const [splitPdf, setSplitPdf] = useState({ left: true, right: true })
+  /** The paper the dock works on: the one clicked last. */
+  const [pickedSide, setSide] = useState<'left' | 'right'>('left')
+  /** Where the right paper is to go; the left one has `jumpTo`. */
+  const [jumpRight, setJumpRight] = useState<{ id: string; seq: number } | null>(null)
   const pdfShown = useRef(false)
   // The PDF engine is ready before the first paper is.
   useEffect(() => {
@@ -72,6 +76,17 @@ export function useSplitView({
   const scheduleSyncRef = useRef<(docId: string) => void>(() => {})
   const onSecondaryAnnotationEdit = useCallback((id: string) => scheduleSyncRef.current(id), [])
   const secondary = useSecondaryPaper(inSplit, doc?.id ?? null, tab.splitDocId ?? null, setSplitDocId, papers, lang, onSecondaryAnnotationEdit)
+  const side: 'left' | 'right' = inSplit && pickedSide === 'right' && secondary.doc ? 'right' : 'left'
+  useEffect(() => {
+    if (!inSplit) setSide('left')
+    setAnchorTool(null)
+  }, [inSplit])
+  useEffect(() => setJumpRight(null), [secondary.docId])
+  /** Shows a place in the right paper. A part of a page is a place in its PDF. */
+  const goInRight = (from: string) => {
+    if (/^(area|dest):/.test(from)) setSplitPdf(prev => ({ ...prev, right: true }))
+    setJumpRight(prev => ({ id: from, seq: (prev?.seq ?? 0) + 1 }))
+  }
   const secondaryCreate = useRef(secondary.createAnnotation)
   secondaryCreate.current = secondary.createAnnotation
   const secondaryRef = useRef(secondary)
@@ -130,9 +145,9 @@ export function useSplitView({
   }
 
   return {
-    anchorLink, anchorTool, anchored, endAnchor, inPdf, inSplit, pdfPane, pdfShown, resizeSplitCenter, scheduleSyncRef, secondary, secondaryCreate,
-    secondaryRef, setAnchorTool, setSplitColsL, setSplitPct, setSplitPdf, splitColsL, splitCompareContext, splitHasPdf, splitPct,
-    splitPdf, splitStageRef, startAnchor, textPane, toggleSplit,
+    anchorLink, anchorTool, anchored, endAnchor, goInRight, inPdf, inSplit, jumpRight, pdfPane, pdfShown, resizeSplitCenter, scheduleSyncRef, secondary, secondaryCreate,
+    secondaryRef, setAnchorTool, setJumpRight, setSide, setSplitColsL, setSplitPct, setSplitPdf, splitColsL, splitCompareContext, splitHasPdf, splitPct,
+    side, splitPdf, splitStageRef, startAnchor, textPane, toggleSplit,
   }
 }
 export type SplitViewState = ReturnType<typeof useSplitView>

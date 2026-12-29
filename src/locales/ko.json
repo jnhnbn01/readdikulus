@@ -1292,7 +1292,6 @@
   "Go to section, figure, table or equation": "섹션·그림·표·수식으로 이동",
   "Keep a preview tab open": "미리보기 탭 고정하기",
   "Keep open": "열어두기",
-  "Layout": "레이아웃",
   "Layout name": "레이아웃 이름",
   "Layout presets": "레이아웃 프리셋",
   "Layout: Compare": "레이아웃: 비교",
@@ -1629,5 +1628,12 @@
   "Remove from the list": "목록에서 빼기",
   "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "이 논문 위에 띄운 그림, 표, 수식, 페이지 영역이 여기에 모여요. 팝업을 닫아도 목록에는 남아요.",
   "Years": "연도",
-  "{n} years": "최근 {n}년"
+  "{n} years": "최근 {n}년",
+  "Popups of this paper": "이 논문의 팝업",
+  "Open in the sidebar": "사이드바에서 열기",
+  "Height": "높이",
+  "Apply": "적용",
+  "No collections yet": "아직 컬렉션이 없어요",
+  "Changed the collections of {n} papers": "논문 {n}편의 컬렉션을 바꿨어요",
+  "More": "더보기"
 }

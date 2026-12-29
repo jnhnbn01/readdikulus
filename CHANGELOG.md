@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.4
+- **Popups in the Dock**: a new button in the dock opens the paper's popups in a card over it, with their pictures as in the sidebar. The button at its top moves it into the sidebar.
+- **Cards of Any Height**: drag the upper edge of the popups or of the AI chat over the dock to change its height.
+- **A Tidier Dock**: how the paper is shown, what helps reading on, the pens and the translation stand in groups of their own. Refreshing and citing are behind a More button right of the translation.
+- **Split View with One Dock**: the tools above each paper are gone. Click a paper, which gets a colored frame, and the pens, popups, translation and the More menu in the dock work on it.
+- **Collections of Several Papers**: the papers selected in the library get their collections with checkboxes. A dash means that only some of them are in it, and what you don't touch stays as it is.
+- **Info Tab**: the fields are closer together, tags take two rows and scroll from there, and the short title and the date have a row each. The names of the fields are in English in every language.
+
 ## 1.5.3.2
 - **Years in AI Ranking**: the first and last year are picked on one slider, over a bar for each year's papers. Drag either end or the span between them, or take the last 3, 5 or 10 years at once.
 - **Collections in the Info Tab**: the list to pick collections from is two and a half times as tall.
