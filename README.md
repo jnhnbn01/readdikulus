@@ -50,7 +50,7 @@ npm ci
 # Run in development mode
 npm run dev
 
-# Run checks & unit tests (GitHub Actions runs the same on every push)
+# Run checks & unit tests
 npm run i18n
 npm test
 npm run build
