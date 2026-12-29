@@ -6,6 +6,7 @@
 //! font or picture costs only its own text, never the page.
 
 use crate::layout::{Glyph, Graphic, GraphicKind, Page, style};
+use crate::pdfsymbol::{self, Drawn};
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::HashMap;
@@ -713,6 +714,8 @@ struct PageReader<'a> {
     bounds: Rect,
     /// Characters drawn invisibly: the text layer of a scan.
     hidden: Vec<Glyph>,
+    /// Filled outlines that may be letters.
+    drawn: Vec<Drawn>,
     /// The figure (a drawing placed on the page as one object) being read, counting from 1.
     form: u16,
     forms: u16,
@@ -723,6 +726,7 @@ struct PageReader<'a> {
 const MAX_DEPTH: usize = 12;
 const MAX_OPERATIONS: usize = 3_000_000;
 const MAX_GRAPHICS: usize = 20_000;
+const MAX_DRAWN: usize = 4_000;
 
 impl<'a> PageReader<'a> {
     fn new(doc: &'a Document, page_id: ObjectId, fonts: &'a mut HashMap<ObjectId, Rc<Font>>) -> Self {
@@ -738,6 +742,7 @@ impl<'a> PageReader<'a> {
             page: Page { width: bounds.width(), height: bounds.height(), ..Default::default() },
             bounds,
             hidden: Vec::new(),
+            drawn: Vec::new(),
             form: 0,
             forms: 0,
             unknown: 0,
@@ -781,6 +786,15 @@ impl<'a> PageReader<'a> {
                 g.seq = i;
             }
             self.page.graphics.clear();
+        } else {
+            let areas = pdfsymbol::insert(&mut self.page.glyphs, &self.drawn, self.page.height);
+            // A letter isn't a picture.
+            self.page.graphics.retain(|g| {
+                g.kind != GraphicKind::Fill
+                    || !areas.iter().any(|a| {
+                        g.x0 > a[0] - 0.1 && g.x1 < a[2] + 0.1 && g.y0 > a[1] - 0.1 && g.y1 < a[3] + 0.4 * (a[3] - a[1])
+                    })
+            });
         }
         self.page
     }
@@ -885,6 +899,7 @@ impl<'a> PageReader<'a> {
         let (mut tm, mut tlm) = (Matrix::ID, Matrix::ID);
         // The pieces of the path being drawn, and whether it will also clip.
         let mut path: Vec<Rect> = Vec::new();
+        let mut shape = pdfsymbol::Path::default();
         let mut at = (0., 0.);
         let mut clips = false;
         for op in &content.operations {
@@ -958,6 +973,7 @@ impl<'a> PageReader<'a> {
                     let mut r = Rect::EMPTY;
                     r.add(at);
                     path.push(r);
+                    shape.start(at);
                 }
                 "l" | "c" | "v" | "y" => {
                     if path.is_empty() {
@@ -965,9 +981,19 @@ impl<'a> PageReader<'a> {
                     }
                     let r = path.last_mut().unwrap();
                     r.add(at);
+                    let from = at;
+                    let mut points = Vec::with_capacity(3);
                     for p in o.chunks(2).filter(|p| p.len() == 2) {
                         at = st.ctm.point(num(&p[0]).unwrap_or(0.), num(&p[1]).unwrap_or(0.));
                         r.add(at);
+                        points.push(at);
+                    }
+                    match points[..] {
+                        [a, b, to] => shape.curve(from, a, b, to),
+                        [a, to] if op.operator == "v" => shape.curve(from, from, a, to),
+                        [a, to] => shape.curve(from, a, to, to),
+                        [to] => shape.line(to),
+                        _ => {}
                     }
                 }
                 "re" => path.push(st.ctm.rect(n(0), n(1), n(0) + n(2), n(1) + n(3))),
@@ -987,6 +1013,10 @@ impl<'a> PageReader<'a> {
                             self.graphic(kind, *r, st.clip);
                         }
                     }
+                    if fills && !st.white_fill && self.drawn.len() < MAX_DRAWN {
+                        self.drawn.extend(Drawn::new(&shape, self.page.glyphs.len()));
+                    }
+                    shape = Default::default();
                     if std::mem::take(&mut clips) {
                         let mut all = Rect::EMPTY;
                         for r in &path {
@@ -1089,7 +1119,7 @@ fn inherited<'a>(doc: &'a Document, page: ObjectId, key: &[u8]) -> Option<&'a Ob
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A one-page PDF with these page instructions and extra objects from number 6 on.

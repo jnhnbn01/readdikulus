@@ -436,7 +436,7 @@ fn draw(bytes: &[u8], b: &mut Builder, crops: &[(usize, Crop)]) {
 }
 
 /// Goes up when papers made from a PDF come out clearly better than before.
-pub const READER: u32 = 2;
+pub const READER: u32 = 3;
 
 pub fn parse(bytes: &[u8]) -> Result<Builder, String> {
     Ok(parse_with_map(bytes)?.0)
@@ -571,6 +571,11 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "Provided permission text.\n\nA Great Paper Title\n\nJane Doe\njane@x.org\n\nAbstract\n\nWe propose a new and simple training\nmethod. It is both multi-\nplicative and remarkably fast.\n\n1 Introduction\n\nDeep learning is popular on large clusters with\n8 GPUs. It works well for most of the tasks that\nwe evaluated in this paper.\n3.1 Setup Details\nWe train on data.\n\nReferences\n\n[1] A. Author. Some book. 2020.\n";
+
+    #[test]
+    fn the_app_knows_the_version_of_the_reader() {
+        assert!(include_str!("../../src/api.ts").contains(&format!("const PDF_READER = {READER}\n")));
+    }
 
     #[test]
     fn recovers_headings_front_matter_and_references() {

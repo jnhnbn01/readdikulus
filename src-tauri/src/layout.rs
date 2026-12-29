@@ -608,14 +608,20 @@ pub enum Region {
     Right,
 }
 
+/// How far from its letter a script may sit, in ems. Further away it belongs to something else: a
+/// fraction, or a symbol that couldn't be read.
+const SCRIPT_GAP: f64 = 0.2;
+
 /// Splits glyphs into words at visible gaps. A word that starts as a sub- or superscript
-/// stays with the word before it (`c` `i`→ one word).
+/// stays with the word right before it (`c` `i`→ one word).
 pub fn words(glyphs: &[Glyph], size: f64) -> Vec<Vec<Glyph>> {
     let mut out: Vec<Vec<Glyph>> = Vec::new();
     let mut reach = f64::MIN;
     let mut spaced = false;
     for g in glyphs {
-        let script = g.size < 0.82 * size;
+        // A slanted letter leans away from its scripts.
+        let leans = out.last().and_then(|w| w.last()).is_some_and(|l| l.style & (style::ITALIC | style::MATH) != 0);
+        let script = g.size < 0.82 * size && g.x - reach < if leans { 1.6 } else { 1. } * SCRIPT_GAP * size;
         // Word gaps scale with the glyph's own size (a small bold caption in a body line).
         let em = g.size.min(size);
         let gap = g.x - reach > 0.1 * em || (spaced && g.x >= reach - 0.05 * em);
@@ -645,7 +651,9 @@ fn script_events(glyphs: &[Glyph], base_y: f64, base_size: f64) -> Vec<Ev<'_>> {
         loop {
             let (ty, ts) = *stack.last().unwrap();
             let shift = g.y - ty;
-            if g.size < 0.82 * ts && shift.abs() > 0.06 * ts {
+            // "about 100" is often written with a small raised `∼`, and the sign of a root hangs from its top.
+            let level = stack.len() == 1 && matches!(g.text.as_str(), "∼" | "~" | "√");
+            if g.size < 0.82 * ts && shift.abs() > 0.06 * ts && !level {
                 stack.push((g.y, g.size));
                 out.push(Ev::Open(shift > 0.));
                 out.push(Ev::Char(g));
@@ -671,7 +679,45 @@ fn has_script(evs: &[Ev]) -> bool {
     evs.iter().any(|e| matches!(e, Ev::Open(_)))
 }
 
+/// The everyday letter for a Greek one from Unicode's math alphabets (`𝜋`), which KaTeX has no
+/// shape for, and whether it is bold.
+fn plain_greek(c: char) -> Option<(char, bool)> {
+    const LAST: &str = "∂ϵϑϰϕϱϖ";
+    let at = (c as u32).checked_sub(0x1D6A8).filter(|n| *n < 5 * 58)?;
+    let letter = match at % 58 {
+        17 => 'Θ',
+        n @ 0..=24 => char::from_u32('Α' as u32 + n)?,
+        25 => '∇',
+        n @ 26..=50 => char::from_u32('α' as u32 + n - 26)?,
+        n => LAST.chars().nth(n as usize - 51)?,
+    };
+    Some((letter, at / 58 != 1))
+}
+
+/// A character as KaTeX can draw it: a letter for a math-alphabet Greek one, and the common sign
+/// for a look-alike. `None` when it is fine already.
+pub(crate) fn drawable(c: char) -> Option<String> {
+    if let Some((letter, bold)) = plain_greek(c) {
+        return Some(if bold { format!("\\boldsymbol{{{letter}}}") } else { letter.to_string() });
+    }
+    let same = match c {
+        '◦' => "∘",
+        'µ' => "μ",
+        '∆' => "Δ",
+        '\u{2126}' => "Ω",
+        '‖' => "∥",
+        '⁎' => "*",
+        '\u{FE00}'..='\u{FE0F}' => "",
+        _ => return None,
+    };
+    Some(same.to_string())
+}
+
 fn tex_char(c: char, out: &mut String) {
+    if let Some(s) = drawable(c) {
+        out.push_str(&s);
+        return;
+    }
     match c {
         '\\' => out.push_str("\\backslash "),
         '{' | '}' | '$' | '&' | '#' | '%' | '_' => {
@@ -683,6 +729,36 @@ fn tex_char(c: char, out: &mut String) {
         '∗' => out.push('*'),
         c => out.push(c),
     }
+}
+
+/// A superscript right over a subscript with no letter before them is a fraction in the text.
+/// Returns where the top and the bottom part end, for one that starts at `i`.
+fn fraction(evs: &[Ev], i: usize) -> Option<(usize, usize)> {
+    let free = match i.checked_sub(1).map(|k| evs[k]) {
+        None => true,
+        Some(Ev::Char(g)) => g.text.chars().all(|c| "([|=+−-–·×/,<>≤≥".contains(c)),
+        Some(_) => false,
+    };
+    let end = |from: usize| {
+        let mut depth = 0;
+        evs[from..].iter().position(|e| {
+            depth += match e {
+                Ev::Open(_) => 1,
+                Ev::Close => -1,
+                Ev::Char(_) => 0,
+            };
+            depth == 0
+        })
+    };
+    if !free || !matches!(evs[i], Ev::Open(false)) {
+        return None;
+    }
+    let top = i + end(i)?;
+    if !matches!(evs.get(top + 1), Some(Ev::Open(true))) {
+        return None;
+    }
+    let bottom = top + 1 + end(top + 1)?;
+    (top > i + 1 && bottom > top + 2).then_some((top, bottom))
 }
 
 /// TeX for a run of events. Runs of two or more letters are set upright (`\mathrm{softmax}`).
@@ -697,7 +773,22 @@ fn tex(evs: &[Ev]) -> String {
         }
         letters.clear();
     };
-    for e in evs {
+    let mut skip = 0;
+    // Whether the letter before, at each depth, has a superscript or a subscript already.
+    let mut taken = vec![[false; 2]];
+    for (i, e) in evs.iter().enumerate() {
+        if i < skip {
+            continue;
+        }
+        if let Some((top, bottom)) = fraction(evs, i) {
+            flush(&mut letters, &mut out);
+            out.push_str(&format!("\\frac{{{}}}{{{}}}", tex(&evs[i + 1..top]), tex(&evs[top + 2..bottom])));
+            skip = bottom + 1;
+            continue;
+        }
+        if let (Ev::Char(_), Some(t)) = (e, taken.last_mut()) {
+            *t = [false; 2];
+        }
         match e {
             Ev::Char(g)
                 if g.accent.is_none() && g.text.chars().all(|c| c.is_ascii_alphabetic()) =>
@@ -720,10 +811,19 @@ fn tex(evs: &[Ev]) -> String {
             }
             Ev::Open(sub) => {
                 flush(&mut letters, &mut out);
+                if let Some(t) = taken.last_mut() {
+                    // TeX takes one of each.
+                    if std::mem::replace(&mut t[usize::from(*sub)], true) {
+                        out.push_str("{}");
+                        *t = [!*sub, *sub];
+                    }
+                }
+                taken.push([false; 2]);
                 out.push_str(if *sub { "_{" } else { "^{" });
             }
             Ev::Close => {
                 flush(&mut letters, &mut out);
+                taken.pop();
                 out.push('}');
             }
         }
@@ -750,15 +850,59 @@ pub enum Style {
     Code,
 }
 
+/// Joins the words of one formula that has spaces inside its parentheses: `p_σ(a` `|` `s)`.
+fn join_formulas(words: Vec<Vec<Glyph>>, line: &Line) -> Vec<Vec<Glyph>> {
+    const MOST: usize = 5;
+    let count = |w: &[Glyph], c: char| w.iter().filter(|g| g.text.starts_with(c)).count() as i32;
+    let open = |w: &[Glyph]| count(w, '(') - count(w, ')');
+    // Prose and citations never belong to it.
+    let formula = |w: &[Glyph]| {
+        let mut letters = 0;
+        let mut digits = 0;
+        w.iter().all(|g| {
+            let c = g.text.chars().next().unwrap_or(' ');
+            letters = if c.is_ascii_alphabetic() && g.size > 0.82 * line.size { letters + 1 } else { 0 };
+            digits = if c.is_ascii_digit() { digits + 1 } else { 0 };
+            letters < 2 && digits < 4 && !matches!(c, '[' | ']' | ';')
+        })
+    };
+    let mut out: Vec<Vec<Glyph>> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let mut w = words[i].clone();
+        i += 1;
+        if open(&w) == 1 && has_script(&script_events(&w, line.y, line.size)) {
+            let mut left = 1;
+            let more = words[i..].iter().take(MOST).take_while(|n| formula(n)).position(|n| {
+                left += open(n);
+                left <= 0
+            });
+            if let Some(more) = more.filter(|_| left == 0) {
+                w.extend(words[i..=i + more].iter().flatten().cloned());
+                i += more + 1;
+            }
+        }
+        out.push(w);
+    }
+    out
+}
+
+/// Whether a raised number after `word` is its power (`cm²`, `log²`), not a footnote's.
+fn takes_power(word: &str) -> bool {
+    let w = word.trim_start_matches(['(', '[']);
+    w.contains('/')
+        || matches!(w, "nm" | "mm" | "cm" | "dm" | "km" | "ft" | "log" | "ln" | "exp" | "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh")
+}
+
 pub fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> String {
     let mut out: Vec<String> = Vec::new();
-    for w in words(glyphs, line.size) {
+    for w in join_formulas(words(glyphs, line.size), line) {
         let evs = script_events(&w, line.y, line.size);
         let accented = w.iter().any(|g| g.accent.is_some());
         // A footnote or affiliation mark after a word (`Vaswani∗`, `Lin1,2`) is not math.
         let is_mark = |e: &Ev| match e {
             Ev::Char(g) => g.text.chars().all(|c| {
-                c.is_ascii_digit() || matches!(c, ',' | '∗' | '*' | '†' | '‡' | '§' | '¶')
+                c.is_ascii_digit() || matches!(c, ',' | '–' | '∗' | '*' | '†' | '‡' | '§' | '¶' | '⋄' | '⋆' | '◦' | '∘')
             }),
             _ => true,
         };
@@ -777,11 +921,37 @@ pub fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> S
             .map(|(k, _)| k)
             .collect();
         let close = evs.iter().position(|e| matches!(e, Ev::Close));
+        let text = |evs: &[Ev]| {
+            evs.iter()
+                .filter_map(|e| match e {
+                    Ev::Char(g) => Some(g.text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>()
+        };
+        let ends = |e: &Ev| matches!(e, Ev::Char(g) if g.text.chars().all(|c| ".,;:)]".contains(c)));
+        // A mark that stands alone: the number of a footnote, or a sign explained under a table.
+        if let (Style::Text, [0], Some(c)) = (&style, opens.as_slice(), close) {
+            let mark = text(&evs[..c]);
+            if matches!(evs[0], Ev::Open(false)) && evs[..c].iter().all(is_mark) && evs[c + 1..].iter().all(ends) && !mark.contains(['◦', '∘']) {
+                let sign: String = mark.chars().filter(|c| !c.is_ascii_digit() && !matches!(c, ',' | '–')).collect();
+                let rest = sign + &text(&evs[c + 1..]);
+                match out.last_mut() {
+                    Some(l) if rest.chars().all(|c| ".,;:)]".contains(c)) => l.push_str(&rest),
+                    _ if rest.is_empty() => {}
+                    _ => out.push(rest),
+                }
+                continue;
+            }
+        }
         let mark = match (opens.as_slice(), close) {
-            ([k], _) if matches!(evs[*k], Ev::Open(false)) && *k >= 2 => {
+            ([k], Some(c)) if matches!(evs[*k], Ev::Open(false)) && *k >= 2 => {
                 evs[..*k].iter().all(plain)
                     && letters(&evs[..*k]) >= 2
-                    && evs[*k..].iter().all(is_mark)
+                    && !takes_power(&text(&evs[..*k]))
+                    && !matches!(evs[*k - 1], Ev::Char(g) if g.text.chars().all(|c| c.is_ascii_digit()))
+                    && evs[*k..c].iter().all(is_mark)
+                    && evs[c + 1..].iter().all(ends)
             }
             ([0], Some(c)) if matches!(evs[0], Ev::Open(false)) => {
                 evs[..c].iter().all(is_mark)
@@ -796,21 +966,13 @@ pub fn render(glyphs: &[Glyph], line: &Line, style: Style, b: &mut Builder) -> S
                 evs[*k..c].iter().all(is_mark)
                     && evs[..*k].iter().all(plain)
                     && evs[c + 1..].iter().all(plain)
-                    && letters(&evs[..*k]) >= 3
+                    && letters(&evs[..*k]) >= 2
                     && letters(&evs[c + 1..]) >= 3
             }
             _ => false,
         };
         match style {
             Style::Text if between => {
-                let text = |evs: &[Ev]| {
-                    evs.iter()
-                        .filter_map(|e| match e {
-                            Ev::Char(g) => Some(g.text.as_str()),
-                            _ => None,
-                        })
-                        .collect::<String>()
-                };
                 out.push(text(&evs[..opens[0]]));
                 out.push(text(&evs[close.unwrap() + 1..]));
             }
@@ -1102,6 +1264,48 @@ mod tests {
         let mut b = Builder::default();
         assert_eq!(render(&l.glyphs, &l, Style::Text, &mut b), "⟦M0⟧ ⟦M1⟧");
         assert_eq!(b.math, vec!["x_{0}", "\\mathrm{Top}_{K_{0},p_{d}}"]);
+    }
+
+    /// A line of pieces: text, x, how far below the baseline, size.
+    fn read(pieces: &[(&str, f64, f64, f64)]) -> String {
+        let glyphs: Vec<Glyph> = pieces.iter().flat_map(|(t, x, dy, size)| word(*x, 100. + dy, *size, t)).collect();
+        let l = Line::new(glyphs);
+        let mut b = Builder::default();
+        let s = render(&l.glyphs, &l, Style::Text, &mut b);
+        b.math.iter().enumerate().fold(s, |s, (i, m)| s.replace(&format!("⟦M{i}⟧"), &format!("${m}$")))
+    }
+
+    #[test]
+    fn a_script_across_a_gap_leaves_the_word_before_it_alone() {
+        assert_eq!(read(&[("introduce", 0., 0., 10.), ("1", 52., 1.5, 7.), ("here", 60., 0., 10.)]), "introduce $_{1}$ here");
+        assert_eq!(read(&[("Top", 0., 0., 10.), ("K", 15.5, 1.5, 7.)]), "$\\mathrm{Top}_{K}$");
+    }
+
+    #[test]
+    fn math_uses_letters_that_can_be_drawn() {
+        assert_eq!(read(&[("𝜋", 0., 0., 10.), ("𝜃", 5., 1.5, 7.)]), "$π_{θ}$");
+        assert_eq!(read(&[("𝝁", 0., 0., 10.), ("i", 5., 1.5, 7.)]), "$\\boldsymbol{μ}_{i}$");
+        assert_eq!([plain_greek('𝛼'), plain_greek('𝛺'), plain_greek('𝜕'), plain_greek('𝑥')], [Some(('α', false)), Some(('Ω', false)), Some(('∂', false)), None]);
+        let g = [Glyph::new(0., 100., 10., "x"), Glyph::new(5., 102., 7., "a"), Glyph::new(9., 96., 7., "b"), Glyph::new(13., 102., 7., "c")];
+        assert_eq!(tex(&[Ev::Char(&g[0]), Ev::Open(true), Ev::Char(&g[1]), Ev::Close, Ev::Open(true), Ev::Char(&g[3]), Ev::Close]), "x_{a}{}_{c}");
+    }
+
+    #[test]
+    fn marks_after_words_are_not_math() {
+        assert_eq!(read(&[("games", 0., 0., 10.), ("13–15", 25., -4., 6.), (".", 40., 0., 10.)]), "games.");
+        assert_eq!(read(&[("library", 0., 0., 10.), ("2", 35., -4., 6.), (".", 38., 0., 10.)]), "library.");
+        assert_eq!(read(&[("rad/s", 0., 0., 10.), ("2", 25., -4., 6.)]), "$\\mathrm{rad}/s^{2}$");
+        assert_eq!(read(&[("cm", 0., 0., 10.), ("2", 10., -4., 6.)]), "$\\mathrm{cm}^{2}$");
+        assert_eq!(read(&[("Tilt", 0., 0., 10.), ("30", 25., 0., 10.), ("◦", 35., -4., 6.)]), "Tilt $30^{∘}$");
+        assert_eq!(read(&[("about", 0., 0., 10.), ("∼", 28., -1., 7.), ("100", 32., 0., 10.)]), "about ∼100");
+    }
+
+    #[test]
+    fn small_fractions_and_spaced_arguments_are_one_formula() {
+        assert_eq!(read(&[("size", 0., 0., 10.), ("H", 24., -4., 7.), ("p", 24., 4., 7.), ("here", 32., 0., 10.)]), "size $\\frac{H}{p}$ here");
+        assert_eq!(read(&[("policy", 0., 0., 10.), ("p", 34., 0., 10.), ("i", 39., 1.5, 7.), ("(a", 43., 0., 10.), ("|", 56., 0., 10.), ("s)", 64., 0., 10.), ("wins", 78., 0., 10.)]), "policy $p_{i}(a|s)$ wins");
+        // Prose in parentheses is not a formula.
+        assert_eq!(read(&[("x", 0., 0., 10.), ("i", 5., 1.5, 7.), ("(we", 9., 0., 10.), ("use", 28., 0., 10.), ("it)", 47., 0., 10.)]), "$x_{i}(\\mathrm{we}$ use it)");
     }
 
     #[test]

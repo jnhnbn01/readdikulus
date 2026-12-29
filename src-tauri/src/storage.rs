@@ -481,6 +481,40 @@ fn normalize_unit_key(sentences: &[String]) -> String {
     out.trim().to_string()
 }
 
+/// The indexes of the math placeholders in `s`, in order.
+fn math_marks(s: &str) -> Vec<usize> {
+    s.split("⟦M").skip(1).filter_map(|p| p.split_once('⟧')?.0.parse().ok()).collect()
+}
+
+/// [`normalize_unit_key`] with each formula itself in place of its number, which is another one
+/// whenever a formula before it comes or goes.
+fn unit_key(sentences: &[String], math: &[String]) -> String {
+    let mut text = sentences.join(" ");
+    for n in math_marks(&text) {
+        if let Some(tex) = math.get(n) {
+            let tex: String = tex.chars().map(|c| crate::layout::drawable(c).unwrap_or_else(|| c.to_string())).collect();
+            text = text.replacen(&format!("⟦M{n}⟧"), &format!("${}$", tex.replace("{}", "")), 1);
+        }
+    }
+    normalize_unit_key(&[text])
+}
+
+/// A translated sentence with the formula numbers of `new` in place of those of `old`; the two
+/// say the same.
+fn renumber(translated: &str, old: &str, new: &str) -> String {
+    let to: HashMap<usize, usize> = math_marks(old).into_iter().zip(math_marks(new)).collect();
+    let mut parts = translated.split("⟦M");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        out.push_str("⟦M");
+        match p.split_once('⟧').and_then(|(n, rest)| Some((to.get(&n.parse().ok()?)?, rest))) {
+            Some((n, rest)) => out.push_str(&format!("{n}⟧{rest}")),
+            None => out.push_str(p),
+        }
+    }
+    out
+}
+
 /// Fetches a fresh parsed [`Doc`] for `id` from the richest available source (arXiv HTML with
 /// figures & inline formatting → arXiv PDF → Zotero storage/WebDAV/Cloud PDF → cached local PDF).
 fn fetch_fresh_source_doc(
@@ -730,7 +764,15 @@ type Place = (u32, usize);
 /// split or joined differently goes to the one that holds most of its text.
 fn moved_sentences(old: &Doc, new: &Doc) -> HashMap<Place, Place> {
     let key = |s: &str| -> String {
-        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+        // Not the numbers of formulas, which are others in a new reading.
+        let mut math = false;
+        s.chars()
+            .filter(|c| {
+                math = (math || *c == '⟦') && *c != '⟧';
+                !math && c.is_alphanumeric()
+            })
+            .flat_map(char::to_lowercase)
+            .collect()
     };
     let list = |d: &Doc| -> Vec<(Place, String)> {
         d.units()
@@ -851,16 +893,22 @@ pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_d
     let mut old_by_norm: HashMap<(String, usize), Vec<u32>> = HashMap::new();
     let mut old_by_id: HashMap<u32, (String, usize)> = HashMap::with_capacity(old_units.len());
     for u in &old_units {
-        let norm = normalize_unit_key(&u.sentences);
+        let norm = unit_key(&u.sentences, &old_doc.math);
         let len = u.sentences.len();
         old_by_id.insert(u.id, (norm.clone(), len));
         old_by_norm.entry((norm, len)).or_default().push(u.id);
     }
 
+    let sentences: HashMap<u32, &[String]> = old_units.iter().map(|u| (u.id, u.sentences.as_slice())).collect();
+    // The translation of old unit `id`, for a new unit that says the same.
+    let carried = |id: u32, tr: &[String], new: &[String]| -> Vec<String> {
+        let old = sentences.get(&id).copied().unwrap_or_default();
+        tr.iter().zip(old).zip(new).map(|((t, o), n)| renumber(t, o, n)).collect()
+    };
     let mut by_sentence: HashMap<String, Place> = HashMap::new();
     for u in &old_units {
         for (i, s) in u.sentences.iter().enumerate() {
-            by_sentence.entry(normalize_unit_key(std::slice::from_ref(s))).or_insert((u.id, i));
+            by_sentence.entry(unit_key(std::slice::from_ref(s), &old_doc.math)).or_insert((u.id, i));
         }
     }
 
@@ -874,7 +922,7 @@ pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_d
             let mut used_ids: HashMap<(String, usize), usize> = HashMap::new();
             let mut new_tr: HashMap<u32, Vec<String>> = HashMap::with_capacity(old_tr.len());
             for u in &new_units {
-                let norm = normalize_unit_key(&u.sentences);
+                let norm = unit_key(&u.sentences, &new_doc.math);
                 let len = u.sentences.len();
                 if let Some(prev_ids) = old_by_norm.get(&(norm.clone(), len)) {
                     let cursor = used_ids.entry((norm.clone(), len)).or_insert(0);
@@ -883,7 +931,7 @@ pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_d
                     if let Some(old_id) = picked {
                         if let Some(sents) = old_tr.get(&old_id) {
                             if sents.len() == len {
-                                new_tr.insert(u.id, sents.clone());
+                                new_tr.insert(u.id, carried(old_id, sents, &u.sentences));
                                 continue;
                             }
                         }
@@ -896,7 +944,7 @@ pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_d
                             .get(&u.id)
                             .is_some_and(|(old_norm, old_len)| *old_len == len && *old_norm == norm)
                     {
-                        new_tr.insert(u.id, sents.clone());
+                        new_tr.insert(u.id, carried(u.id, sents, &u.sentences));
                         continue;
                     }
                 }
@@ -905,8 +953,8 @@ pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_d
                     .sentences
                     .iter()
                     .map(|s| {
-                        let (id, i) = by_sentence.get(&normalize_unit_key(std::slice::from_ref(s)))?;
-                        old_tr.get(id)?.get(*i).cloned()
+                        let (id, i) = by_sentence.get(&unit_key(std::slice::from_ref(s), &new_doc.math))?;
+                        Some(renumber(old_tr.get(id)?.get(*i)?, sentences.get(id)?.get(*i)?, s))
                     })
                     .collect();
                 if let Some(sents) = known.filter(|s| !s.is_empty()) {
@@ -1320,6 +1368,44 @@ mod tests {
         // A figure the page no longer has keeps its picture.
         let mut other = doc(&[("Figure 9: Gone.", &["z"])]);
         assert_eq!(super::splice_images(&mut other, &page), 0);
+    }
+
+    #[test]
+    fn translations_follow_their_formulas_when_the_numbers_change() {
+        let dir = std::env::temp_dir().join(format!("op-math-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let lib = Library::open(dir.clone()).unwrap();
+        let doc = |units: &[(u32, &[&str])], math: &[&str]| Doc {
+            id: "pdf-math".into(),
+            title: "T".into(),
+            source: "zotero/T".into(),
+            blocks: units
+                .iter()
+                .map(|(id, s)| Block::Para { unit: Unit { id: *id, sentences: s.iter().map(|x| x.to_string()).collect() } })
+                .collect(),
+            math: math.iter().map(|m| m.to_string()).collect(),
+            anchors: Default::default(),
+            reader: 2,
+            pictures: false,
+        };
+        let old = doc(
+            &[(0, &["We ⟦M0⟧, a model."]), (1, &["Both ⟦M1⟧ and ⟦M2⟧ work.", "Yes."]), (2, &["Now ⟦M3⟧ too."])],
+            &["\\mathrm{introduce}_{1}", "x_{t}", "𝜋_{0}", "y"],
+        );
+        lib.save(&old).unwrap();
+        let ko = |id: u32, s: &[&str]| Unit { id, sentences: s.iter().map(|x| x.to_string()).collect() };
+        lib.add_translations(&old.id, Mode::Plain, Lang::Ko, &[ko(0, &["우리는 ⟦M0⟧."]), ko(1, &["⟦M2⟧와 ⟦M1⟧ 모두 된다.", "네."]), ko(2, &["이제 ⟦M3⟧도."])])
+            .unwrap();
+        let mut new = doc(
+            &[(0, &["We introduce ⟦M0⟧ over ⟦M1⟧, a model."]), (1, &["Both ⟦M2⟧ and ⟦M3⟧ work.", "Yes."]), (2, &["Now ⟦M4⟧ too."])],
+            &["π_{1}", "z", "x_{t}", "π_{0}", "w"],
+        );
+        new.reader = 3;
+        super::replace_text(&lib, &old.id, &old, new).unwrap();
+        let tr = lib.translations(&old.id, Mode::Plain, Lang::Ko);
+        assert_eq!(tr.get(&1).unwrap(), &["⟦M3⟧와 ⟦M2⟧ 모두 된다.", "네."]);
+        // The sentence and the formula that are different now are translated again.
+        assert!(!tr.contains_key(&0) && !tr.contains_key(&2));
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

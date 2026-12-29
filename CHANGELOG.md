@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.4.2
+- **Fixed, Formulas in Papers Read from a PDF**: a symbol that the PDF draws as a picture, like the π of π₁, was lost, and its subscript was stuck to the word before ("introduce₁"), which then stayed out of the translation. Such symbols are now read, and a subscript or superscript set apart from a word no longer sticks to it.
+- **Footnotes, Fractions, Spaces**: citation and footnote numbers after a word (games¹⁹) are no longer part of a formula, small fractions in a line are shown as fractions, and p(a | s) stays one formula. Greek letters from Unicode's math alphabets are drawn in the formula font.
+- **Papers You Already Translated**: "Make it again" above the text reads the paper anew. Paragraphs whose text and formulas are the same keep their translation, even when formulas before them changed.
+
 ## 1.4.4.1
 - **Fixed, New Tabs**: a paper you clicked took over the tab of the one opened before it. Every paper now opens in a tab of its own. To reuse one tab for papers you only glance at, turn preview tabs on in the command palette.
 - **Fixed, "In Zotero"**: a paper that was only opened was shown as being in Zotero in arXiv, AI Survey, Roadmaps, Hot Papers and reference cards. Only papers in your Zotero library are now.

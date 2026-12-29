@@ -494,11 +494,17 @@ const withText = async <T,>(id: string | null, call: () => Promise<T>): Promise<
   return call()
 }
 
-/** Made from a PDF by an earlier reader that broke words and left out figures. */
+/** The version of the PDF reader (`READER` in pdf.rs). */
+const PDF_READER = 3
+
+/** Made from a PDF by an earlier reader that broke words and formulas or left out figures. */
 export const isOldPdfReading = (d: Doc) =>
-  !d.reader &&
   !isUnread(d) &&
-  ((d.id.startsWith('pdf-') && !d.source.startsWith('arXiv:')) || d.source.startsWith('zotero/') || d.source.endsWith('(PDF)'))
+  (d.reader ?? 0) < PDF_READER &&
+  (!!d.reader ||
+    (d.id.startsWith('pdf-') && !d.source.startsWith('arXiv:')) ||
+    d.source.startsWith('zotero/') ||
+    d.source.endsWith('(PDF)'))
 
 /** Made from the paper's web version, whose figures are the authors' own pictures, not cut from the PDF. */
 export const isWebReading = (d: Doc) => !d.reader && /^arXiv:\S+$/.test(d.source)

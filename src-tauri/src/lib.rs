@@ -22,6 +22,7 @@ pub mod pdfalign;
 pub mod pdfkit;
 pub mod pdflow;
 pub mod pdfread;
+mod pdfsymbol;
 pub mod pdfmap;
 pub mod prompts;
 pub mod ranking;
