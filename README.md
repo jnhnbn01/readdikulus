@@ -18,7 +18,7 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
   - Floating macOS Liquid Glass bottom dock with a compact icon switcher (PDF, Body, Roadmap), `EN | <target language> | ⇆` columns plus a one-click **Easy** toggle (also per side in split view), one-click model retranslation (`↻`), paper summary, and an AI Q&A bar the dock morphs into.
   - Robust imports: arXiv LaTeXML HTML with retries and PDF fallback, and a PDF reader that rebuilds columns, headings, figures, tables and equations from character positions, with PDFKit as fallback.
   - The original PDF as the main view (pdf.js), linked sentence by sentence to the translation in the right sidebar, with highlights, right-click sticky notes, link previews, two PDFs side by side, figure/table/equation copying and Preview.app handoff.
-  - Closer to paper: Anchor View (the place being read held on the left, the same paper free on the right), figures, tables, equations or any cut-out area in small windows that stay on top, memos in the page margins, zoom at the printed size, and notes in windows of their own.
+  - Closer to paper: Anchor View (the place being read held on the left, the same paper free on the right), figures, tables and equations with their captions, or any live part of a page, in small windows that stay on top and come back with the paper, memos in the page margins, zoom at the printed size, and notes in windows of their own.
   - Numbered clickable citations (`[1]`, `[12, 15]`, normalizing raw BibTeX citekeys) that jump smoothly to the bottom References section with a 1-second accent highlight.
   - KaTeX math rendering with automatic sanitization of LaTeXML / `xcolor` / `pgfsys` color macros.
 - **Paper and Code, Auto Highlight, Reference Cards**

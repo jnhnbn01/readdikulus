@@ -75,6 +75,22 @@ type FlatSentence = {
   map: number[]
 }
 
+/** A place in one sentence that an annotation's text was found at. */
+type Found = { key: string; start: number; end: number }
+/** A paper's sentences made ready for matching, and where texts were found in them: every new mark asks again. */
+type Flat = { sentences: FlatSentence[]; byKey: Map<string, FlatSentence>; found: Map<string, Found[]> }
+const flats = new WeakMap<Doc, Flat>()
+
+function flatten(doc: Doc): Flat {
+  let flat = flats.get(doc)
+  if (!flat) {
+    const sentences = flattenDoc(doc)
+    flat = { sentences, byKey: new Map(sentences.map(f => [f.key, f])), found: new Map() }
+    flats.set(doc, flat)
+  }
+  return flat
+}
+
 function flattenDoc(doc: Doc): FlatSentence[] {
   const out: FlatSentence[] = []
   const pushUnit = (unit: { id: number; sentences: string[] }) => {
@@ -103,13 +119,22 @@ function flattenDoc(doc: Doc): FlatSentence[] {
  * underlines appear inline and notes/ink/image annotations anchor beside the right paragraph.
  */
 export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocAnnotationMap {
+  // The PDF and the translation beside it ask for the same.
+  const last = matched.get(annotations)
+  if (last?.doc === doc) return last.map
+  const map = matchAnnotations(doc, annotations)
+  matched.set(annotations, { doc, map })
+  return map
+}
+const matched = new WeakMap<Annotation[], { doc: Doc; map: DocAnnotationMap }>()
+
+function matchAnnotations(doc: Doc, annotations: Annotation[]): DocAnnotationMap {
   const bySentence = new Map<string, SentenceHighlight[]>()
   const byUnit = new Map<number, Annotation[]>()
   const targetKey = new Map<string, string>()
   if (!annotations.length) return { bySentence, byUnit, targetKey }
 
-  const flat = flattenDoc(doc)
-  const byKey = new Map(flat.map(f => [f.key, f]))
+  const { sentences: flat, byKey, found } = flatten(doc)
 
   const addSentenceHl = (key: string, hl: SentenceHighlight) => {
     const arr = bySentence.get(key) ?? []
@@ -126,8 +151,14 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
 
   /** Marks the sentences holding the annotation's text; false when nothing in the paper resembles it. */
   const markByText = (ann: Annotation): boolean => {
-    const q = normalizePlain(ann.text)
-    if (q.length < 2) return false
+    let at = found.get(ann.text)
+    if (!at) found.set(ann.text, (at = findText(ann.text)))
+    for (const { key, start, end } of at) addSentenceHl(key, { annotation: ann, start, end })
+    return at.length > 0
+  }
+  const findText = (text: string): Found[] => {
+    const q = normalizePlain(text)
+    if (q.length < 2) return []
     // Single-sentence exact normalized substring match.
     for (const s of flat) {
       const at = s.norm.indexOf(q)
@@ -135,8 +166,7 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
         const start = s.map[at] ?? 0
         const endIdx = at + q.length - 1
         const end = (s.map[endIdx] ?? sentEnd(s.raw)) + 1
-        addSentenceHl(s.key, { annotation: ann, start, end: Math.min(end, s.raw.length) })
-        return true
+        return [{ key: s.key, start, end: Math.min(end, s.raw.length) }]
       }
     }
     // Multi-sentence or slightly differing PDF text: find sentence(s) containing prefix/suffix or high token overlap.
@@ -148,7 +178,7 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
         const at = s.norm.indexOf(probe)
         if (at >= 0) {
           const start = s.map[at] ?? 0
-          addSentenceHl(s.key, { annotation: ann, start, end: s.raw.length })
+          const out: Found[] = [{ key: s.key, start, end: s.raw.length }]
           // If the highlight continues into the next sentence, highlight it too.
           const tail = words.slice(-Math.min(4, words.length)).join(' ')
           if (!s.norm.includes(tail) && i + 1 < flat.length) {
@@ -156,10 +186,10 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
             const tAt = next.norm.indexOf(tail)
             if (tAt >= 0) {
               const end = (next.map[tAt + tail.length - 1] ?? next.raw.length - 1) + 1
-              addSentenceHl(next.key, { annotation: ann, start: 0, end: Math.min(end, next.raw.length) })
+              out.push({ key: next.key, start: 0, end: Math.min(end, next.raw.length) })
             }
           }
-          return true
+          return out
         }
       }
       // Fallback: best token overlap sentence.
@@ -174,12 +204,9 @@ export function matchAnnotationsToDoc(doc: Doc, annotations: Annotation[]): DocA
           best = s
         }
       }
-      if (best) {
-        addSentenceHl(best.key, { annotation: ann, start: 0, end: best.raw.length })
-        return true
-      }
+      if (best) return [{ key: best.key, start: 0, end: best.raw.length }]
     }
-    return false
+    return []
   }
 
   for (const ann of annotations) {

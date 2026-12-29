@@ -181,16 +181,112 @@ struct Sheet {
 
 /// Reads every page into items.
 pub fn items(pages: Vec<Page>, outline: &[OutlineEntry], b: &mut Builder) -> Vec<Item> {
-    let mut sheets: Vec<Sheet> = pages.into_iter().map(sheet).collect();
-    drop_running_heads(&mut sheets);
-    drop_running_graphics(&mut sheets);
-    let look = look(&sheets, outline);
-    let mut reader = Reader { look, b, out: Vec::new(), para: Vec::new(), pending: Vec::new(), prev: None, refs: false, refs_hang: false, toc: false };
-    for (no, s) in sheets.into_iter().enumerate() {
+    let (laid, look, tables_below) = lay_out(pages, outline);
+    let mut reader = Reader { look, tables_below, b, out: Vec::new(), para: Vec::new(), pending: Vec::new(), prev: None, refs: false, refs_hang: false, toc: false };
+    for (no, s) in laid.into_iter().enumerate() {
         reader.page(no, s);
     }
     reader.flush();
     front_matter(reader.out)
+}
+
+/// Every page's lines in their columns, how the paper is set, and on which side of a caption its tables stand.
+fn lay_out(pages: Vec<Page>, outline: &[OutlineEntry]) -> (Vec<Laid>, Look, Option<bool>) {
+    let mut sheets: Vec<Sheet> = pages.into_iter().map(sheet).collect();
+    drop_running_heads(&mut sheets);
+    drop_running_graphics(&mut sheets);
+    let look = look(&sheets, outline);
+    let laid: Vec<Laid> = sheets.into_iter().map(|s| lay(s, &look)).collect();
+    let below = tables_below(&laid, &look);
+    (laid, look, below)
+}
+
+/// `('f', "3")` for "Figure 3" and "Fig. 3": what a caption is about, however it is written.
+pub fn float_name(caption: &str) -> Option<(char, String)> {
+    let m = CAPTION.captures(caption.trim_start_matches(|c: char| c == '*' || c.is_whitespace()))?;
+    let kind = m[1].to_lowercase();
+    let kind = if kind.contains("fig") { 'f' } else if kind.contains("tab") { 't' } else { kind.chars().next()? };
+    Some((kind, m[2].replace('.', "").to_uppercase()))
+}
+
+/// Goes up when [`areas`] come out differently.
+pub const AREAS: u32 = 1;
+
+/// Where the figures and tables of a page are, and the text around them, for the PDF view. Boxes are
+/// `[left, bottom, right, top]`, as in the PDF.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PageAreas {
+    pub page_index: usize,
+    pub floats: Vec<FloatArea>,
+    /// Lines of running text, headings and captions: no figure reaches over one.
+    pub text: Vec<[f64; 4]>,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct FloatArea {
+    /// The first line of its caption.
+    pub caption: String,
+    pub rect: [f64; 4],
+}
+
+/// The figures and tables of every page that has any.
+pub fn areas(pages: Vec<Page>, outline: &[OutlineEntry]) -> Vec<PageAreas> {
+    let heights: Vec<f64> = pages.iter().map(|p| if p.height.is_finite() && p.height > 0. { p.height } else { 792. }).collect();
+    let (laid, look, below) = lay_out(pages, outline);
+    let mut out = Vec::new();
+    for (page_index, (p, height)) in laid.iter().zip(heights).enumerate() {
+        let rect = |a: &Area| [a.x0, height - a.y1, a.x1, height - a.y0].map(|v| (v * 10.).round() / 10.);
+        let mut finder = Floats::new(&look, &p.segs, &p.graphics, p.text, p.gx, below);
+        let found = finder.find();
+        if found.iter().all(|f| f.caption.is_empty()) {
+            continue;
+        }
+        let captions: HashSet<usize> = found.iter().flat_map(|f| f.caption.iter().copied()).collect();
+        let text = (0..p.segs.len())
+            .filter(|i| captions.contains(i) || !finder.used[*i] && (finder.is_prose(*i, p.text.width()) || finder.is_heading(&p.segs[*i])))
+            .map(|i| rect(&p.segs[i].area))
+            .collect();
+        let floats = found
+            .iter()
+            .filter(|f| !f.area.is_empty())
+            .filter_map(|f| Some(FloatArea { caption: p.segs[*f.caption.first()?].text.clone(), rect: rect(&f.area) }))
+            .collect();
+        out.push(PageAreas { page_index, floats, text });
+    }
+    out
+}
+
+/// A page with its lines given to their columns.
+struct Laid {
+    segs: Vec<Seg>,
+    graphics: Vec<Graphic>,
+    /// What its text fills.
+    text: Area,
+    gx: Option<f64>,
+}
+
+fn lay(sheet: Sheet, look: &Look) -> Laid {
+    let Sheet { width, lines: ls, graphics, .. } = sheet;
+    let gx = if ls.len() < 8 { look.gutter } else { gutter(&ls, width).or(look.gutter) };
+    let segs = split_beside(columns(ls, gx));
+    let mut text = Area::NONE;
+    for s in segs.iter().filter(|s| s.words() >= 5) {
+        text.add(s.area);
+    }
+    if text.is_empty() {
+        text = Area { x0: 0.06 * width, y0: 0., x1: 0.94 * width, y1: 0. };
+    }
+    Laid { segs, graphics, text, gx }
+}
+
+/// A paper sets the captions of its tables all above or all below them. `None` when that can't be told.
+fn tables_below(pages: &[Laid], look: &Look) -> Option<bool> {
+    let (below, above) = pages
+        .iter()
+        .map(|p| Floats::new(look, &p.segs, &p.graphics, p.text, p.gx, None).table_sides())
+        .fold((0, 0), |n, m| (n.0 + m.0, n.1 + m.1));
+    (below.max(above) >= 2 && below.max(above) >= 3 * below.min(above)).then_some(below > above)
 }
 
 fn sheet(page: Page) -> Sheet {
@@ -332,12 +428,48 @@ fn columns(ls: Vec<Line>, gx: Option<f64>) -> Vec<Seg> {
     out
 }
 
+/// Where to cut beside a caption that has its line to itself while the text next to the figure runs on at other
+/// heights: just past the edge of that text, since the figure may be wider than its caption.
+fn alone_beside(segs: &[Seg], i: usize) -> Option<f64> {
+    let c = &segs[i];
+    let label = CAPTION.captures(&c.text)?;
+    let bold = c.line.glyphs.iter().take(6).all(|g| g.style & style::BOLD != 0);
+    if label[3].is_empty() && !bold {
+        return None;
+    }
+    let near = |s: &&Seg| s.region == c.region && (s.line.y - c.line.y).abs() < 60.;
+    // Another caption there is a figure of its own; it is told apart by its own line.
+    if segs.iter().enumerate().any(|(k, s)| k != i && near(&s) && CAPTION.captures(&s.text).is_some_and(|m| !m[3].is_empty())) {
+        return None;
+    }
+    let pad = 0.5 * c.line.size;
+    let edge = |left: bool| {
+        let beside: Vec<&Seg> = segs
+            .iter()
+            .filter(near)
+            .filter(|s| s.prose_words() >= 3 && if left { s.area.x1 < c.area.x0 - pad } else { s.area.x0 > c.area.x1 + pad })
+            .collect();
+        if beside.len() < 3 {
+            None
+        } else if left {
+            Some(beside.iter().map(|s| s.area.x1).fold(f64::MIN, f64::max) + 0.35 * c.line.size)
+        } else {
+            Some(beside.iter().map(|s| s.area.x0).fold(f64::MAX, f64::min) - 0.35 * c.line.size)
+        }
+    };
+    edge(true).or_else(|| edge(false))
+}
+
 /// Separates text that runs beside a figure from the figure's caption, and captions that stand
 /// side by side: cuts the lines around a caption at the gap next to it.
 fn split_beside(segs: Vec<Seg>) -> Vec<Seg> {
     let mut segs = segs;
     let mut done: Vec<(f64, f64)> = Vec::new();
     while let Some((i, gx)) = segs.iter().enumerate().find_map(|(i, s)| {
+        let fresh = |gx: f64| !done.iter().any(|(x, y)| (x - gx).abs() < 1. && (y - s.line.y).abs() < 1.);
+        if let Some(gx) = alone_beside(&segs, i).filter(|gx| fresh(*gx)) {
+            return Some((i, gx));
+        }
         let runs = s.line.runs();
         (1..runs.len()).find_map(|k| {
             let end = s.line.glyphs[..runs[k].start].iter().map(|g| g.end).fold(0., f64::max);
@@ -346,8 +478,7 @@ fn split_beside(segs: Vec<Seg>) -> Vec<Seg> {
                 CAPTION.captures(&s.line.plain(r.start..s.line.glyphs.len())).is_some_and(|c| !c[3].is_empty())
             };
             let gx = (end + start) / 2.;
-            let new = !done.iter().any(|(x, y)| (x - gx).abs() < 1. && (y - s.line.y).abs() < 1.);
-            (start - end > 0.9 * s.line.size && new && (caption(&runs[k]) || k == 1 && caption(&runs[0]))).then_some((i, gx))
+            (start - end > 0.9 * s.line.size && fresh(gx) && (caption(&runs[k]) || k == 1 && caption(&runs[0]))).then_some((i, gx))
         })
     }) {
         done.push((gx, segs[i].line.y));
@@ -356,7 +487,7 @@ fn split_beside(segs: Vec<Seg>) -> Vec<Seg> {
                 && {
                     let left = s.line.glyphs.iter().filter(|g| g.x < gx).map(|g| g.end).fold(f64::MIN, f64::max);
                     let right = s.line.glyphs.iter().filter(|g| g.x > gx).map(|g| g.x).fold(f64::MAX, f64::min);
-                    right - left > 0.6 * s.line.size
+                    right - left > 0.45 * s.line.size
                 }
         };
         let region = segs[i].region;
@@ -416,15 +547,24 @@ struct Floats<'a> {
     taken: Vec<bool>,
     text: Area,
     gx: Option<f64>,
+    /// Whether this paper's tables stand below their captions, once that is known.
+    tables_below: Option<bool>,
 }
 
-impl Floats<'_> {
+impl<'a> Floats<'a> {
+    fn new(look: &'a Look, segs: &'a [Seg], graphics: &'a [Graphic], text: Area, gx: Option<f64>, tables_below: Option<bool>) -> Self {
+        Floats { look, segs, graphics, used: vec![false; segs.len()], taken: vec![false; graphics.len()], text, gx, tables_below }
+    }
+
     /// Full lines of running text, which a figure or table never contains.
     fn is_prose(&self, i: usize, width: f64) -> bool {
         let s = &self.segs[i];
         let width = if s.region != Region::Full && self.gx.is_some() { width.min(0.5 * self.text.width()) } else { width };
         let letters = s.text.chars().filter(|c| c.is_alphabetic()).count();
+        // The header of a table ("Dataset Size, Success Rate …") has hardly a word in small letters.
+        let small = s.text.split_whitespace().filter(|w| w.chars().next().is_some_and(char::is_lowercase)).count();
         s.words() >= 6
+            && small >= 2
             && s.line.size > 0.93 * self.look.body
             && s.area.width() > 0.5 * width
             && letters * 10 > s.text.chars().filter(|c| !c.is_whitespace()).count() * 7
@@ -515,12 +655,20 @@ impl Floats<'_> {
                     }
                 });
                 // A figure across both columns with a short caption under it.
+                // One with another caption in between is that caption's.
+                let others = |g: &Graphic| {
+                    self.segs.iter().enumerate().any(|(i, s)| {
+                        let y = s.area.mid().1;
+                        !c.segs.contains(&i) && (y > g.y1 - 2. && y < c.area.y0 || y < g.y0 + 2. && y > c.area.y1) && CAPTION.captures(&s.text).is_some_and(|m| !m[3].is_empty())
+                    })
+                };
                 let wide = gx.is_some()
                     && self.graphics.iter().any(|g| {
                         g.kind != GraphicKind::Rule
                             && g.x0 < edge - 25.
                             && g.x1 > edge + 25.
                             && (c.area.y0 - g.y1).abs().min((g.y0 - c.area.y1).abs()) < 45.
+                            && !others(g)
                     })
                     || gx.is_some() && self.spreads(c, edge);
                 if wide {
@@ -665,6 +813,56 @@ impl Floats<'_> {
         (r.height() > 12.).then_some(r)
     }
 
+    /// A table of running text, as examples of answers are: what lies between equally long rules, the first of them
+    /// next to the caption.
+    fn ruled(&self, span: (f64, f64), c: &Caption, captions: &[Caption], own: usize) -> Option<Area> {
+        let clear = |y0: f64, y1: f64| {
+            !captions.iter().enumerate().any(|(k, o)| k != own && o.area.x0 < span.1 && o.area.x1 > span.0 && o.area.mid().1 > y0 && o.area.mid().1 < y1)
+        };
+        let side = |below: bool| {
+            let mut rules: Vec<Area> = self
+                .graphics
+                .iter()
+                .zip(&self.taken)
+                .filter(|(g, t)| !**t && g.kind == GraphicKind::Rule)
+                .map(|(g, _)| area(g))
+                .filter(|a| a.width() > 0.5 * (span.1 - span.0) && a.x0 > span.0 - 12. && a.x1 < span.1 + 12.)
+                .filter(|a| if below { a.y0 > c.area.y1 - 3. } else { a.y1 < c.area.y0 + 3. })
+                .collect();
+            rules.sort_by(|a, b| if below { a.y0.total_cmp(&b.y0) } else { b.y1.total_cmp(&a.y1) });
+            let first = *rules.first().filter(|a| if below { a.y0 - c.area.y1 < 30. } else { c.area.y0 - a.y1 < 30. })?;
+            let mut r = first;
+            let mut n = 0;
+            for a in rules.iter().filter(|a| (a.x0 - first.x0).abs() < 4. && (a.x1 - first.x1).abs() < 4.) {
+                if !clear(r.y0.min(a.y0), r.y1.max(a.y1)) {
+                    break;
+                }
+                r.add(*a);
+                n += 1;
+            }
+            (n >= 2 && r.height() > 24.).then_some(r)
+        };
+        let first = self.tables_below.unwrap_or(true);
+        side(first).or_else(|| side(!first))
+    }
+
+    /// Where the tables stand that have something on one side of their caption only: below it (`.0`), above it (`.1`).
+    fn table_sides(&self) -> (usize, usize) {
+        let captions = self.captions();
+        let mut n = (0, 0);
+        for (k, c) in captions.iter().enumerate().filter(|(_, c)| c.kind == Kind::Table) {
+            let span = self.span(c);
+            let above = self.grid(span, self.stop(span, c.area.y0, true, &captions, k), c.area.y0, false);
+            let below = self.grid(span, c.area.y1, self.stop(span, c.area.y1, false, &captions, k), true);
+            match (above, below) {
+                (None, Some(b)) if b.y0 - c.area.y1 < 42. => n.0 += 1,
+                (Some(a), None) if c.area.y0 - a.y1 < 42. => n.1 += 1,
+                _ => {}
+            }
+        }
+        n
+    }
+
     fn take(&mut self, a: Area) {
         for (s, u) in self.segs.iter().zip(&mut self.used) {
             *u |= a.holds(s.area.mid(), 1.);
@@ -697,8 +895,13 @@ impl Floats<'_> {
                         a.map_or(f64::MAX, |a| if below { a.y0 - c.area.y1 } else { c.area.y0 - a.y1 })
                     };
                     let (a, b) = (self.grid(span, top, c.area.y0, false), self.grid(span, c.area.y1, bottom, true));
-                    let best = if near(&b, true) <= near(&a, false) + 4. { b.or(a) } else { a.or(b) };
-                    best.or_else(|| below(self)).or_else(|| above(self))
+                    // Between two tables the nearer one may be the other caption's.
+                    let below_first = match self.tables_below {
+                        Some(below) if near(&a, false) < 42. && near(&b, true) < 42. => below,
+                        _ => near(&b, true) <= near(&a, false) + 4.,
+                    };
+                    let best = if below_first { b.or(a) } else { a.or(b) };
+                    best.or_else(|| self.ruled(span, c, &captions, k)).or_else(|| below(self)).or_else(|| above(self))
                 }
                 Kind::Algorithm => {
                     let mut rules: Vec<Area> = self
@@ -736,6 +939,8 @@ impl Floats<'_> {
             self.take(region);
             region.y0 -= 2.;
             region.y1 += 2.;
+            // A table of running text has its own rules for an edge.
+            let (top, bottom) = if region.y0 < top - 8. || region.y1 > bottom + 8. { (region.y0 - 0.5, region.y1 + 0.5) } else { (top, bottom) };
             // Neither the caption nor the text beyond belongs in the picture.
             if c.kind != Kind::Algorithm {
                 if region.mid().1 < c.area.mid().1 {
@@ -806,6 +1011,7 @@ struct Prev {
 
 struct Reader<'a> {
     look: Look,
+    tables_below: Option<bool>,
     b: &'a mut Builder,
     out: Vec<Item>,
     para: Vec<String>,
@@ -829,26 +1035,9 @@ impl Reader<'_> {
         self.out.append(&mut self.pending);
     }
 
-    fn page(&mut self, no: usize, sheet: Sheet) {
-        let Sheet { width, lines: ls, graphics, .. } = sheet;
-        let gx = if ls.len() < 8 { self.look.gutter } else { gutter(&ls, width).or(self.look.gutter) };
-        let segs = split_beside(columns(ls, gx));
-        let mut text = Area::NONE;
-        for s in segs.iter().filter(|s| s.words() >= 5) {
-            text.add(s.area);
-        }
-        if text.is_empty() {
-            text = Area { x0: 0.06 * width, y0: 0., x1: 0.94 * width, y1: 0. };
-        }
-        let mut finder = Floats {
-            look: &self.look,
-            segs: &segs,
-            graphics: &graphics,
-            used: vec![false; segs.len()],
-            taken: vec![false; graphics.len()],
-            text,
-            gx,
-        };
+    fn page(&mut self, no: usize, sheet: Laid) {
+        let Laid { segs, graphics, text, gx } = sheet;
+        let mut finder = Floats::new(&self.look, &segs, &graphics, text, gx, self.tables_below);
         let floats = finder.find();
         let used = finder.used;
         let captions: Vec<Vec<Seg>> =
@@ -1369,6 +1558,71 @@ mod tests {
         let table = got.iter().find_map(|i| match i { Item::Table { rows, .. } => Some(rows.clone()), _ => None });
         let want: Vec<Vec<String>> = rows.iter().map(|r| r.iter().map(|s| s.to_string()).collect()).collect();
         assert_eq!(table, Some(want), "{got:?}");
+    }
+
+    /// Text at the left of a figure whose caption has a height of its own, between two lines of that text.
+    #[test]
+    fn text_beside_a_figure_stays_out_of_it() {
+        let side = "the method reads every page and keeps";
+        let mut g = Vec::new();
+        for k in 0..8 {
+            g.extend(word(70., 60. + 12. * k as f64, 10., &format!("{PROSE} it goes on there")));
+        }
+        for k in 0..20 {
+            g.extend(word(70., 170. + 12. * k as f64, 10., side));
+        }
+        g.extend(word(330., 376., 9., "Figure 4: The method while it thinks."));
+        for k in 0..6 {
+            g.extend(word(70., 410. + 12. * k as f64, 10., &format!("{PROSE} it goes on there")));
+        }
+        let drawing = || vec![drawn(GraphicKind::Image, 290., 170., 540., 360.)];
+        let (got, _) = read(page(g.clone(), drawing()));
+        let figure = got.iter().find_map(|i| match i { Item::Figure { crop, .. } => Some(crop.area), _ => None }).unwrap();
+        assert!(figure.x0 > 270. && figure.y0 < 175. && figure.y1 > 355., "{figure:?}");
+        let lines: usize = got.iter().map(|i| match i { Item::Para(l) => l.iter().filter(|l| l.trim_end() == side).count(), _ => 0 }).sum();
+        assert_eq!(lines, 20, "{got:?}");
+        let found = areas(vec![page(g, drawing())], &[]);
+        assert_eq!((found.len(), found[0].floats.len()), (1, 1));
+        assert!(found[0].floats[0].caption.starts_with("Figure 4:"));
+        assert!(found[0].floats[0].rect[0] > 270. && found[0].floats[0].rect[3] > 620., "{found:?}");
+        assert!(found[0].text.len() >= 15);
+    }
+
+    /// Two tables, each over its caption: the first caption is as near to the second table as to its own.
+    #[test]
+    fn stacked_tables_go_with_their_own_captions() {
+        let table = |g: &mut Vec<Glyph>, d: &mut Vec<Graphic>, y: f64, rows: [&str; 3]| {
+            for (k, row) in rows.iter().enumerate() {
+                for c in 0..3 {
+                    g.extend(word(100. + c as f64 * 90., y + 12. + k as f64 * 11., 9., row));
+                }
+            }
+            for at in [y, y + 46.] {
+                d.push(drawn(GraphicKind::Rule, 100., at, 340., at + 0.5));
+            }
+        };
+        let alone = || {
+            let (mut g, mut d) = (Vec::new(), Vec::new());
+            table(&mut g, &mut d, 100., ["Alone", "11.1", "12.2"]);
+            g.extend(word(100., 165., 9., "Table 1: One table by itself."));
+            for k in 0..6 {
+                g.extend(word(70., 260. + 12. * k as f64, 10., PROSE));
+            }
+            page(g, d)
+        };
+        let (mut g, mut d) = (Vec::new(), Vec::new());
+        table(&mut g, &mut d, 100., ["First", "31.1", "32.2"]);
+        g.extend(word(100., 168., 9., "Table 3: The first of them."));
+        table(&mut g, &mut d, 176., ["Second", "41.1", "42.2"]);
+        g.extend(word(100., 241., 9., "Table 4: The second of them."));
+        for k in 0..6 {
+            g.extend(word(70., 300. + 12. * k as f64, 10., PROSE));
+        }
+        let found = areas(vec![alone(), alone(), page(g, d)], &[]);
+        let last = &found.last().unwrap().floats;
+        let of = |n: &str| last.iter().find(|f| f.caption.starts_with(n)).unwrap_or_else(|| panic!("{n}: {last:?}")).rect;
+        assert!(of("Table 3")[3] > 690. && of("Table 3")[1] > 640., "{last:?}");
+        assert!(of("Table 4")[3] < 640., "{last:?}");
     }
 
     #[test]

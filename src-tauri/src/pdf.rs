@@ -436,7 +436,7 @@ fn draw(bytes: &[u8], b: &mut Builder, crops: &[(usize, Crop)]) {
 }
 
 /// Goes up when papers made from a PDF come out clearly better than before.
-pub const READER: u32 = 3;
+pub const READER: u32 = 4;
 
 pub fn parse(bytes: &[u8]) -> Result<Builder, String> {
     Ok(parse_with_map(bytes)?.0)

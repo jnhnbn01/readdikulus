@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import changelog from '../CHANGELOG.md?raw'
 import { t, useT } from './i18n'
 import { inline } from './render'
 
@@ -59,7 +58,7 @@ export function notesSince(text: string, seen: string, current: string): string[
  * Someone updating from a version older than this feature has no seen version yet; any other
  * saved setting of the app shows they are not new, so they get this version's notes.
  */
-function takeNotes(): Notes | null {
+async function takeNotes(): Promise<Notes | null> {
   const current = __APP_VERSION__
   let seen: string | null = null
   let known = false
@@ -70,22 +69,24 @@ function takeNotes(): Notes | null {
   } catch {
     return null
   }
-  if (!seen && !known) return null
+  if (seen === current || (!seen && !known)) return null
+  const { default: changelog } = await import('../CHANGELOG.md?raw')
   const items = seen ? notesSince(changelog, seen, current) : parseChangelog(changelog).find(n => n.version === current)?.items ?? []
   return items.length ? { version: current, items } : null
 }
 
 // Read once per launch, when the app loads and before it saves any setting of its own. The read
 // also records this version as seen.
-const pending = takeNotes()
+const pending = takeNotes().catch(() => null)
 
 /** "Updated to vX" card in the corner after an update. Closes by itself, or with the X. */
 export function PatchNotes() {
   useT()
-  const [notes, setNotes] = useState<Notes | null>(pending)
+  const [notes, setNotes] = useState<Notes | null>(null)
   const [paused, setPaused] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const timer = useRef(0)
+  useEffect(() => void pending.then(setNotes), [])
 
   const close = () => {
     setLeaving(true)

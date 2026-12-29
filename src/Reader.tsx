@@ -13,6 +13,7 @@ import { buildReferenceIndex, linkCitationsInHtml, resolveGroundedCitation, type
 import { dragSplit, stored } from './resize'
 import { CheckIcon, CloseIcon, ExternalIcon } from './Icons'
 import { pictureToPng } from './pdfCrop'
+import { pictureSize } from './pictures'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
 import { askAboutBlock, BlockCopy, blockForNote, blockTools, holdBlock, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
@@ -255,6 +256,20 @@ function Pair({
 
 const FIGURE_PREVIEW_LIMIT = 8
 
+const equationSize = (src: string) => {
+  const size = pictureSize(src)
+  return size ? { width: size[0] / 2.1, aspectRatio: `${size[0]} / ${size[1]}` } : undefined
+}
+
+/** The tallest a figure's pictures get, as in style.css. */
+const FIGURE_HEIGHT = { single: 360, 'cols-2': 260, 'cols-3': 220, 'cols-4': 210, gallery: 175 }
+
+/** The size a picture will have once it is there, so that the text after it doesn't move then. */
+function shownSize(src: string, tallest: number) {
+  const size = pictureSize(src)
+  return size ? { width: Math.min(size[0], (tallest * size[0]) / size[1]), aspectRatio: `${size[0]} / ${size[1]}` } : undefined
+}
+
 function FigureImages({
   images,
   onZoom,
@@ -286,7 +301,7 @@ function FigureImages({
             className="figure-thumb"
             onClick={() => onZoom(images, i)}
           >
-            <img src={src} alt="" loading="lazy" />
+            <img src={src} alt="" loading="lazy" style={shownSize(src, FIGURE_HEIGHT[layout])} />
           </button>
         ))}
       </div>
@@ -476,7 +491,7 @@ const BlockView = memo(function BlockView({
           {block.image ? (
             <div className="equation">
               {/* Drawn at three times the PDF's size; shown a little larger than print. */}
-              <img className="equation-image" srcSet={`${block.image} 2.1x`} alt={block.tex.join(' ')} decoding="async" draggable={false} />
+              <img className="equation-image" srcSet={`${block.image} 2.1x`} style={equationSize(block.image)} alt={block.tex.join(' ')} decoding="async" draggable={false} />
             </div>
           ) : (
             <div className="equation" dangerouslySetInnerHTML={{ __html: block.tex.map(t => tex(t, true)).join('') }} />
@@ -668,7 +683,7 @@ function SideTools({ block, blockIndex, math }: { block: Block; blockIndex: numb
   const from = pictures === 'none' ? null : pictures
   return (
     <div className="side-tools">
-      <BlockCopy {...blockTools([block], math, from?.of(blockIndex) ?? null, async () => from?.enlarge(blockIndex), paperId ? { docId: paperId, indices: [blockIndex] } : null, web?.get(blockIndex))} />
+      <BlockCopy {...blockTools([block], math, from?.of(blockIndex) ?? null, async () => from?.enlarge(blockIndex), paperId ? { docId: paperId, indices: [blockIndex] } : null, web?.get(blockIndex), undefined, from ? () => from.spot(blockIndex) : undefined)} />
     </div>
   )
 }

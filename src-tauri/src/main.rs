@@ -107,6 +107,20 @@ fn main() {
                 }
             }
         })
+        .register_asynchronous_uri_scheme_protocol(openpaper::pictures::SCHEME, |ctx, request, responder| {
+            let state = ctx.app_handle().state::<Arc<openpaper::AppState>>().inner().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                use tauri::http::{Response, header};
+                let answer = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+                let _ = responder.respond(match state.library.picture(request.uri().path()) {
+                    Some((kind, bytes)) => answer
+                        .header(header::CONTENT_TYPE, kind)
+                        .header(header::CACHE_CONTROL, "max-age=31536000, immutable")
+                        .body(bytes),
+                    None => answer.status(404).body(Vec::new()),
+                }.unwrap_or_default());
+            });
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -159,6 +173,9 @@ fn main() {
             openpaper::commands::open_piece_window,
             openpaper::commands::keep_paper_windows,
             openpaper::commands::piece_go_to,
+            openpaper::commands::piece_ready,
+            openpaper::commands::piece_on_top,
+            openpaper::commands::piece_content,
             openpaper::commands::focus_window,
             openpaper::commands::screen_ppi,
             openpaper::commands::translation_active,
@@ -224,6 +241,7 @@ fn main() {
             openpaper::commands::paper_bibtex,
             openpaper::commands::paper_pdf_bytes,
             openpaper::commands::paper_pdf_align,
+            openpaper::commands::paper_pdf_areas,
             openpaper::commands::paper_pdf_open_external,
             openpaper::commands::paper_notes_list,
             openpaper::commands::paper_notes_sync,
@@ -274,10 +292,24 @@ fn main() {
             use tauri::Emitter;
             match event {
                 tauri::RunEvent::Exit => {
-                    app.state::<Arc<openpaper::AppState>>().cancel_all();
+                    let state = app.state::<Arc<openpaper::AppState>>();
+                    openpaper::satellite::leaving(&state.library);
+                    state.cancel_all();
                 }
-                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
-                    openpaper::satellite::window_gone(app, &label);
+                tauri::RunEvent::ExitRequested { .. } => {
+                    openpaper::satellite::leaving(&app.state::<Arc<openpaper::AppState>>().library);
+                }
+                tauri::RunEvent::WindowEvent { label, event, .. } => {
+                    use openpaper::satellite;
+                    use tauri::WindowEvent;
+                    let state = app.state::<Arc<openpaper::AppState>>();
+                    match event {
+                        WindowEvent::Moved(_) | WindowEvent::Resized(_) => satellite::moved(app, &label),
+                        WindowEvent::Focused(false) => satellite::rested(app, state.inner(), &label),
+                        WindowEvent::CloseRequested { .. } => satellite::closed(state.inner(), &label),
+                        WindowEvent::Destroyed => satellite::window_gone(app, state.inner(), &label),
+                        _ => {}
+                    }
                 }
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Opened { urls } => {

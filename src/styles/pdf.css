@@ -61,6 +61,7 @@
 .pdfViewer .spread { display: flex; justify-content: center; align-items: flex-start; width: max-content; min-width: 100%; }
 .pdfViewer .spread .page { flex: none; margin: 0 0 16px; }
 .pdfViewer .canvasWrapper { width: 100%; height: 100%; overflow: hidden; }
+.pdfViewer .pdf-before { position: absolute; inset: 0; pointer-events: none; }
 .pdfViewer .canvasWrapper canvas { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 100%; margin: 0; contain: content; }
 
 .textLayer { position: absolute; inset: 0; z-index: 2; overflow: clip; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; text-rendering: auto; -webkit-text-size-adjust: none; text-size-adjust: none; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
@@ -210,19 +211,27 @@
 :root.mac .float-head { padding-left: 80px; }
 .float-head .ico.on { background: var(--press); color: var(--text); }
 .float-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
-.float-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #fff; }
-.float-body > img { display: block; box-sizing: border-box; width: 100%; height: auto; padding: 4px 10px 12px; }
-.float-body:has(> .float-html) { padding: 6px 12px 12px; background: none; font-size: var(--fs-3); line-height: 1.5; }
-.float-html a { pointer-events: none; }
-.float-html .wide-figure { margin: 0; }
-.float-html img { max-width: 100%; }
-.float-html .row, .float-html .row :is(.tr, .en) { display: block; }
+.float-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.float-body.paper { background: #fff; }
+.float-body img { display: block; box-sizing: border-box; width: 100%; height: auto; }
+.float-body.paper > img { padding: 4px 10px 12px; }
+.float-block { padding: 6px 12px 12px; font-size: var(--fs-3); line-height: 1.5; }
+.float-block .table-cell-icon { display: inline-block; width: auto; }
+.float-caption { flex: none; max-height: 34%; overflow: auto; overscroll-behavior: contain; padding: 7px 12px 9px; border-top: 1px solid var(--line); font-size: var(--fs-1); line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; cursor: text; }
+.float-caption p { margin: 0; }
+.float-caption p + p { margin-top: 4px; color: var(--text-3, var(--text-2)); }
+/* A part of a page, live: the page itself behind an opening of its size. */
+.live-area { position: relative; overflow: hidden; background: #fff; }
+.live-page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; position: absolute; }
+.live-page > canvas { position: absolute; display: block; }
+.live-page .live-link { position: absolute; z-index: 3; border-radius: 2px; cursor: pointer; }
+.live-page .live-link:hover { background: color-mix(in srgb, #1d4fd7 14%, transparent); }
 
 /* Dark theme, unless the paper is kept light: the page is inverted, and marks lighten instead of darken. */
 :root[data-theme='dark']:not([data-reader-light='1']) .pdfViewer .page { background: #1d1e22; box-shadow: 0 0 0 .5px rgba(226, 233, 250, .08); }
 :root[data-theme='dark']:not([data-reader-light='1']) .pdfViewer .canvasWrapper canvas { filter: invert(.885) hue-rotate(180deg); }
-:root[data-theme='dark']:not([data-reader-light='1']) .float-body.paper { background: #1d1e22; }
-:root[data-theme='dark']:not([data-reader-light='1']) .float-body.paper > img { filter: invert(.885) hue-rotate(180deg); }
+:root[data-theme='dark']:not([data-reader-light='1']) :is(.float-body.paper, .live-area) { background: #1d1e22; }
+:root[data-theme='dark']:not([data-reader-light='1']) .float-body.paper :is(img, .live-page > canvas) { filter: invert(.885) hue-rotate(180deg); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-under { mix-blend-mode: normal; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hl { background: color-mix(in srgb, var(--c) 34%, transparent); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #86a8ff 24%, transparent); }

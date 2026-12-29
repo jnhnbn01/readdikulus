@@ -273,15 +273,16 @@ export function useOpenPapers({
 
   /** Shows where a piece held in its own window is in its paper. */
   const goToPiece = (docId: string, from: string) => {
+    // A part of a page and a link are places in the PDF.
+    const inPdf = /^(area|dest):/.test(from)
     const at = tabsRef.current.find(x => x.id === activeTab.current && x.docId === docId) ?? tabsRef.current.find(x => x.docId === docId)
     const shown = at?.id === activeTab.current && at.view === 'doc'
     if (!at) openPaperInTab(docId, papers.find(p => p.id === docId)?.title ?? '')
     else {
       pickTab(at.id)
-      // A part cut from a page is a place in the PDF.
-      patchTab(at.id, x => ({ view: 'doc', ...(from.startsWith('area:') && !x.splitOpen ? { paperView: 'pdf' } : {}) }))
+      patchTab(at.id, x => ({ view: 'doc', ...(inPdf && !x.splitOpen ? { paperView: 'pdf' } : {}) }))
     }
-    if (from.startsWith('area:') && at?.splitOpen) setSplitPdf(prev => ({ ...prev, left: true }))
+    if (inPdf && at?.splitOpen) setSplitPdf(prev => ({ ...prev, left: true }))
     if (loadedRef.current?.id !== docId) {
       pendingJumpRef.current = { docId, target: from }
       return

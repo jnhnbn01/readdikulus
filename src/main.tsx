@@ -12,10 +12,7 @@ import './styles/dock.css'
 import './styles/pdf.css'
 import './styles/aids.css'
 import './styles/icons.css'
-import { App } from './App'
 import { NOTE_WINDOW, PIECE_WINDOW } from './appWindow'
-import { NoteWindow } from './NoteWindow'
-import { PieceWindow } from './PieceWindow'
 import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from './theme'
 import { applyAppearance } from './appearance'
 import { isMac } from './platform'
@@ -79,12 +76,18 @@ dragWindowByFrame()
 selectByDragging()
 // macOS draws the window buttons over the app; styles/shell.css leaves room for them only there.
 document.documentElement.classList.toggle('mac', isMac)
+// A small window loads what it shows, not the whole app.
+const page: Promise<ReactNode> = NOTE_WINDOW
+  ? import('./NoteWindow').then(m => <m.NoteWindow />)
+  : PIECE_WINDOW
+    ? import('./PieceWindow').then(m => <m.PieceWindow opened={PIECE_WINDOW!} />)
+    : import('./App').then(m => <m.App />)
 // The interface follows the translation language picked in the sidebar (Korean by default).
-void setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko').then(() =>
+void Promise.all([page, setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko')]).then(([page]) =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <RootErrorBoundary>
-        {NOTE_WINDOW ? <NoteWindow /> : PIECE_WINDOW ? <PieceWindow piece={PIECE_WINDOW} /> : <App />}
+        {page}
       </RootErrorBoundary>
     </StrictMode>
   )

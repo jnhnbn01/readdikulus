@@ -1,7 +1,7 @@
 // Where things are on the PDF's pages: which sentence, figure, table or equation is at a point.
 // All coordinates are PDF user space (origin at the page's bottom left): [left, bottom, right, top].
 
-import type { Block, Doc, PdfAligned } from './api'
+import type { Block, Doc, PdfAligned, PdfAreas } from './api'
 import type { ReferenceIndex } from './references'
 
 export type Rect = [number, number, number, number]
@@ -114,7 +114,14 @@ function columnOf(r: Rect, l: Layout): [number, number] {
 const MIN_FLOAT = 26
 const MIN_EQUATION = 11
 
-export function buildPdfIndex(doc: Doc, inputs: AlignInput[], aligned: PdfAligned[], pages: PageBox[]): PdfIndex {
+/** "f3" for "Figure 3" and "Fig. 3", "t12" for "Table 12": what a caption is about, however it is written. */
+export function floatName(caption: string): string | null {
+  const m = /^[\s*]*(?:supplementary |extended data |supp\. )?(fig|tab)(?:ure|le)?\.?\s*((?:[A-Z]\.?)?\d+(?:[.-]\d+)*[a-z]?|[IVX]+)(?![A-Za-z\d])/i.exec(caption)
+  return m && m[1]![0]!.toLowerCase() + m[2]!.toUpperCase().replace(/^([A-Z])\./, '$1')
+}
+
+/** `areas`: the figures and tables as the PDF's own drawings and labels tell them; null while they are not known. */
+export function buildPdfIndex(doc: Doc, inputs: AlignInput[], aligned: PdfAligned[], pages: PageBox[], areas: PdfAreas[] | null = null): PdfIndex {
   const meta = new Map(inputs.map((x, i) => [x.key, { block: x.block, order: i }]))
   const byKey = new Map<string, Placed>()
   const onPage: PdfIndex['onPage'] = new Map()
@@ -137,13 +144,17 @@ export function buildPdfIndex(doc: Doc, inputs: AlignInput[], aligned: PdfAligne
 
   const layout = layoutOf([...textOn.values()].flat())
   const regions: Region[] = []
+  const areasOn = new Map((areas ?? []).map(p => [p.pageIndex, p]))
 
-  /** Free space above or below `from` inside x-range `cols`, up to the nearest matched text or the text area's edge. */
-  const gap = (pageIndex: number, from: Rect, cols: [number, number], dir: 'above' | 'below'): Rect | null => {
+  /**
+   * Free space above or below `from` inside x-range `cols`, up to the nearest matched text or the text area's edge.
+   * `text`: what else it may not reach over.
+   */
+  const gap = (pageIndex: number, from: Rect, cols: [number, number], dir: 'above' | 'below', text: Rect[] = []): Rect | null => {
     const page = pages[pageIndex]
     if (!page) return null
     const band: Rect = [cols[0], 0, cols[1], 0]
-    const near = (textOn.get(pageIndex) ?? []).filter(r => overlapX(r, band) > 4)
+    const near = [...(textOn.get(pageIndex) ?? []), ...text].filter(r => overlapX(r, band) > 4)
     if (dir === 'above') {
       const y0 = from[3] + 1
       const next = near.filter(r => r[1] >= from[3] - 2).map(r => r[1])
@@ -160,12 +171,27 @@ export function buildPdfIndex(doc: Doc, inputs: AlignInput[], aligned: PdfAligne
   doc.blocks.forEach((b: Block, i) => {
     if ((b.kind !== 'figure' && b.kind !== 'table') || !b.caption) return
     const spots = b.caption.sentences.map((_, k) => byKey.get(`${b.caption!.id}:${k}`)?.spans[0]).filter((s): s is Spot => !!s)
+    const name = floatName(b.caption.sentences[0] ?? '')
     const first = spots[0]
-    if (!first) return
+    if (!first) {
+      // The words of the caption were not found, but its number stands under one figure only.
+      const all = name ? (areas ?? []).flatMap(p => p.floats.filter(f => floatName(f.caption) === name).map(f => ({ pageIndex: p.pageIndex, rect: f.rect }))) : []
+      if (all.length === 1) regions.push({ blocks: [i], kind: b.kind, ...all[0]! })
+      return
+    }
     const cap = union(spots.filter(s => s.pageIndex === first.pageIndex).flatMap(s => s.rects))
+    // The one with this caption's number, on this page.
+    const onPage = areasOn.get(first.pageIndex)
+    const known = name && onPage?.floats.find(f => floatName(f.caption) === name)
+    if (known) {
+      regions.push({ blocks: [i], kind: b.kind, pageIndex: first.pageIndex, rect: known.rect })
+      return
+    }
+    // Its own caption is no edge, nor are the others' figures free space.
+    const taken = [...(onPage?.text ?? []).filter(r => !overlaps(r, cap)), ...(onPage?.floats ?? []).map(f => f.rect)]
     const pick = (cols: [number, number]): Rect | null => {
-      const above = gap(first.pageIndex, cap, cols, 'above')
-      const below = gap(first.pageIndex, cap, cols, 'below')
+      const above = gap(first.pageIndex, cap, cols, 'above', taken)
+      const below = gap(first.pageIndex, cap, cols, 'below', taken)
       // Figures stand on their caption; tables usually hang under it.
       if (b.kind === 'figure') return tall(above) >= MIN_FLOAT ? above : below
       return tall(below) >= MIN_FLOAT && tall(below) * 2.5 > tall(above) ? below : above

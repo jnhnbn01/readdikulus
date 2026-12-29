@@ -1,5 +1,5 @@
+import { lazy, Suspense } from 'react'
 import { DockedAssistantPane } from './Assistant'
-import { CodePanel } from './CodePanel'
 import type { GlyphName } from './Glyph'
 import { GuidePanel } from './GuidePanel'
 import { CloseIcon } from './Icons'
@@ -22,6 +22,7 @@ import { type RightTab, type SidebarsState, TR_SIDE_KEY, TR_SIDE_W } from './use
 import type { TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 
+const CodePanel = lazy(() => import('./CodePanel').then(m => ({ default: m.CodePanel })))
 const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code', note: 'file' }
 const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Auto Highlight', code: 'Code', note: 'Note' }
 
@@ -59,11 +60,11 @@ export function RightPanel({
   const { doc, docResources, jumpInPaper, mode, otherHas, remaining, setJumpTo, status, tr, translated } = paper
   const { sideFont } = textLook
   const { assistant } = assist
-  const { openSideChat, resizeTranslation, rightShown, rightTabNow, rightTabs, setRightTab, setTrSideW, showRight } = sides
+  const { resizeTranslation, rightShown, rightTabNow, rightTabs, setRightTab, setTrSideW, showRight } = sides
   const { askLlm } = models
   const { deletePaperNote, paperNotes, savePaperNote, sendNotes } = noteStore
   const { annotations, deleteAnnotation, exportStudyNote, openAnnotation, updateAnnotation } = marks
-  const { keeper, noteShown, showNote } = marking
+  const { keeper, noteShown, organize, organizing, showNote } = marking
   const { open, readingText, retryTranslationUnit } = loader
   if (!doc || !rightShown) return null
 
@@ -101,7 +102,9 @@ export function RightPanel({
       ) : rightTabNow === 'guide' ? (
         <GuidePanel doc={doc} lang={lang} onJump={jumpInPaper} />
       ) : rightTabNow === 'code' ? (
-        <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
+        <Suspense>
+          <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
+        </Suspense>
       ) : rightTabNow === 'note' ? (
         <NotesPanel
           key={doc.id}
@@ -116,15 +119,10 @@ export function RightPanel({
           onDelete={deletePaperNote}
           onOrganize={
             annotations.length > 0
-              ? () => {
-                  openSideChat()
-                  assistant.send(
-                    t('Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and citation chips.'),
-                    null
-                  )
-                }
+              ? () => void organize(doc.id, lang)
               : undefined
           }
+          organizing={organizing.has(doc.id)}
           onCopy={() => exportStudyNote(doc, 'copy')}
           onExport={() => void exportStudyNote(doc, 'save')}
         />

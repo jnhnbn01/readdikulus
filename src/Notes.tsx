@@ -141,6 +141,7 @@ export function NotesPanel({
   onRest,
   onDelete,
   onOrganize,
+  organizing = false,
   onCopy,
   onExport,
   alone,
@@ -157,7 +158,9 @@ export function NotesPanel({
   /** The writing is done for now: Zotero can have it. */
   onRest: (docId: string) => void
   onDelete: (noteId: string) => Promise<void>
+  /** Has AI make one note of the highlights and notes; `organizing` while it does. */
   onOrganize?: () => void
+  organizing?: boolean
   onCopy: () => Promise<void> | void
   onExport: () => void
   /** In a window of its own: only this note, `null` for a new one. `onId` tells which one it is, once it is saved. */
@@ -379,7 +382,7 @@ export function NotesPanel({
       <div className="ann-ide-bar">
         <button type="button" className="ann-add-btn ico" onClick={() => void show(null)} title={t('New note')} aria-label={t('New note')}><Glyph name="plus" /></button>
         {onOrganize && (
-          <button type="button" className="ann-add-btn ico" onClick={onOrganize} title={t('Organize highlights into a structured study note with AI')} aria-label={t('AI organize')}><Glyph name="wand" /></button>
+          <button type="button" className={`ann-add-btn ico${organizing ? ' busy' : ''}`} disabled={organizing} onClick={onOrganize} title={organizing ? t('Making a note…') : t('Organize highlights into a structured study note with AI')} aria-label={organizing ? t('Making a note…') : t('AI organize')}><Glyph name="wand" /></button>
         )}
         <div className="ann-ide-bar-right">
           <button

@@ -902,7 +902,7 @@ export function DockAssistantChat({
               {m.role === 'assistant' && !m.streaming && (
                 <div className="asst-actions">
                   <CopyButton text={m.text} />
-                  {keeper && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
+                  {keeper && (m.kept || keepable(messages, i)) && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
                   {i === lastSummary && !loading && (
                     <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
                   )}
@@ -1012,7 +1012,7 @@ export function DockedAssistantPane({
                 {m.role === 'assistant' && !m.streaming && (
                   <div className="asst-actions">
                     <CopyButton text={m.text} />
-                    {keeper && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
+                    {keeper && (m.kept || keepable(messages, i)) && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
                     {i === lastSummary && !loading && (
                       <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
                     )}
@@ -1193,6 +1193,12 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+/** Whether the answer is about a passage that was selected: only there is a place for its note. */
+const keepable = (messages: AskMsg[], answer: number) => {
+  const asked = messages[answer - 1]
+  return asked?.role === 'user' && !!asked.at
+}
+
 /** Has AI boil an answer down to a note in the paper; once that is done, shows the note. */
 function KeepButton({ keeper, index, kept }: { keeper: Keeper; index: number; kept?: Kept }) {
   useT()
@@ -1226,9 +1232,25 @@ const GLOSS_MAX = 300
 const glossCache = new Map<string, { translation: string; note: string }>()
 type GlossState = { state: 'idle' } | { state: 'loading' } | { state: 'done'; translation: string; note: string } | { state: 'error'; text: string }
 
+/** The sentences a selection has any letters of. It may start or end between two of them. */
+function sentencesIn(range: Range): HTMLElement[] {
+  const around = range.commonAncestorContainer
+  const scope = around instanceof Element ? around : around.parentElement
+  const one = scope?.closest<HTMLElement>('[data-s]')
+  if (one) return [one]
+  return [...(scope?.querySelectorAll<HTMLElement>('[data-s]') ?? [])].filter(el => {
+    if (!range.intersectsNode(el)) return false
+    const part = document.createRange()
+    part.selectNodeContents(el)
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(range.startContainer, range.startOffset)
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset)
+    return !!part.toString().trim()
+  })
+}
+
 function buildAnchor(range: Range, quote: string): TextAnchor | null {
-  const node = range.startContainer
-  const startEl = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('[data-s]')
+  const sentences = sentencesIn(range)
+  const startEl = sentences[0]
   const key = startEl?.dataset.s
   if (!key) return null
   const [uStr, sStr] = key.split(':')
@@ -1236,35 +1258,30 @@ function buildAnchor(range: Range, quote: string): TextAnchor | null {
   const sentenceIndex = Number(sStr)
   if (!Number.isFinite(unitId) || !Number.isFinite(sentenceIndex)) return null
 
-  const inOriginal = !!startEl.closest('.en')
-  if (inOriginal) {
-    try {
-      const pre = document.createRange()
-      pre.selectNodeContents(startEl)
-      pre.setEnd(range.startContainer, range.startOffset)
-      const startOffset = pre.toString().length
-      const endOffset = startOffset + quote.length
-      return {
-        unitId,
-        sentenceIndex,
-        startOffset,
-        endOffset,
-        context: startEl.textContent?.trim() || quote,
-      }
-    } catch {
-      return { unitId, sentenceIndex, startOffset: 0, endOffset: quote.length, context: startEl.textContent?.trim() || quote }
-    }
+  if (startEl.closest('.en')) {
+    const context = startEl.textContent?.trim() || quote
+    // Started before the sentence: its first letter is the first one marked.
+    if (!startEl.contains(range.startContainer)) return { unitId, sentenceIndex, startOffset: 0, endOffset: quote.length, context }
+    const pre = document.createRange()
+    pre.selectNodeContents(startEl)
+    pre.setEnd(range.startContainer, range.startOffset)
+    const startOffset = pre.toString().length
+    return { unitId, sentenceIndex, startOffset, endOffset: startOffset + quote.length, context }
   }
-  // Selected on the translation side: anchor to the paired original sentence for Zotero PDF sync.
-  const enSentence = (startEl.closest('.reader') ?? document).querySelector<HTMLElement>(`.en [data-s="${CSS.escape(key)}"]`)
-  const enText = enSentence?.textContent?.trim() || ''
-  return {
-    unitId,
-    sentenceIndex,
-    startOffset: 0,
-    endOffset: enText.length,
-    context: enText || quote,
-  }
+  // Selected on the translation side: it stands for the original's sentences, which are in the PDF.
+  const original = originalOf(sentences)
+  return { unitId, sentenceIndex, startOffset: 0, endOffset: original.length, context: original || quote }
+}
+
+/** The original of translated sentences, up to the end of the first one's paragraph. */
+function originalOf(sentences: HTMLElement[]): string {
+  const unit = sentences[0]?.dataset.s?.split(':')[0]
+  const reader = sentences[0]?.closest('.reader') ?? document
+  return sentences
+    .filter(el => el.dataset.s?.split(':')[0] === unit)
+    .map(el => reader.querySelector(`.en [data-s="${CSS.escape(el.dataset.s!)}"]`)?.textContent?.trim() ?? '')
+    .filter(Boolean)
+    .join(' ')
 }
 
 /** Where a selection in the text view is, for asking about it or marking it. */

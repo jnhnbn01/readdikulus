@@ -1,6 +1,6 @@
 [package]
 name = "openpaper"
-version = "1.5.1"
+version = "1.5.2"
 description = "Side-by-side research paper reader with translation"
 edition = "2024"
 rust-version = "1.85"
@@ -19,6 +19,7 @@ tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
 base64 = "0.22"
+memchr = "2"
 cff-parser = "0.1"
 crc32fast = "1"
 flate2 = "1"

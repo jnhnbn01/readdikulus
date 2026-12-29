@@ -1809,7 +1809,7 @@ pub fn annotation_create(
     state.library.doc_stamp(&doc_id)?;
     let link = state.library.zotero_link(&doc_id);
     let pdf_map = state.library.pdf_map(&doc_id);
-    let created = annotations::create_local(input, link.as_ref(), pdf_map.as_ref());
+    let created = annotations::create_local(input, link.as_ref(), pdf_map.as_deref());
     state.library.update_annotations(&doc_id, |all| all.push(created.clone()))?;
     Ok(created)
 }
@@ -1828,7 +1828,7 @@ pub fn annotation_update(
         .library
         .update_annotations(&doc_id, |all| {
             let ann = all.iter_mut().find(|a| a.is(&id) && a.sync_state != SyncState::PendingDelete)?;
-            annotations::apply_update(ann, patch, pdf_map.as_ref());
+            annotations::apply_update(ann, patch, pdf_map.as_deref());
             Some(ann.clone())
         })?
         .ok_or_else(|| "Couldn't find the annotation".to_string())
@@ -2101,6 +2101,31 @@ pub async fn paper_pdf_align(
         let json = serde_json::to_string(&crate::pdfalign::align(&map, &items)).map_err(|e| e.to_string())?;
         if let Some(of) = whole.then(stamp).flatten() {
             library.set_alignment(&doc_id, &of, &json);
+        }
+        Ok(tauri::ipc::Response::new(json))
+    })
+    .await
+}
+
+/// Where the figures and tables are on the PDF's pages.
+#[tauri::command]
+pub async fn paper_pdf_areas(state: State<'_, Arc<AppState>>, doc_id: String) -> Result<tauri::ipc::Response, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let library = &state.library;
+        let stamp = library.pdf_map_stamp(&doc_id).map(|s| format!("{}-{s}", crate::pdflow::AREAS));
+        if let Some(saved) = stamp.as_ref().and_then(|of| library.pdf_areas(&doc_id, of)) {
+            return Ok(tauri::ipc::Response::new(saved));
+        }
+        let bytes = zotero::resolve_pdf_bytes_for_doc(library, &state.zotero, &doc_id)?;
+        let found = std::panic::catch_unwind(move || {
+            let text = crate::pdfread::read(&bytes).ok()?;
+            Some(crate::pdflow::areas(text.pages, &text.outline))
+        });
+        let found = found.ok().flatten().ok_or("Couldn't read the text of this PDF")?;
+        let json = serde_json::to_string(&found).map_err(|e| e.to_string())?;
+        if let Some(of) = stamp {
+            library.set_pdf_areas(&doc_id, &of, &json);
         }
         Ok(tauri::ipc::Response::new(json))
     })
@@ -2987,20 +3012,99 @@ pub async fn open_note_window(window: tauri::WebviewWindow, doc_id: String, note
         "window.__READDIKULUS_NOTE__ = {};",
         serde_json::json!({ "docId": doc_id, "noteId": note_id, "title": title })
     );
-    satellite::open(&window, satellite::Kind::Note, &doc_id, &title, &init, None)
+    satellite::open_note(&window, &doc_id, &title, &init)
 }
 
-/// Opens a piece of a paper (its pictures, or its HTML) in a window of its own. `at`: where, within this window.
+/// Opens a piece of a paper in a window of its own. `at`: where, within this window.
 #[tauri::command]
-pub async fn open_piece_window(window: tauri::WebviewWindow, doc_id: String, title: String, piece: serde_json::Value, at: satellite::Place) -> Result<(), String> {
-    satellite::open(&window, satellite::Kind::Piece, &doc_id, &title, &format!("window.__READDIKULUS_PIECE__ = {piece};"), Some(at))
+pub async fn open_piece_window(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>, doc_id: String, piece: serde_json::Value, at: satellite::Place) -> Result<(), String> {
+    satellite::open_piece(&window, &state.library, &doc_id, piece, at)
 }
 
-/// Closes the piece and note windows of papers that are no longer in a tab of this window.
+/// Closes the notes of papers that are no longer in a tab of this window, and has the pieces of the papers
+/// `shown` on screen, and no others.
 #[tauri::command(async)]
-pub fn keep_paper_windows(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>, open: Vec<String>) {
+pub fn keep_paper_windows(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>, open: Vec<String>, shown: Vec<String>) {
     use tauri::Manager;
-    satellite::keep(window.app_handle(), &state.library, window.label(), &open);
+    satellite::keep(window.app_handle(), &state.library, window.label(), &open, &shown);
+}
+
+/// From a piece's window: it has its content, which takes `height`; null to keep the height it has.
+#[tauri::command(async)]
+pub fn piece_ready(window: tauri::WebviewWindow, height: Option<f64>) {
+    satellite::ready(&window, height);
+}
+
+#[tauri::command(async)]
+pub fn piece_on_top(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>, on: bool) -> Result<(), String> {
+    satellite::set_on_top(&window, &state.library, on)
+}
+
+/// A part of a page: `[left, bottom, right, top]`, as in the PDF.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSpot {
+    page_index: usize,
+    rect: [f64; 4],
+}
+
+/// What a held figure, table or equation shows.
+#[derive(Default, serde::Serialize)]
+pub struct PieceContent {
+    index: Option<usize>,
+    block: Option<model::Block>,
+    /// Cut from the PDF; the block's own content when there is none.
+    picture: Option<String>,
+    /// Its caption's translation.
+    translated: Vec<String>,
+    /// The formulas in all of these, by number.
+    math: std::collections::HashMap<usize, String>,
+}
+
+/// Draws a held figure, table or equation again from the paper. `label` finds it when the paper was read anew
+/// and its blocks are others; `spot` is where it is in the PDF, when it is cut from there.
+#[tauri::command]
+pub async fn piece_content(
+    state: State<'_, Arc<AppState>>,
+    doc_id: String,
+    label: String,
+    block: usize,
+    spot: Option<PageSpot>,
+    lang: Lang,
+) -> Result<PieceContent, String> {
+    use base64::Engine;
+    use model::Block;
+    let state = state.inner().clone();
+    blocking(move || {
+        let library = &state.library;
+        let doc = library.doc(&doc_id)?;
+        let caption_of = |b: &Block| match b {
+            Block::Figure { caption, .. } | Block::Table { caption, .. } => caption.clone(),
+            _ => None,
+        };
+        let name = crate::pdflow::float_name(&label);
+        let named = |i: &usize| {
+            let own = doc.blocks.get(*i).and_then(caption_of).and_then(|c| crate::pdflow::float_name(c.sentences.first()?));
+            name.is_some() && own == name
+        };
+        let index = Some(block).filter(named).or_else(|| (0..doc.blocks.len()).find(named)).or(name.is_none().then_some(block));
+        let mut out = PieceContent { index, block: index.and_then(|i| doc.blocks.get(i).cloned()), ..Default::default() };
+        if let Some(s) = &spot {
+            let bytes = zotero::resolve_pdf_bytes_for_doc(library, &state.zotero, &doc_id)?;
+            // Sharp when the window is made larger.
+            let png = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.crop_at(s.page_index, s.rect, 4., true));
+            out.picture = png.map(|p| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(p)));
+        }
+        if let Some(c) = out.block.as_ref().and_then(caption_of) {
+            let kept = |m: &Mode| library.translations(&doc_id, *m, lang).remove(&c.id);
+            out.translated = [Mode::Plain, Mode::Easy].iter().find_map(kept).unwrap_or_default();
+        }
+        let text = serde_json::to_string(&(&out.block, &out.translated)).unwrap_or_default();
+        let numbers = text.split("⟦M").skip(1).filter_map(|s| s.split('⟧').next()?.parse::<usize>().ok());
+        out.math = numbers.filter_map(|i| Some((i, doc.math.get(i)?.clone()))).collect();
+        Ok(out)
+    })
+    .await
 }
 
 /// From a piece's window: goes to its place in the paper.

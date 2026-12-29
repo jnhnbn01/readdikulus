@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "openpaper"
-version = "1.5.1"
+version = "1.5.2"
 dependencies = [
  "base64 0.22.1",
  "cff-parser",
@@ -2598,6 +2598,7 @@ dependencies = [
  "flate2",
  "lopdf",
  "md-5",
+ "memchr",
  "regex",
  "reqwest 0.12.28",
  "roxmltree",

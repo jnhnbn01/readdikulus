@@ -2,6 +2,7 @@
 
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { boxIn, type Rect } from './pdfGeometry'
+import { isDrawing, loadPicture } from './pictures'
 
 /** Longest side of a picture, so a poster-size page can't exhaust memory. */
 const MAX_SIDE = 4096
@@ -63,12 +64,10 @@ const SVG_SIDE = 2400
 
 /** A saved picture of any format as PNG, the one format the clipboard takes, on white paper. */
 export async function pictureToPng(src: string): Promise<Blob> {
-  const img = new Image()
-  img.src = src
-  await img.decode()
+  const img = await loadPicture(src)
   const w = img.naturalWidth || 800
   const h = img.naturalHeight || 600
-  const scale = src.startsWith('data:image/svg') ? SVG_SIDE / Math.max(w, h) : 1
+  const scale = isDrawing(src) ? SVG_SIDE / Math.max(w, h) : 1
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(w * scale))
   canvas.height = Math.max(1, Math.round(h * scale))

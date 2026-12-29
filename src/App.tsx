@@ -103,6 +103,7 @@ export function App() {
 
   usePaperWindows(
     tabState.tabs.flatMap(x => [x.docId, x.splitDocId ?? null]).filter(id => id !== null),
+    tab.view === 'doc' ? [tab.docId, tab.splitOpen ? tab.splitDocId : null].filter(id => !!id).map(String) : [],
     opener.goToPiece
   )
 

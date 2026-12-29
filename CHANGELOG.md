@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.2
+- **Live Popups**: the area tool in the dock now opens that part of the page itself, not a picture of it. Its text can be selected and copied, its links work and open in the paper's window, your highlights are on it, and it is redrawn sharp when the window is resized.
+- **Popups with Captions**: a figure or table in a popup has its caption below it in small print, with the translation when there is one.
+- **Popups Come Back**: popups are remembered with their paper, each at its place and size. Closing the tab and opening the paper again brings them back, and switching tabs shows the popups of the paper in front. Closing a popup yourself forgets it.
+- **Figures without the Text around Them**: in papers read from a PDF, a figure or table could take in lines of the column beside it, which were then missing from the translation, or a table could end up under its neighbour's caption. The areas now follow the captions, the lines of text and the margins of the page. Papers you already have are read this way after "Make it again".
+- **AI Organize Saves a Note**: the wand in the Note panel now writes your highlights up as a note of the paper and opens it, instead of only answering in the chat.
+- **Fixed, Keep as a Note**: when the selection started between two sentences of the translation, the note was attached to nothing. The button is now only on answers about a passage you selected.
+- **Faster, Opening Papers**: a paper's text now opens without its pictures, which are read one by one as they come into view. The largest papers used to pass 60 MB to the window each time. Going back to a PDF tab shows the page you left at once instead of a blank one while it is drawn.
+- **Faster, Adding to Zotero**: adding a paper no longer reads your whole Zotero library again, uses the PDF that is already on this Mac, and asks for what it needs at the same time instead of one after the other.
+- **Faster, Marks and Start**: what is needed to place a highlight is kept between highlights, the app starts with less to load, and popup and note windows load only what they show.
+
 ## 1.5.1
 - **Popups Are Real Windows**: a figure, table, equation or cut-out area held over the paper now opens in a window of its own, so it can be put anywhere, also on another screen. It stays on top until you press its pin, and the button beside the pin leads back to its place in the paper.
 - **Closing with the Paper**: popups and note windows close when the paper's tab or window is closed. Esc closes the one in front. What you were writing in a note is saved first.

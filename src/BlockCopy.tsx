@@ -2,7 +2,8 @@ import { askForCode, CODE_ICON, useHasCode } from './aids'
 import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, errorText, isWebReading, type Block, type Doc } from './api'
 import { copyText } from './clipboard'
-import { openPiece, stillOf } from './floatPieces'
+import type { Spot } from './appWindow'
+import { openPiece } from './floatPieces'
 import { Glyph } from './Glyph'
 import { CheckIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -10,6 +11,7 @@ import { Logo, type LogoId } from './logos'
 import { keepPicture } from './notePictures'
 import { useNoteTarget } from './noteTarget'
 import { pictureToPng, toPng } from './pdfCrop'
+import { isPicture, loadPicture } from './pictures'
 
 /** Table rows as GitHub Markdown; the first row is the header. Pipes and line breaks are escaped. */
 export function tableToMarkdown(rows: string[][], math: string[]): string {
@@ -110,10 +112,7 @@ export async function prepareImages(srcs: string[], max = 3): Promise<string[]> 
   const out: string[] = []
   for (const src of srcs.slice(0, max)) {
     try {
-      const img = new Image()
-      img.decoding = 'async'
-      img.src = src
-      await img.decode()
+      const img = await loadPicture(src)
       const w = img.naturalWidth || 800
       const h = img.naturalHeight || 600
       const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w, h))
@@ -170,20 +169,17 @@ function NoteAdd({ make }: { make: () => Promise<string> }) {
   )
 }
 
-/** A block to be held over the paper. `pictures`: null to hold it as it stands in the text. `near`: where it is, if not around the button. */
-type Hold = { docId: string; index: number; label: string; pictures: (() => Promise<string[]>) | null; paper?: boolean; near?: DOMRect }
+/** A block to be held over the paper. `spot`: where it is in the PDF, to be cut from there. `near`: where it is on screen, if not around the button. */
+type Hold = { docId: string; index: number; label: string; spot?: () => Promise<Spot | null>; near?: DOMRect }
 
 /** Holds the block over the paper, so that it stays in sight while the paper is read on. */
-function HoldButton({ docId, index, label, pictures, paper, near }: Hold) {
+function HoldButton({ docId, index, label, spot, near }: Hold) {
   const [state, setState] = useState<'busy' | { why: string } | null>(null)
   const hold = async (button: HTMLElement) => {
-    const host = button.closest('.block-copyable')
-    const at = near ?? (host ?? button).getBoundingClientRect()
-    const html = pictures || !host ? undefined : stillOf(host)
+    const at = near ?? (button.closest('.block-copyable') ?? button).getBoundingClientRect()
     setState('busy')
     try {
-      const drawn = (await pictures?.()) ?? []
-      if (drawn.length || html) await openPiece({ docId, label, pictures: drawn, html, paper, from: `block:${index}` }, at)
+      await openPiece({ docId, label, block: index, spot: (await spot?.()) ?? undefined }, at)
       setState(null)
     } catch (e) {
       setState({ why: errorText(e) })
@@ -198,9 +194,8 @@ function HoldButton({ docId, index, label, pictures, paper, near }: Hold) {
   )
 }
 const holdLabel = (block: Block) => nameOf(block) || (block.kind === 'equation' ? t('Equation') : block.kind === 'table' ? t('Table') : t('Figure'))
-/** For the text view, which has a figure's pictures and shows the rest as text. */
 export const holdBlock = (docId: string | null, index: number, block: Block): Hold | undefined =>
-  docId === null ? undefined : { docId, index, label: holdLabel(block), pictures: block.kind === 'figure' && block.images.length ? async () => block.images : null }
+  docId === null ? undefined : { docId, index, label: holdLabel(block) }
 
 /** "Figure 2" or "Table 3", as its caption starts. */
 const nameOf = (block: Block) =>
@@ -377,7 +372,7 @@ export function webFigures(doc: Doc): WebPictures | null {
   if (known) return known
   const out = new Map<number, string[]>()
   doc.blocks.forEach((b, i) => {
-    if (b.kind === 'figure' && b.images.length && b.images.every(s => s.startsWith('data:'))) out.set(i, b.images)
+    if (b.kind === 'figure' && b.images.length && b.images.every(isPicture)) out.set(i, b.images)
   })
   webFigureCache.set(doc, out)
   return out
@@ -460,7 +455,8 @@ export function blockTools(
   enlarge: () => Promise<void>,
   from: { docId: string; indices: number[] } | null,
   pieces: string[] = [],
-  near?: DOMRect
+  near?: DOMRect,
+  spot?: () => Promise<Spot | null>
 ): Parameters<typeof BlockCopy>[0] {
   const first = blocks[0]!
   const whole = pieces.length === 1 ? pieces[0]! : null
@@ -496,16 +492,7 @@ export function blockTools(
         },
       })
   }
-  const held: Hold | undefined = from
-    ? {
-        docId: from.docId,
-        index: from.indices[0]!,
-        label: holdLabel(first),
-        near,
-        paper: !whole && !!picture,
-        pictures: whole ? async () => [whole] : picture ? async () => [(await picture(3)).toDataURL('image/png')] : (holdBlock(from.docId, from.indices[0]!, first)?.pictures ?? null),
-      }
-    : undefined
+  const held = from ? { ...holdBlock(from.docId, from.indices[0]!, first)!, near, spot: whole ? undefined : spot } : undefined
   const note = () =>
     blockForNote(blocks, math, from, async () => {
       if (whole) {

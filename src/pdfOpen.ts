@@ -2,7 +2,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { api } from './api'
 import type { PageBox, Rect } from './pdfGeometry'
 import { dropLetters } from './pdfLetters'
-import { documentOptions, loadPdfjs, takeWorker } from './pdfjs'
+import { documentOptions, loadCore, takeWorker } from './pdfjs'
 
 export type OpenPdf = {
   pdf: PDFDocumentProxy
@@ -22,7 +22,7 @@ function open(docId: string): Kept {
   let task: { destroy: () => Promise<void> } | null = null
   let closed = false
   const opened = (async () => {
-    const [{ core }, bytes] = await Promise.all([loadPdfjs(), api.paperPdfBytes(docId)])
+    const [core, bytes] = await Promise.all([loadCore(), api.paperPdfBytes(docId)])
     const worker = takeWorker(core)
     const loading = core.getDocument({ data: new Uint8Array(bytes), worker, ...documentOptions() })
     task = {

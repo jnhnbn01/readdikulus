@@ -1786,7 +1786,7 @@ fn create_zotero_item(
     key: &str,
     item_json: serde_json::Value,
 ) -> Result<(String, u64), String> {
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items");
+    let url = format!("{}/users/{user_id}/items", api_base());
     let body = serde_json::Value::Array(vec![item_json]).to_string();
     let r = http
         .post(&url)
@@ -2436,12 +2436,11 @@ fn norm_title_cmp(t: &str) -> String {
 /// Checks the synced Zotero library for an already-existing paper matching `arxiv_id`, `doi`,
 /// or normalized `title` so retrying after a transient upload failure never creates duplicates.
 fn find_existing_zotero_item(
-    store: &Store,
+    items: &[ZoteroItem],
     arxiv_id: Option<&str>,
     doi: Option<&str>,
     title: &str,
 ) -> Option<ZoteroItem> {
-    let items = list_all_items(store, false).ok()?;
     let bare_arxiv = arxiv_id.map(|a| a.split('v').next().unwrap_or(a).to_ascii_lowercase());
     let ndoi = doi.map(norm_doi_cmp).filter(|d| d.len() >= 6);
     let ntitle = norm_title_cmp(title);
@@ -2528,7 +2527,8 @@ fn reuse_existing_zotero_item(
                     0,
                     target_name,
                     bytes,
-                )?;
+                )
+                .inspect_err(|_| forget_items(store, user_id))?;
             }
         } else {
             let att_payload = serde_json::json!({
@@ -2554,7 +2554,8 @@ fn reuse_existing_zotero_item(
                 aver,
                 safe_name,
                 bytes,
-            )?;
+            )
+            .inspect_err(|_| forget_items(store, user_id))?;
             att_key = ak;
         }
     }
@@ -2574,11 +2575,20 @@ pub fn add_pdf_to_zotero(
 ) -> Result<Meta, String> {
     let (user_id, key, settings) = require_auth(store)?;
     let webdav_pass = store.webdav_password();
-    let (mut builder, map) = pdf::parse_with_map(bytes)?;
-    if builder.title.is_empty() {
-        builder.title = fallback_title.to_string();
-    }
-    let looked_up = retrieve_pdf_metadata(bytes, &builder.title);
+    let (parsed, items) = std::thread::scope(|s| {
+        let parsed = s.spawn(|| {
+            pdf::parse_with_map(bytes).map(|(mut builder, map)| {
+                if builder.title.is_empty() {
+                    builder.title = fallback_title.to_string();
+                }
+                let looked_up = retrieve_pdf_metadata(bytes, &builder.title);
+                (builder, map, looked_up)
+            })
+        });
+        let items = list_all_items(store, false).unwrap_or_default();
+        (parsed.join(), items)
+    });
+    let (mut builder, map, looked_up) = parsed.map_err(|_| "Couldn't read this PDF".to_string())??;
     if let Some(ref found_title) = looked_up.title {
         builder.title = found_title.clone();
     }
@@ -2602,7 +2612,7 @@ pub fn add_pdf_to_zotero(
         .and_then(arxiv::parse_id)
         .or_else(|| looked_up.extra.as_deref().and_then(arxiv::find_id_in_text));
     let (item_key, att_key) = if let Some(existing) = find_existing_zotero_item(
-        store,
+        &items,
         detected_arxiv.as_deref(),
         looked_up.doi.as_deref(),
         &title,
@@ -2642,9 +2652,6 @@ pub fn add_pdf_to_zotero(
             "relations": {}
         });
         let (ak, aver) = create_zotero_item(&http, &user_id, &key, att_payload)?;
-        // Invalidate cache before upload so even if upload fails, a retry finds this item instead of duplicating.
-        invalidate_api_cache();
-        let _ = std::fs::remove_file(store.index_path(&user_id));
         upload_attachment_file(
             &http,
             &user_id,
@@ -2655,7 +2662,8 @@ pub fn add_pdf_to_zotero(
             aver,
             &safe_name,
             bytes,
-        )?;
+        )
+        .inspect_err(|_| forget_items(store, &user_id))?;
         (ik, ak)
     };
 
@@ -2675,8 +2683,9 @@ pub fn add_pdf_to_zotero(
         last_synced_at: Some(annotations::now_unix()),
     };
     library.set_zotero_link(&doc.id, &zlink)?;
-    invalidate_api_cache();
-    let _ = std::fs::remove_file(store.index_path(&user_id));
+    if item_of(store, &doc_id).is_none() {
+        forget_items(store, &user_id);
+    }
     Ok(meta)
 }
 
@@ -2687,6 +2696,19 @@ pub struct Added {
     pub meta: Meta,
     /// The opened copies that became this paper; their IDs are gone.
     pub moved: Vec<String>,
+}
+
+/// The PDF of an arXiv paper: the one here already, or else from arXiv.
+fn arxiv_pdf(library: &Library, id: &str) -> Option<Vec<u8>> {
+    let here = library.pdf_cache_path(&format!("arxiv-{}", id.replace('/', "_"))).ok().and_then(|p| std::fs::read(p).ok());
+    if let Some(bytes) = here.filter(|b| looks_like_pdf_bytes(b)) {
+        return Some(bytes);
+    }
+    let r = download_http().ok()?.get(format!("https://arxiv.org/pdf/{id}.pdf")).send().ok()?;
+    if !r.status().is_success() {
+        return None;
+    }
+    r.bytes().ok().filter(|b| b.starts_with(b"%PDF")).map(|b| b.to_vec())
 }
 
 /// Fetches a paper from arXiv / DOI / link, enriches it with full Zotero-parity metadata,
@@ -2704,29 +2726,45 @@ pub fn add_arxiv_to_zotero(
     let opened = arxiv::parse_id(input)
         .and_then(|id| library.doc(&format!("arxiv-{}", id.replace('/', "_"))).ok())
         .filter(|d| !is_unread(d));
-    let mut doc = match opened {
-        Some(d) => d.as_ref().clone(),
-        None => link::fetch(input)?,
-    };
-
-    let arxiv_id = arxiv::parse_id(input)
-        .or_else(|| doc.id.strip_prefix("arxiv-").map(|s| s.replace('_', "/")))
-        .or_else(|| arxiv::find_id_in_text(&doc.source));
-
-    // Fetch rich Zotero-parity metadata (authors, abstract, date, DOI, venue, categories, shortTitle).
-    let mut looked_up = if let Some(ref aid) = arxiv_id {
-        fetch_rich_arxiv_metadata(aid)
-    } else if let Some(doi) = find_doi_in_text(input) {
-        reqwest::blocking::Client::builder()
+    // What takes the network is asked for at the same time, as far as it is known what to ask for.
+    let named = arxiv::parse_id(input);
+    let rich = |id: Option<&str>| match (id, find_doi_in_text(input)) {
+        // Zotero-parity metadata: authors, abstract, date, DOI, venue, categories, short title.
+        (Some(id), _) => fetch_rich_arxiv_metadata(id),
+        (None, Some(doi)) => reqwest::blocking::Client::builder()
             .user_agent("Readdikulus/0.8 (mailto:openpaper@sionic.ai)")
             .timeout(Duration::from_secs(8))
             .build()
             .ok()
             .and_then(|c| lookup_crossref_by_doi(&c, &doi))
-            .unwrap_or_default()
-    } else {
-        LookedUpMeta::default()
+            .unwrap_or_default(),
+        (None, None) => LookedUpMeta::default(),
     };
+    let (doc, items, early) = std::thread::scope(|s| {
+        let early = named.as_deref().map(|id| {
+            let rich = &rich;
+            (s.spawn(move || rich(Some(id))), s.spawn(move || arxiv_pdf(library, id)))
+        });
+        let doc = s.spawn(move || match opened {
+            Some(d) => Ok(d.as_ref().clone()),
+            None => link::fetch(input),
+        });
+        let items = list_all_items(store, false).unwrap_or_default();
+        let early = early.map(|(rich, pdf)| (rich.join().unwrap_or_default(), pdf.join().ok().flatten()));
+        (doc.join(), items, early)
+    });
+    let mut doc = doc.map_err(|_| "Couldn't read this paper".to_string())??;
+
+    let arxiv_id = named
+        .or_else(|| doc.id.strip_prefix("arxiv-").map(|s| s.replace('_', "/")))
+        .or_else(|| arxiv::find_id_in_text(&doc.source));
+    // The PDF is attached in Zotero, kept in ~/Zotero/storage, and read for where its text is.
+    let (mut looked_up, pdf_bytes) = early.unwrap_or_else(|| {
+        std::thread::scope(|s| {
+            let pdf = s.spawn(|| arxiv_pdf(library, arxiv_id.as_deref()?));
+            (rich(arxiv_id.as_deref()), pdf.join().ok().flatten())
+        })
+    });
     if looked_up.title.is_none() && !doc.title.trim().is_empty() {
         looked_up.title = Some(doc.title.clone());
     }
@@ -2738,17 +2776,6 @@ pub fn add_arxiv_to_zotero(
             doc.title = t.clone();
         }
     }
-
-    // Download the arXiv PDF so we can attach it in Zotero, cache in ~/Zotero/storage, AND build PdfMap.
-    let pdf_bytes: Option<Vec<u8>> = arxiv_id.as_deref().and_then(|aid| {
-        let pdf_url = format!("https://arxiv.org/pdf/{aid}.pdf");
-        let r = download_http().ok()?.get(&pdf_url).send().ok()?;
-        if !r.status().is_success() {
-            return None;
-        }
-        let b = r.bytes().ok()?;
-        b.starts_with(b"%PDF").then(|| b.to_vec())
-    });
 
     let http = authed_http()?;
     let cols: Vec<String> = collections
@@ -2762,72 +2789,77 @@ pub fn add_arxiv_to_zotero(
     };
 
     // Deduplicate against existing Zotero library items (even after a failed previous WebDAV upload).
-    let (item_key, att_key) = if let Some(existing) = find_existing_zotero_item(
-        store,
-        arxiv_id.as_deref(),
-        looked_up.doi.as_deref(),
-        &doc.title,
-    ) {
-        reuse_existing_zotero_item(
-            library,
-            store,
-            &http,
-            &user_id,
-            &key,
-            &settings,
-            webdav_pass.as_deref(),
-            &existing,
-            &cols,
-            pdf_bytes.as_deref(),
-            &safe_name,
-        )?
-    } else {
-        let mut parent_obj = serde_json::Map::new();
-        parent_obj.insert("collections".into(), serde_json::json!(cols));
-        parent_obj.insert("tags".into(), serde_json::json!([]));
-        parent_obj.insert("relations".into(), serde_json::json!({}));
-        apply_looked_up_meta(&mut parent_obj, looked_up, &doc.title);
-        let parent_payload = serde_json::Value::Object(parent_obj);
-        let (ik, _) = create_zotero_item(&http, &user_id, &key, parent_payload)?;
-
-        let mut ak_out = String::new();
-        if let Some(ref bytes) = pdf_bytes {
-            let att_name = match arxiv_id.as_deref() {
-                Some(aid) => format!("{}.pdf", aid.replace('/', "_")),
-                None => format!("{ik}.pdf"),
-            };
-            let att_payload = serde_json::json!({
-                "itemType": "attachment",
-                "parentItem": ik,
-                "linkMode": "imported_file",
-                "title": att_name,
-                "contentType": "application/pdf",
-                "filename": att_name,
-                "charset": "",
-                "note": "",
-                "tags": [],
-                "relations": {}
-            });
-            let (ak, aver) = create_zotero_item(&http, &user_id, &key, att_payload)?;
-            invalidate_api_cache();
-            let _ = std::fs::remove_file(store.index_path(&user_id));
-            upload_attachment_file(
+    let put = || -> Result<(String, String), String> {
+        if let Some(existing) = find_existing_zotero_item(
+            &items,
+            arxiv_id.as_deref(),
+            looked_up.doi.as_deref(),
+            &doc.title,
+        ) {
+            reuse_existing_zotero_item(
+                library,
+                store,
                 &http,
                 &user_id,
                 &key,
                 &settings,
                 webdav_pass.as_deref(),
-                &ak,
-                aver,
-                &att_name,
-                bytes,
-            )?;
-            ak_out = ak;
-        }
-        (ik, ak_out)
-    };
+                &existing,
+                &cols,
+                pdf_bytes.as_deref(),
+                &safe_name,
+            )
+        } else {
+            let mut parent_obj = serde_json::Map::new();
+            parent_obj.insert("collections".into(), serde_json::json!(cols));
+            parent_obj.insert("tags".into(), serde_json::json!([]));
+            parent_obj.insert("relations".into(), serde_json::json!({}));
+            apply_looked_up_meta(&mut parent_obj, looked_up, &doc.title);
+            let parent_payload = serde_json::Value::Object(parent_obj);
+            let (ik, _) = create_zotero_item(&http, &user_id, &key, parent_payload)?;
 
-    let pdf_map_opt = pdf_bytes.as_deref().and_then(pdfmap::from_pdf_bytes);
+            let mut ak_out = String::new();
+            if let Some(ref bytes) = pdf_bytes {
+                let att_name = match arxiv_id.as_deref() {
+                    Some(aid) => format!("{}.pdf", aid.replace('/', "_")),
+                    None => format!("{ik}.pdf"),
+                };
+                let att_payload = serde_json::json!({
+                    "itemType": "attachment",
+                    "parentItem": ik,
+                    "linkMode": "imported_file",
+                    "title": att_name,
+                    "contentType": "application/pdf",
+                    "filename": att_name,
+                    "charset": "",
+                    "note": "",
+                    "tags": [],
+                    "relations": {}
+                });
+                let (ak, aver) = create_zotero_item(&http, &user_id, &key, att_payload)?;
+                upload_attachment_file(
+                    &http,
+                    &user_id,
+                    &key,
+                    &settings,
+                    webdav_pass.as_deref(),
+                    &ak,
+                    aver,
+                    &att_name,
+                    bytes,
+                )
+                .inspect_err(|_| forget_items(store, &user_id))?;
+                ak_out = ak;
+            }
+            Ok((ik, ak_out))
+        }
+    };
+    // The PDF is read while it is sent.
+    let (put, pdf_map_opt) = std::thread::scope(|s| {
+        let map = s.spawn(|| pdf_bytes.as_deref().and_then(pdfmap::from_pdf_bytes));
+        (put(), map.join().ok().flatten())
+    });
+    let (item_key, att_key) = put?;
     let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
     let old_id = doc.id.clone();
     doc.id = doc_id.clone();
@@ -2847,8 +2879,9 @@ pub fn add_arxiv_to_zotero(
         last_synced_at: Some(annotations::now_unix()),
     };
     library.set_zotero_link(&doc.id, &zlink)?;
-    invalidate_api_cache();
-    let _ = std::fs::remove_file(store.index_path(&user_id));
+    if item_of(store, &doc_id).is_none() {
+        forget_items(store, &user_id);
+    }
     let mut copies = arxiv_id.as_deref().map(|a| library.arxiv_copies(a)).unwrap_or_default();
     if !copies.contains(&old_id) {
         copies.push(old_id);
@@ -2886,8 +2919,46 @@ pub fn add_existing_doc_to_zotero(
 
 /// The Zotero item of a paper just added, as the library lists it. `None` when Zotero can't be asked now.
 pub fn item_of(store: &Store, doc_id: &str) -> Option<ZoteroItem> {
-    let key = doc_id.strip_prefix("zotero-")?;
-    list_all_items(store, true).ok()?.into_iter().find(|it| it.key.eq_ignore_ascii_case(key))
+    fetch_item(store, &doc_id.strip_prefix("zotero-")?.to_ascii_uppercase())
+}
+
+/// Asks Zotero for one item and puts it into the saved list. A file added to an item doesn't count as a
+/// change of the item, so asking for what changed would miss it.
+fn fetch_item(store: &Store, item_key: &str) -> Option<ZoteroItem> {
+    let (user_id, key, settings) = require_auth(store).ok()?;
+    if !valid_zotero_key(item_key) {
+        return None;
+    }
+    let r = authed_http()
+        .ok()?
+        .get(format!("{}/users/{user_id}/items/{item_key}", api_base()))
+        .header("Zotero-API-Version", "3")
+        .header("Zotero-API-Key", &key)
+        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
+        .send()
+        .ok()?;
+    if !r.status().is_success() {
+        return None;
+    }
+    let item = parse_zotero_item_fast(&serde_json::from_str(&read_response_text(r)).ok()?, &local_storage_key_set(&settings.local_dir))?;
+    let path = store.index_path(&user_id);
+    let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<DiskLibraryIndex>(&b).ok());
+    if let Some(mut index) = saved.filter(|i| i.format == INDEX_FORMAT) {
+        index.items.retain(|it| it.key != item.key);
+        index.items.insert(0, item.clone());
+        if let Ok(bytes) = serde_json::to_vec(&index) {
+            let _ = write_private(&path, &bytes);
+        }
+    }
+    invalidate_api_cache();
+    Some(item)
+}
+
+/// Has the whole list read anew next time. For an item left half added: it must be found as it is, or
+/// the next try would give it a second file.
+fn forget_items(store: &Store, user_id: &str) {
+    invalidate_api_cache();
+    let _ = std::fs::remove_file(store.index_path(user_id));
 }
 
 /// Resolves the original PDF file path on disk for `doc_id`, fetching & caching it from local
@@ -3283,6 +3354,7 @@ struct DiskLibraryIndex {
 pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>, String> {
     let (user_id, key, settings) = require_auth(store)?;
     let http = authed_http()?;
+    let api = api_base();
     let local_keys = local_storage_key_set(&settings.local_dir);
     let idx_path = store.index_path(&user_id);
 
@@ -3308,7 +3380,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
     // Fast incremental path when we already have a synced library version.
     if let Some((since_ver, mut existing)) = base {
         let probe_url = format!(
-            "{ZOTERO_API_BASE}/users/{user_id}/items/top?limit=100&start=0&since={since_ver}&sort=dateModified&direction=desc&itemType=-note"
+            "{api}/users/{user_id}/items/top?limit=100&start=0&since={since_ver}&sort=dateModified&direction=desc&itemType=-note"
         );
         let r = http
             .get(&probe_url)
@@ -3354,7 +3426,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
             let mut start = 100usize;
             while start < total_delta.min(2000) {
                 let u = format!(
-                    "{ZOTERO_API_BASE}/users/{user_id}/items/top?limit=100&start={start}&since={since_ver}&sort=dateModified&direction=desc&itemType=-note"
+                    "{api}/users/{user_id}/items/top?limit=100&start={start}&since={since_ver}&sort=dateModified&direction=desc&itemType=-note"
                 );
                 if let Ok(rp) = http
                     .get(&u)
@@ -3383,7 +3455,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
             // Also fetch permanently deleted item keys AND items moved to Trash since `since_ver`.
             // (Zotero's `/deleted` endpoint omits items moved to Trash with `deleted: 1`!)
             let mut deleted_keys: HashSet<String> = HashSet::new();
-            let del_url = format!("{ZOTERO_API_BASE}/users/{user_id}/deleted?since={since_ver}");
+            let del_url = format!("{api}/users/{user_id}/deleted?since={since_ver}");
             if let Ok(dr) = http
                 .get(&del_url)
                 .header("Zotero-API-Version", "3")
@@ -3405,7 +3477,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
                 }
             }
             let trash_url = format!(
-                "{ZOTERO_API_BASE}/users/{user_id}/items/trash?since={since_ver}&limit=100"
+                "{api}/users/{user_id}/items/trash?since={since_ver}&limit=100"
             );
             if let Ok(tr) = http
                 .get(&trash_url)
@@ -3458,7 +3530,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
 
     // Cold full sync (up to 5,000 top-level items).
     let first_url = format!(
-        "{ZOTERO_API_BASE}/users/{user_id}/items/top?limit=100&start=0&sort=dateModified&direction=desc&itemType=-note"
+        "{api}/users/{user_id}/items/top?limit=100&start=0&sort=dateModified&direction=desc&itemType=-note"
     );
     let r = http
         .get(&first_url)
@@ -3494,7 +3566,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
     let mut start = 100usize;
     while start < cap {
         let url = format!(
-            "{ZOTERO_API_BASE}/users/{user_id}/items/top?limit=100&start={start}&sort=dateModified&direction=desc&itemType=-note"
+            "{api}/users/{user_id}/items/top?limit=100&start={start}&sort=dateModified&direction=desc&itemType=-note"
         );
         let rp = http
             .get(&url)
@@ -5211,11 +5283,11 @@ fn sync_lock(doc_id: &str) -> Arc<Mutex<()>> {
 }
 
 /// The paper's PDF word map, built from its PDF when it was imported from another source.
-pub fn pdf_map_for_doc(library: &Library, store: &Store, doc_id: &str) -> Option<pdfmap::PdfMap> {
+pub fn pdf_map_for_doc(library: &Library, store: &Store, doc_id: &str) -> Option<Arc<pdfmap::PdfMap>> {
     if let Some(map) = library.pdf_map(doc_id) {
         return Some(map);
     }
-    let map = pdfmap::from_pdf_bytes(&resolve_pdf_bytes_for_doc(library, store, doc_id).ok()?)?;
+    let map = Arc::new(pdfmap::from_pdf_bytes(&resolve_pdf_bytes_for_doc(library, store, doc_id).ok()?)?);
     let _ = library.set_pdf_map(doc_id, &map);
     Some(map)
 }
@@ -5455,7 +5527,7 @@ pub fn sync_paper_annotations(
             }
             (SyncState::PendingCreate | SyncState::Local | SyncState::PendingUpdate, _) => {
                 let source = annotations::source_sentence(doc.as_deref(), &ann);
-                if !annotations::ensure_position(&mut ann, pdf_map.as_ref(), source.as_deref()) {
+                if !annotations::ensure_position(&mut ann, pdf_map.as_deref(), source.as_deref()) {
                     unplaced += 1;
                     continue;
                 }
@@ -5486,7 +5558,7 @@ pub fn sync_paper_annotations(
     let (mut remote, mut lib_ver) = (Vec::new(), None);
     for source in &sources {
         let own = *source == att;
-        let (mut found, ver) = match fetch_remote_annotations(&http, &user_id, &key, source, pdf_map.as_ref().filter(|_| own)) {
+        let (mut found, ver) = match fetch_remote_annotations(&http, &user_id, &key, source, pdf_map.as_deref().filter(|_| own)) {
             // What it had stays until another PDF takes its place.
             Err(_) if own && removed => {
                 let kept = |a: &Annotation| a.sync_state == SyncState::Synced && a.parent_attachment.as_ref().is_none_or(|p| *p == att);
@@ -7002,6 +7074,12 @@ mod tests {
                     (200, json!({"exists": 1}))
                 }
                 "GET" if at.is_some() => (200, self.items[at.unwrap()].clone()),
+                "GET" if path.contains("/items/top") => {
+                    let since = path.split("since=").nth(1).and_then(|n| n.split('&').next()?.parse().ok()).unwrap_or(0);
+                    let own = |i: &&Value| i["data"]["parentItem"].is_null() && i["version"].as_u64().unwrap_or(0) > since;
+                    self.total = self.items.iter().filter(own).count();
+                    (200, Value::Array(self.items.iter().filter(own).cloned().collect()))
+                }
                 "GET" if path.contains("/children") => {
                     let parent = path.split("/items/").nth(1).and_then(|p| p.split('/').next()).unwrap_or_default();
                     let kind = if path.contains("itemType=attachment") { "attachment" } else { "" };
@@ -7028,6 +7106,12 @@ mod tests {
                     self.version += 1;
                     let key = data["key"].as_str().map_or_else(|| format!("NEW{:05}", self.version), String::from);
                     data["key"] = key.as_str().into();
+                    if data["itemType"] == "attachment" {
+                        // As Zotero shows it on the item, whose version stays as it was.
+                        for parent in self.items.iter_mut().filter(|i| i["key"] == data["parentItem"]) {
+                            parent["links"]["attachment"] = json!({"href": format!("https://zotero/items/{key}"), "attachmentType": "application/pdf"});
+                        }
+                    }
                     let item = json!({"key": key, "version": self.version, "data": data});
                     self.items.push(item.clone());
                     (200, json!({"successful": {"0": item}, "failed": {}}))
@@ -7114,6 +7198,71 @@ mod tests {
 
     const PAPER: &str = "zotero-item0001";
 
+    /// The whole way of an opened arXiv paper into Zotero, but for Zotero itself.
+    #[test]
+    #[ignore = "asks arXiv for the paper's details"]
+    fn live_add_an_opened_paper() {
+        let (library, store, fake) = synced_library("add-opened");
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = asked.clone();
+        fake.lock().unwrap().on_request = Some(Box::new(move |method, path| {
+            log.lock().unwrap().push(format!("{method} {}", path.split("/users/1").last().unwrap().split('?').next().unwrap()));
+        }));
+        let (user_id, ..) = require_auth(&store).unwrap();
+        write_private(&store.index_path(&user_id), &serde_json::to_vec(&DiskLibraryIndex { format: INDEX_FORMAT, version: 1, items: vec![] }).unwrap()).unwrap();
+        let mut doc = library.doc(PAPER).unwrap().as_ref().clone();
+        doc.id = "arxiv-1706.03762".into();
+        doc.source = "arXiv:1706.03762".into();
+        library.save(&doc).unwrap();
+        library.save_pdf(&doc.id, b"%PDF-1.4 the one here already").unwrap();
+        library.update_annotations(&doc.id, |all| all.push(serde_json::from_value(json!({"id": "mine", "annotationType": "highlight", "text": "features"})).unwrap())).unwrap();
+
+        let started = Instant::now();
+        let added = add_existing_doc_to_zotero(&library, &store, &doc.id, &[]).unwrap();
+        println!("{:?} {:?}", started.elapsed(), asked.lock().unwrap());
+        assert_eq!(added.moved, ["arxiv-1706.03762"]);
+        assert_eq!(library.annotations(&added.meta.id).len(), 1);
+        let link = library.zotero_link(&added.meta.id).unwrap();
+        assert_eq!(fake.lock().unwrap().files, [link.attachment_key.clone()]);
+        assert_eq!(library.pdf_cache_path(&added.meta.id).and_then(|p| std::fs::read(p).map_err(|e| e.to_string())).unwrap(), b"%PDF-1.4 the one here already");
+        // The list has it with its file, though the list was not read anew.
+        let listed = list_all_items(&store, false).unwrap();
+        assert_eq!(listed.iter().map(|i| (i.key.as_str(), i.attachment_key.as_deref())).collect::<Vec<_>>(), [(link.item_key.as_str(), Some(link.attachment_key.as_str()))]);
+        assert!(listed[0].title.contains("Attention"), "{}", listed[0].title);
+        // Added once more, it is found and nothing is made twice.
+        library.save(&doc).unwrap();
+        library.save_pdf(&doc.id, b"%PDF-1.4 the one here already").unwrap();
+        let writes = fake.lock().unwrap().writes;
+        assert_eq!(add_existing_doc_to_zotero(&library, &store, &doc.id, &[]).unwrap().meta.id, added.meta.id);
+        let again = fake.lock().unwrap();
+        assert!(again.writes <= writes + 1 && again.items.len() == 2, "{} {}", again.writes - writes, again.items.len());
+    }
+
+    #[test]
+    fn a_paper_just_added_joins_the_saved_list() {
+        let (_library, store, fake) = synced_library("one-item");
+        let item = |key: &str, title: &str| serde_json::json!({
+            "key": key, "version": 5,
+            "data": {"key": key, "itemType": "preprint", "title": title, "url": "https://arxiv.org/abs/2501.09747"},
+            "links": {"attachment": {"href": "https://api.zotero.org/users/1/items/PDFPDF01", "attachmentType": "application/pdf", "title": "a.pdf"}},
+        });
+        let (user_id, ..) = require_auth(&store).unwrap();
+        let old = parse_zotero_item_fast(&item("AAAAAAA2", "Old"), &HashSet::new()).unwrap();
+        let mut stale = parse_zotero_item_fast(&item("BBBBBBB2", "New"), &HashSet::new()).unwrap();
+        stale.attachment_key = None;
+        let index = DiskLibraryIndex { format: INDEX_FORMAT, version: 3, items: vec![old, stale] };
+        write_private(&store.index_path(&user_id), &serde_json::to_vec(&index).unwrap()).unwrap();
+        fake.lock().unwrap().items.push(item("BBBBBBB2", "New"));
+
+        assert_eq!(item_of(&store, "zotero-bbbbbbb2").unwrap().attachment_key.as_deref(), Some("PDFPDF01"));
+        let saved: DiskLibraryIndex = serde_json::from_slice(&std::fs::read(store.index_path(&user_id)).unwrap()).unwrap();
+        let keys: Vec<_> = saved.items.iter().map(|i| (i.key.as_str(), i.attachment_key.is_some())).collect();
+        assert_eq!((saved.version, keys), (3, vec![("BBBBBBB2", true), ("AAAAAAA2", true)]));
+        // Not there: nothing is made up, and the list stays as it is.
+        assert!(item_of(&store, "zotero-ccccccc2").is_none());
+        assert!(store.index_path(&user_id).is_file());
+    }
+
     /// A library with one linked paper whose PDF has its words broken apart.
     fn synced_library(name: &str) -> (Arc<Library>, Store, Arc<Mutex<FakeZotero>>) {
         let dir = std::env::temp_dir().join(format!("openpaper-sync-{name}-{}", std::process::id()));
@@ -7177,7 +7326,7 @@ mod tests {
             position: None,
             page_label: None,
         };
-        let ann = create_local(input, library.zotero_link(PAPER).as_ref(), library.pdf_map(PAPER).as_ref());
+        let ann = create_local(input, library.zotero_link(PAPER).as_ref(), library.pdf_map(PAPER).as_deref());
         library.update_annotations(PAPER, |all| all.push(ann.clone())).unwrap();
         ann
     }
@@ -7524,7 +7673,7 @@ one <strong>bold</strong>
     fn a_better_word_map_moves_only_the_marks_the_old_one_placed() {
         let (library, store, fake) = synced_library("remap");
         let right = library.pdf_map(PAPER).unwrap();
-        let mut wrong = right.clone();
+        let mut wrong = (*right).clone();
         wrong.version = 1;
         wrong.pages[1].words.iter_mut().for_each(|w| {
             w.r[0] += 60.0;
@@ -7669,7 +7818,7 @@ one <strong>bold</strong>
                 "annotationType": kind, "color": "#ff6666", "comment": comment, "position": position, "pageLabel": "1"
             }))
             .unwrap();
-            let ann = create_local(input, library.zotero_link(PAPER).as_ref(), library.pdf_map(PAPER).as_ref());
+            let ann = create_local(input, library.zotero_link(PAPER).as_ref(), library.pdf_map(PAPER).as_deref());
             library.update_annotations(PAPER, |all| all.push(ann.clone())).unwrap();
             ann
         };
@@ -7837,7 +7986,7 @@ one <strong>bold</strong>
             position: None,
             page_label: None,
         };
-        let mark = create_local(input, None, library.pdf_map(PAPER).as_ref());
+        let mark = create_local(input, None, library.pdf_map(PAPER).as_deref());
         library.update_annotations(&doc.id, |all| { all.push(mark.clone()); true }).unwrap();
         std::fs::write(library.root().join(format!("{}.notes.json", doc.id)), r#"[{"id":"n1","markdown":"my note","dateModified":"2026-12-28"}]"#).unwrap();
 

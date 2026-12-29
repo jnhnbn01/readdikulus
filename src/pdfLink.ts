@@ -2,6 +2,7 @@
 // selection popup what it needs about a passage picked in the PDF. Sentences are named by the paper's
 // own keys (`unitId:sentenceIndex`), as in the text view.
 
+import type { Spot } from './appWindow'
 import type { AnnotationPosition, TextAnchor } from './api'
 
 /** `scroll`: the page moved under a pointer that stayed where it was. The sentence is marked, but nothing goes to it. */
@@ -60,6 +61,8 @@ export type PdfPictures = {
   docId: string
   /** Draws block `block` at a scale; null when it isn't found in the PDF. */
   of: (block: number) => ((scale: number) => Promise<HTMLCanvasElement>) | null
+  /** Where it is in the PDF. */
+  spot: (block: number) => Promise<Spot | null>
   /** Shows it large. */
   enlarge: (block: number) => Promise<void>
 }

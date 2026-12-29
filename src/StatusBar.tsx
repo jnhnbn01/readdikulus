@@ -78,7 +78,7 @@ export function StatusBar(p: StatusBarProps) {
       if (document.hidden) return
       api
         .usageSummary(null, 0)
-        .then(s => alive && setUsage(s.session))
+        .then(s => alive && setUsage(old => (JSON.stringify(old) === JSON.stringify(s.session) ? old : s.session)))
         .catch(() => {})
     }
     load()

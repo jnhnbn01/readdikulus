@@ -732,7 +732,6 @@
   "Optional: your hardware or research goal (e.g. 1× RTX 4090, compare with my baseline)…": "任意：GPU環境や研究目標を入力（例：RTX 4090 1枚、自分のベースラインと比較）…",
   "Orange": "オレンジ",
   "Organize highlights into a structured study note with AI": "ハイライトをAIで構造化ノートに整理",
-  "Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and citation chips.": "この論文に保存したハイライトとメモを、要点・数式・根拠チップ付きのMarkdown学習ノートに整理してください。",
   "Original": "原文",
   "Other": "その他",
   "Other model…": "その他のモデル…",

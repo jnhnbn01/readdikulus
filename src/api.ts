@@ -1,4 +1,4 @@
-import type { Piece } from './appWindow'
+import type { Piece, Spot } from './appWindow'
 import { moveReading } from './moveReading'
 import { tError } from './i18n'
 import { Channel, invoke } from '@tauri-apps/api/core'
@@ -307,6 +307,8 @@ export type PaperNote = {
 /** Rectangles of a passage on one page of the PDF: `[left, bottom, right, top]`, from the page's bottom left. */
 export type PdfPageRects = { pageIndex: number; rects: [number, number, number, number][] }
 
+/** The figures and tables of a page, each with the first line of its caption, and the lines of text no figure reaches over. */
+export type PdfAreas = { pageIndex: number; floats: { caption: string; rect: [number, number, number, number] }[]; text: [number, number, number, number][] }
 /** A passage of the paper found in its PDF. */
 export type PdfAligned = { key: string; spans: PdfPageRects[] }
 
@@ -443,9 +445,9 @@ const inTurn = <T,>(call: () => Promise<T>): Promise<T> => {
   return next
 }
 
-/** Papers read lately, so going back to a tab doesn't load tens of megabytes again. */
+/** Papers read lately, so going back to a tab doesn't load them again. Their pictures are not in them (`pictures.ts`). */
 const keptDocs = new Map<string, { stamp: string; doc: Doc }>()
-const KEPT_DOC_BYTES = 160e6
+const KEPT_DOCS = 12
 
 async function getDoc(id: string): Promise<Doc> {
   // Taken before the paper: if it changes in between, the next look sees another stamp and reloads.
@@ -458,12 +460,9 @@ async function getDoc(id: string): Promise<Doc> {
   }
   const doc = await invoke<Doc>('library_get', { id })
   keptDocs.set(id, { stamp, doc })
-  const size = (x: { stamp: string }) => Number(x.stamp.split('-')[1]) || 0
-  let total = [...keptDocs.values()].reduce((n, x) => n + size(x), 0)
-  for (const [old, x] of keptDocs) {
-    if (total <= KEPT_DOC_BYTES || old === id) break
+  for (const old of keptDocs.keys()) {
+    if (keptDocs.size <= KEPT_DOCS) break
     keptDocs.delete(old)
-    total -= size(x)
   }
   return doc
 }
@@ -496,7 +495,7 @@ const withText = async <T,>(id: string | null, call: () => Promise<T>): Promise<
 }
 
 /** The version of the PDF reader (`READER` in pdf.rs). */
-const PDF_READER = 3
+const PDF_READER = 4
 
 /** Made from a PDF by an earlier reader that broke words and formulas or left out figures. */
 export const isOldPdfReading = (d: Doc) =>
@@ -789,6 +788,7 @@ export const api = {
   /** Finds passages (in reading order) in the PDF; those that aren't there are left out. */
   paperPdfAlign: (docId: string, items: { key: string; text: string }[]) =>
     invoke<PdfAligned[]>('paper_pdf_align', { docId, items }),
+  paperPdfAreas: (docId: string) => invoke<PdfAreas[]>('paper_pdf_areas', { docId }),
   paperPdfOpenExternal: (docId: string) => invoke<void>('paper_pdf_open_external', { docId }),
   // Zotero Rich Child Notes (Markdown <-> HTML)
   /** The notes as they are on this Mac. */
@@ -865,9 +865,14 @@ export const api = {
   openNoteWindow: (docId: string, noteId: string | null, title: string) => invoke<void>('open_note_window', { docId, noteId, title }),
   /** `at`: where, within this window. */
   openPieceWindow: (piece: Piece, at: { x: number; y: number; width: number; height: number }) =>
-    invoke<void>('open_piece_window', { docId: piece.docId, title: piece.label, piece, at }),
-  /** Closes the piece and note windows of papers that are in no tab of this window any more. */
-  keepPaperWindows: (open: string[]) => invoke<void>('keep_paper_windows', { open }),
+    invoke<void>('open_piece_window', { docId: piece.docId, piece, at }),
+  /** Closes the notes of papers that are in no tab of this window any more, and has the pieces of those `shown`. */
+  keepPaperWindows: (open: string[], shown: string[]) => invoke<void>('keep_paper_windows', { open, shown }),
+  /** The window of a piece has its content, which takes `height`; null to keep the height it has. */
+  pieceReady: (height: number | null) => invoke<void>('piece_ready', { height }),
+  pieceOnTop: (on: boolean) => invoke<void>('piece_on_top', { on }),
+  pieceContent: (docId: string, label: string, block: number, spot: Spot | null, lang: Lang) =>
+    invoke<{ index: number | null; block: Block | null; picture: string | null; translated: string[]; math: Record<number, string> }>('piece_content', { docId, label, block, spot, lang }),
   pieceGoTo: (from: string) => invoke<void>('piece_go_to', { from }),
   focusWindow: () => invoke<void>('focus_window'),
   /** Points per inch of this window's screen; null when it isn't known. */

@@ -18,9 +18,10 @@ readdikulus/
 │   ├── Reader.tsx              # Side-by-side original/translation reader, hover sync, citation jumps
 │   ├── PdfViewer.tsx           # PDF view (pdf.js): selection, links, block tools, sentence linking
 │   │                           # Also Anchor View: a held and a free viewer of one paper (see useSplitView)
+│   ├── pdfBefore.ts            # Pages last seen, shown when a PDF tab returns until they are drawn again
 │   ├── printSize.ts / marginNotes.ts
 │   │                           # Zoom at the printed size; memos of annotations beside the pages
-│   ├── PieceWindow.tsx / floatPieces.ts / ownWindow.ts
+│   ├── PieceWindow.tsx / LiveArea.tsx / floatPieces.ts / ownWindow.ts
 │   │                           # Figures, tables, equations and cut-out areas held over the paper
 │   ├── NoteWindow.tsx / noteWindows.ts
 │   │                           # A note in a window of its own, and what the windows tell each other
@@ -58,6 +59,7 @@ readdikulus/
 │   │   ├── coderepo.rs         # Downloads a repository and reads it: files, functions, settings, search
 │   │   ├── refcard.rs          # Card of a cited paper (OpenAlex)
 │   │   ├── pdfmap.rs           # Word-level PDF coordinate map for annotation positioning
+│   │   ├── pictures.rs         # A paper's pictures, served one by one out of its file (`rdpic://`) as they come into view
 │   │   ├── model.rs / sentence.rs
 │   │   │                       # Doc/Block model, text cleanup (ligatures, soft hyphens, (cid:N)), sentence split
 │   │   ├── graph.rs            # Citation graph engine (see below)
@@ -66,7 +68,7 @@ readdikulus/
 │   │   │                       # CLI + HTTP LLM backends, batched translation, Q&A, prompt files, token ledger
 │   │   ├── library.rs / storage.rs
 │   │   │                       # Local paper store (<id>.doc.json, .meta.json, .<lang>.json …), cache cleanup
-│   │   ├── satellite.rs        # Windows of a paper (popups, notes): opened from its window, closed with its tab
+│   │   ├── satellite.rs        # Windows of a paper (popups, notes): opened from its window; popups are remembered and shown with it
 │   │   ├── keychain.rs         # Encrypted local secrets.vault (mode 0600), no Keychain prompts
 │   │   └── glass.rs / glass_macos.m
 │   │                           # Native NSVisualEffectView behind-window translucency

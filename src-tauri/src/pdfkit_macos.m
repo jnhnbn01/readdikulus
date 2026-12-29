@@ -376,6 +376,22 @@ void openpaper_pdfkit_close(void *doc) {
     }
 }
 
+/// The box a page's coordinates are in: left, bottom, width, height. Returns 0 for a page that is shown turned.
+int openpaper_pdfkit_page_box(void *document, size_t page_index, double out[4]) {
+    if (document == NULL) return 0;
+    @autoreleasepool {
+        PDFDocument *doc = (__bridge PDFDocument *)document;
+        PDFPage *page = page_index < doc.pageCount ? [doc pageAtIndex:page_index] : nil;
+        if (!page || page.rotation % 360 != 0) return 0;
+        CGRect media = [page boundsForBox:kPDFDisplayBoxMediaBox];
+        out[0] = media.origin.x;
+        out[1] = media.origin.y;
+        out[2] = media.size.width;
+        out[3] = media.size.height;
+        return 1;
+    }
+}
+
 /// Renders a top-down crop rectangle `(crop_x, crop_y, crop_w, crop_h)` in PDF points from
 /// `page_index` of an opened PDF at `scale` DPI factor, trims excess pure-white outer margins,
 /// encodes it (PNG when `png` is set, else JPEG), and delivers the bytes to `bytes_cb`. Returns 1

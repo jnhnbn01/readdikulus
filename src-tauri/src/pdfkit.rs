@@ -40,6 +40,7 @@ mod imp {
         ) -> i32;
         fn openpaper_pdfkit_open(pdf_bytes: *const u8, pdf_len: usize) -> *mut c_void;
         fn openpaper_pdfkit_close(doc: *mut c_void);
+        fn openpaper_pdfkit_page_box(document: *mut c_void, page_index: usize, out: *mut f64) -> i32;
         fn openpaper_pdfkit_render_crop(
             document: *mut c_void,
             png: i32,
@@ -190,6 +191,15 @@ mod imp {
         pub fn new(bytes: &'a [u8]) -> Option<Self> {
             let doc = unsafe { openpaper_pdfkit_open(bytes.as_ptr(), bytes.len()) };
             (!doc.is_null()).then_some(Renderer { doc, _bytes: std::marker::PhantomData })
+        }
+
+        /// As [`crop`](Self::crop), for `[left, bottom, right, top]` in the PDF's own coordinates. None for a
+        /// page that is shown turned.
+        pub fn crop_at(&self, page: usize, [x0, y0, x1, y1]: [f64; 4], scale: f64, png: bool) -> Option<Vec<u8>> {
+            let mut media = [0.0; 4];
+            let ok = unsafe { openpaper_pdfkit_page_box(self.doc, page, media.as_mut_ptr()) };
+            let (left, top) = (media[0], media[1] + media[3]);
+            (ok != 0).then(|| self.crop(page, [x0 - left, top - y1, x1 - left, top - y0], scale, png)).flatten()
         }
 
         /// Draws the rectangle `[x0, y0, x1, y1]` (points, down from the page's top) of a page as

@@ -183,7 +183,7 @@ button.rank-row:hover .rank-name b, .rank-item.open .rank-name b { color: var(--
 .sel-ask-form .sel-tool:hover:not(:disabled) { background: var(--paper); }
 .sel-tool + .sel-tool { margin-left: -3px; }
 .sel-tool:disabled { opacity: .45; }
-.sel-tool.busy, .asst-keep.busy { opacity: 1; animation: rm-pulse 1.1s ease-in-out infinite; }
+.sel-tool.busy, .asst-keep.busy, .ann-add-btn.busy { opacity: 1; animation: rm-pulse 1.1s ease-in-out infinite; }
 .sel-note-form { display: flex; align-items: flex-end; gap: 5px; margin-bottom: 6px; padding: 3px 3px 3px 10px; border-radius: var(--r-2); background: var(--hover); }
 .sel-note-form textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 132px; padding: 4px 0; border: 0; background: none; font: inherit; font-size: var(--fs-3); line-height: 20px; color: var(--text); outline: none; resize: none; field-sizing: content; }
 .sel-note-form textarea::placeholder { color: var(--placeholder); }

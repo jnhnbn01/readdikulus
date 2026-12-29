@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { EventBus, PDFViewer as PdfJsViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
-import { api, errorText, type Annotation, type Block, type CreateAnnotationInput, type Doc, type Lang, type PdfPageRects, type UpdateAnnotationInput } from './api'
+import { api, errorText, type Annotation, type Block, type CreateAnnotationInput, type Doc, type Lang, type PdfAreas, type PdfPageRects, type UpdateAnnotationInput } from './api'
 import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
 import { matchAnnotationsToDoc } from './Annotations'
 import { keepBoxColor, ZOTERO_COLORS } from './markColors'
@@ -46,6 +46,7 @@ import { printScale, readScreen } from './printSize'
 import { alignLetters, lettersReach } from './pdfLetters'
 import { acquirePdf } from './pdfOpen'
 import { usePdfBoxes, type PdfTool } from './pdfBoxes'
+import { dropKept, forgetPages, keepPages, showKept } from './pdfBefore'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, takeHandoff } from './position'
@@ -90,14 +91,16 @@ const keptZoom = (spread: boolean): Zoom => {
 const placeKey = (id: string) => `readdikulus.pdfpos.${id}`
 /** Finding a paper's sentences in its PDF takes up to half a second, so it is kept while the paper is loaded. */
 const indexCache = new WeakMap<Doc, PdfIndex>()
-const searches = new WeakMap<Doc, { inputs: AlignInput[]; found: ReturnType<typeof api.paperPdfAlign> }>()
+const searches = new WeakMap<Doc, { inputs: AlignInput[]; found: ReturnType<typeof api.paperPdfAlign>; areas: Promise<PdfAreas[] | null> }>()
 
 /** Where the paper's sentences are in its PDF; one question per paper however often it is asked. */
 function findSentences(doc: Doc) {
   let s = searches.get(doc)
   if (!s) {
     const inputs = alignInputs(doc, buildReferenceIndex(doc))
-    s = { inputs, found: api.paperPdfAlign(doc.id, inputs.map(({ key, text }) => ({ key, text }))) }
+    const found = api.paperPdfAlign(doc.id, inputs.map(({ key, text }) => ({ key, text })))
+    // Read from the PDF once per paper; without them figures are looked for between the lines of text.
+    s = { inputs, found, areas: found.then(() => api.paperPdfAreas(doc.id)).catch(() => null) }
     searches.set(doc, s)
     // A failure (no connection to fetch the PDF) is worth another try when the paper is opened again.
     s.found.catch(() => searches.delete(doc))
@@ -485,15 +488,14 @@ export function PdfViewer({
     },
     [draw, layer, pageView]
   )
-  /** Holds a part of a page over the paper. */
+  /** Holds a part of a page over the paper, as live as the page. */
   const cutOut = useRef(async (_pageIndex: number, _rect: Rect) => {})
   cutOut.current = async (pageIndex, rect) => {
     const pdf = engine.current?.pdf
     const near = toScreen(pageIndex, rect)
     if (!pdf || !near) return
-    const picture = (await cropPage(pdf, pageIndex, rect, 3)).toDataURL('image/png')
     const label = t('Page {n}', { n: engine.current?.labels?.[pageIndex] || pageIndex + 1 })
-    await openPiece({ docId: doc.id, label, pictures: [picture], paper: true, from: `area:${pageIndex}:${rect.map(v => Math.round(v * 10) / 10).join(',')}` }, near)
+    await openPiece({ docId: doc.id, label, spot: { pageIndex, rect: rect.map(v => Math.round(v * 10) / 10) as Rect } }, near)
   }
   const boxes = usePdfBoxes({
     docId: doc.id,
@@ -886,6 +888,13 @@ export function PdfViewer({
   )
 
   // ---- Loading ----
+  // Before the view goes: the effects below are cleaned up only after that.
+  useLayoutEffect(
+    () => () => {
+      if (engine.current && container.current) keepPages(doc.id, engine.current.view, container.current)
+    },
+    [doc.id]
+  )
   const reloaded = useRef(reloadKey)
   useEffect(() => {
     const host = stage.current
@@ -913,6 +922,7 @@ export function PdfViewer({
     viewLink.emit('', 'pdf')
     void (async () => {
       try {
+        if (reloaded.current !== reloadKey) forgetPages(doc.id)
         const file = acquirePdf(doc.id, reloaded.current !== reloadKey)
         reloaded.current = reloadKey
         destroy = file.release
@@ -947,6 +957,7 @@ export function PdfViewer({
           if (spreadRef.current) view.spreadMode = SPREAD_ODD
           // A column in split view is too narrow for the size kept for a whole window.
           applyZoom(split || heldRef.current ? 'page-width' : keptZoom(spreadRef.current))
+          showKept(doc.id, view)
           setReady(made)
         })
         bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
@@ -971,7 +982,10 @@ export function PdfViewer({
           painters.current.paintFlash(e.pageNumber - 1)
         }
         bus.on('pagerender', drawn)
-        bus.on('pagerendered', drawn)
+        bus.on('pagerendered', (e: { pageNumber: number }) => {
+          dropKept(view, e.pageNumber - 1)
+          drawn(e)
+        })
         bus.on('textlayerrendered', (e: { pageNumber: number; error?: unknown }) => {
           const page = view.getPageView(e.pageNumber - 1) as { pdfPage?: PDFPageProxy; textLayer?: { div: HTMLElement } } | undefined
           if (e.error || !page?.pdfPage || !page.textLayer) return
@@ -1010,10 +1024,13 @@ export function PdfViewer({
     const known = indexCache.get(doc)
     if (known) return setIndex(known)
     let gone = false
-    const { inputs, found } = findSentences(doc)
+    const { inputs, found, areas } = findSentences(doc)
     void Promise.all([found, ready.measured])
-      .then(([list]) => {
-        const made = buildPdfIndex(doc, inputs, list, ready.pages)
+      .then(async ([list]) => {
+        // Saved ones are there at once. The first time they take a moment, and the sentences don't wait for them.
+        const soon = await Promise.race([areas, new Promise<undefined>(done => window.setTimeout(done, 150))])
+        if (soon === undefined && !gone) setIndex(buildPdfIndex(doc, inputs, list, ready.pages))
+        const made = buildPdfIndex(doc, inputs, list, ready.pages, soon ?? (await areas))
         indexCache.set(doc, made)
         if (!gone) setIndex(made)
       })
@@ -1077,6 +1094,11 @@ export function PdfViewer({
       const pageIndex = Number(rest[0])
       const rect = (rest[1] ?? '').split(',').map(Number)
       if (ready.pages[pageIndex] && rect.length === 4 && rect.every(Number.isFinite)) leap(pageIndex, rect as Rect, 'center', [{ pageIndex, rects: [rect as Rect] }])
+      return onJumped()
+    }
+    // A link of the PDF, followed in the window of a piece.
+    if (kind === 'dest') {
+      void followRef.current(JSON.parse(arg))
       return onJumped()
     }
     const known = kind === 'block' || kind === 'sentence' || kind === 'ref'
@@ -1479,6 +1501,10 @@ export function PdfViewer({
         const region = index.regions.find(r => r.blocks.includes(block))
         return region ? async scale => cropPage(ready.pdf, region.pageIndex, (await trimmed(region)) ?? region.rect, scale) : null
       },
+      spot: async block => {
+        const region = index.regions.find(r => r.blocks.includes(block))
+        return region ? { pageIndex: region.pageIndex, rect: (await trimmed(region)) ?? region.rect } : null
+      },
       enlarge: block => enlarge(block, mine.of(block)),
     }
     pdfPictures.set(mine)
@@ -1845,7 +1871,8 @@ export function PdfViewer({
             () => enlarge(region.blocks[0]!, picture),
             { docId: doc.id, indices: region.blocks },
             webFigures(doc)?.get(region.blocks[0]!),
-            at
+            at,
+            async () => ({ pageIndex: region.pageIndex, rect })
           )}
         />
       </div>

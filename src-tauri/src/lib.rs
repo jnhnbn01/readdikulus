@@ -24,6 +24,7 @@ pub mod pdflow;
 pub mod pdfread;
 mod pdfsymbol;
 pub mod pdfmap;
+pub mod pictures;
 pub mod prompts;
 pub mod ranking;
 pub mod recommend;

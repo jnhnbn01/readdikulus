@@ -168,6 +168,8 @@ pub struct Library {
     docs: Mutex<Vec<KeptDoc>>,
     /// Opened copies that became Zotero papers while the app runs: what a window still saves for one goes to the other.
     moved: Mutex<HashMap<String, String>>,
+    /// The PDF word maps used last, with their stamps: each new mark looks its place up in one.
+    maps: Mutex<Vec<(String, String, Arc<crate::pdfmap::PdfMap>)>>,
 }
 
 struct KeptDoc {
@@ -229,7 +231,7 @@ fn made_suffixes() -> Vec<String> {
 
 /// Every suffix a paper can have on disk, for every language.
 fn all_suffixes() -> Vec<String> {
-    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "align", "annotations", "zotero"]
+    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "align", "areas", "popups", "annotations", "zotero"]
         .map(String::from)
         .to_vec();
     out.extend(made_suffixes());
@@ -243,7 +245,7 @@ fn all_suffixes() -> Vec<String> {
 
 /// Last dot-segments a paper id may not end with, besides language codes: they are file
 /// suffixes, so `X.ja` with suffix `easy` would name the same file as `X` with `ja.easy`.
-const RESERVED_SEGMENTS: [&str; 13] = [
+const RESERVED_SEGMENTS: [&str; 15] = [
     "doc",
     "meta",
     "style",
@@ -254,6 +256,8 @@ const RESERVED_SEGMENTS: [&str; 13] = [
     "code",
     "repo",
     "align",
+    "areas",
+    "popups",
     "pdfmap",
     "annotations",
     "zotero",
@@ -323,6 +327,7 @@ impl Library {
             write: Mutex::new(()),
             docs: Mutex::new(Vec::new()),
             moved: Mutex::default(),
+            maps: Mutex::default(),
         })
     }
 
@@ -431,15 +436,21 @@ impl Library {
         Ok(doc)
     }
 
-    /// The paper as saved, for the reader: it is JSON already, so it isn't parsed and written again.
+    /// The paper as saved, for the reader, with addresses for its pictures (see [`crate::pictures`]): it is JSON
+    /// already, so it isn't parsed and written again.
     pub fn doc_json(&self, id: &str) -> Result<String, String> {
-        std::fs::read_to_string(self.path(id, "doc")?).map_err(|e| {
+        std::fs::read_to_string(self.path(id, "doc")?).map(|json| crate::pictures::addressed(json, id)).map_err(|e| {
             if e.kind() == std::io::ErrorKind::InvalidData {
                 "The saved paper is damaged".to_string()
             } else {
                 "Couldn't find the paper".to_string()
             }
         })
+    }
+
+    /// The picture at an address the reader was given, also after the paper got another ID.
+    pub fn picture(&self, path: &str) -> Option<(String, Vec<u8>)> {
+        crate::pictures::read(path, |id| self.path(&self.current_id(id), "doc").ok())
     }
 
     /// Changes whenever the saved paper does, so a copy held elsewhere can be checked without reading it.
@@ -704,8 +715,18 @@ impl Library {
 
     /// Saved PDF word coordinate map, if this paper came from a PDF. A map made by an older
     /// version of the reader doesn't count (see [`Self::has_old_pdf_map`]).
-    pub fn pdf_map(&self, id: &str) -> Option<crate::pdfmap::PdfMap> {
-        self.saved_pdf_map(id).filter(|m| m.version >= crate::pdfmap::VERSION)
+    pub fn pdf_map(&self, id: &str) -> Option<Arc<crate::pdfmap::PdfMap>> {
+        let stamp = self.pdf_map_stamp(id)?;
+        if let Some((_, _, map)) = self.maps.lock().unwrap().iter().find(|(of, at, _)| of == id && *at == stamp) {
+            return Some(map.clone());
+        }
+        let map = Arc::new(self.saved_pdf_map(id).filter(|m| m.version >= crate::pdfmap::VERSION)?);
+        let mut maps = self.maps.lock().unwrap();
+        maps.retain(|(of, ..)| of != id);
+        // Two papers can be side by side.
+        maps.truncate(1);
+        maps.insert(0, (id.to_string(), stamp, map.clone()));
+        Some(map)
     }
 
     pub fn has_old_pdf_map(&self, id: &str) -> bool {
@@ -720,6 +741,31 @@ impl Library {
 
     pub fn set_alignment(&self, id: &str, of: &str, json: &str) {
         let _ = self.put_now(id, "align", format!("{of}\n{json}").as_bytes());
+    }
+
+    /// Where the figures and tables are on the PDF's pages, as it was worked out for the same map.
+    pub fn pdf_areas(&self, id: &str, of: &str) -> Option<String> {
+        let saved = std::fs::read_to_string(self.path(id, "areas").ok()?).ok()?;
+        saved.strip_prefix(of)?.strip_prefix('\n').map(String::from)
+    }
+
+    pub fn set_pdf_areas(&self, id: &str, of: &str, json: &str) {
+        let _ = self.put_now(id, "areas", format!("{of}\n{json}").as_bytes());
+    }
+
+    /// The pieces of the paper that stand in windows of their own, as [`crate::satellite`] keeps them.
+    pub fn popups(&self, id: &str) -> Vec<serde_json::Value> {
+        let read = || serde_json::from_slice(&std::fs::read(self.path(id, "popups").ok()?).ok()?).ok();
+        read().unwrap_or_default()
+    }
+
+    pub fn set_popups(&self, id: &str, all: &[serde_json::Value]) {
+        if !all.is_empty() {
+            let _ = self.put_now(id, "popups", &serde_json::to_vec(all).unwrap());
+        } else if let Ok(path) = self.path(&self.current_id(id), "popups") {
+            let _guard = self.write.lock().unwrap();
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     /// Changes whenever the map does.
@@ -871,6 +917,7 @@ impl Library {
             self.save(&doc)?;
             migrated = true;
             copy("pdfmap");
+            copy("popups");
             if let (Ok(f), Ok(t)) = (self.pdf_cache_path(from_id), self.pdf_cache_path(to_id)) {
                 if f.exists() && !t.exists() {
                     let _ = std::fs::copy(f, t);

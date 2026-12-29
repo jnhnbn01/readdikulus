@@ -260,14 +260,13 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
       const key = meta.id.replace(/^zotero-/, '').toUpperCase()
       setAddedZotero(prev => ({ ...prev, [hit.id]: key }))
       await refreshList()
-      const freshAll = await api.zoteroAllItems(true).catch(() => null)
-      // Until the library can be read again, what is known of the paper stands in for its item.
+      // Until the library has been read again, what is known of the paper stands in for its item.
       const known: ZoteroItem = {
         key, title: meta.title, authors: hit.authors, year: hit.published.slice(0, 4), itemType: 'preprint', doi: '',
         url: `https://arxiv.org/abs/${hit.id}`, arxivId: hit.id, tags: [], collections, attachmentKey: null,
         attachmentFilename: null, hasLocalPdf: false, hasCloudPdf: false, dateModified: '',
       }
-      setAllZoteroItems(prev => freshAll ?? (prev.some(it => it.key === key) ? prev : [known, ...prev]))
+      setAllZoteroItems(prev => (prev.some(it => it.key === key) ? prev : [known, ...prev]))
       setZoteroRefresh(n => n + 1)
     } catch (err) {
       onError(errorText(err))

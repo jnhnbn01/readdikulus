@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Keeper, Kept } from './Assistant'
 import { MarkTools } from './MarkTools'
-import { api, errorText } from './api'
+import { api, errorText, type Lang } from './api'
 import { t } from './i18n'
 import { keepsAnswers } from './keepAnswers'
 import { PENS, useTextPen } from './textPen'
@@ -16,6 +16,10 @@ import type { TabsState } from './useTabs'
 
 /** Notes made from AI answers are purple, apart from the reader's own marks. */
 const KEPT_COLOR = '#a28ae5'
+
+const ORGANIZE =
+  'Organize my saved highlights and notes on this paper into a clean, structured Markdown study note with key takeaways, equations, and the figures or sections they are from. ' +
+  'Reply with the note only, starting with a "## " title: no greeting, no comment before or after it.'
 
 /** Marking the text with the pens of the dock, and keeping AI answers as notes. */
 export function useMarking({
@@ -108,6 +112,29 @@ export function useMarking({
     if (asked?.role === 'user' && asked.at) void keeper.keep(messages.length - 1)
   }, [assistant.answered, keeper])
 
-  return { keeper, noteShown, showNote, textPens }
+  /** The papers whose highlights are being made into a note. */
+  const [organizing, setOrganizing] = useState<ReadonlySet<string>>(new Set())
+  const busy = useRef(organizing)
+  busy.current = organizing
+  const organize = useCallback(
+    async (docId: string, lang: Lang) => {
+      if (busy.current.has(docId)) return
+      setOrganizing(s => new Set(s).add(docId))
+      try {
+        const { reply } = await api.ask(ORGANIZE, null, docId, [], lang, () => {})
+        if (!reply.trim()) throw new Error(t('No note came back. Try again'))
+        const saved = await savePaperNote(null, reply.trim(), docId)
+        flashAnnUndo(t('Kept among the notes of this paper'))
+        if (loadedRef.current?.id === docId) setShowNote(saved.id)
+      } catch (e) {
+        flashAnnUndo(errorText(e))
+      } finally {
+        setOrganizing(s => new Set([...s].filter(id => id !== docId)))
+      }
+    },
+    [savePaperNote, flashAnnUndo]
+  )
+
+  return { keeper, noteShown, organize, organizing, showNote, textPens }
 }
 export type MarkingState = ReturnType<typeof useMarking>

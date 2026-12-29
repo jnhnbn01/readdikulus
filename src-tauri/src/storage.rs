@@ -113,7 +113,7 @@ fn classify_paper_file<'a>(
         return None;
     }
     let kind = match suffix {
-        "doc" | "meta" | "pdfmap" | "align" | "zotero" => FileKind::Doc,
+        "doc" | "meta" | "pdfmap" | "align" | "areas" | "popups" | "zotero" => FileKind::Doc,
         "annotations" | "notes" => FileKind::Annotation,
         s if tr_suffixes.contains(s) => FileKind::Translation,
         s if ai_suffixes.contains(s) => FileKind::AiCache,
