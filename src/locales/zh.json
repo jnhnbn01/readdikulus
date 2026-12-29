@@ -1617,5 +1617,7 @@
   "Held here": "已固定",
   "As large as the printed page": "实际打印大小",
   "Keep on top": "保持在最前",
-  "Couldn't read what was saved before": "无法读取之前保存的内容"
+  "Couldn't read what was saved before": "无法读取之前保存的内容",
+  "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "有 {n} 项在另一个 Zotero 账户中所做的更改正在等待。重新连接该账户后会发送。",
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "这篇论文在另一个 Zotero 账户的文库中。更改会等到重新连接该账户后再发送"
 }

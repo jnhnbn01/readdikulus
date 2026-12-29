@@ -1617,5 +1617,7 @@
   "Held here": "고정됨",
   "As large as the printed page": "실제 인쇄 크기",
   "Keep on top": "항상 위에 두기",
-  "Couldn't read what was saved before": "전에 저장한 내용을 읽지 못했어요"
+  "Couldn't read what was saved before": "전에 저장한 내용을 읽지 못했어요",
+  "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "다른 Zotero 계정에서 한 변경 {n}개가 대기 중이에요. 그 계정을 다시 연결하면 전송돼요.",
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "이 논문은 다른 Zotero 계정의 라이브러리에 있어요. 변경 내용은 그 계정을 다시 연결할 때까지 기다려요"
 }

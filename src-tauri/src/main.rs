@@ -231,6 +231,7 @@ fn main() {
             openpaper::commands::annotation_delete,
             openpaper::commands::annotations_sync,
             openpaper::commands::zotero_sync_pending,
+            openpaper::commands::zotero_waiting_elsewhere,
             openpaper::commands::storage_summary,
             openpaper::commands::storage_clear_cache,
             openpaper::commands::storage_restore_images,

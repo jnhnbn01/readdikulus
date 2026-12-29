@@ -74,6 +74,7 @@ readdikulus/
 │   │                           # Native NSVisualEffectView behind-window translucency
 │   ├── prompts/                # Prompt templates (template/ and ko/), user-editable copies under app data
 │   └── tauri.conf.json         # App metadata, CSP, bundle targets (app, dmg)
+├── tests/                      # What runs in the window without a window: the queue of changes that wait for Zotero
 └── scripts/
     ├── check-locales.py        # Key & placeholder parity across the 7 locales
     └── check-i18n.cjs          # Finds UI strings missing from the locales

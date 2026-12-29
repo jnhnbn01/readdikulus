@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.2.1
+- **Fixed, Changing the Zotero Account**: changes that were waiting to be sent, made offline for example, went to whichever account was connected next. There a new collection could appear in the wrong library, and edits, deletions and changes to annotations could be lost. They now wait for the account they were made in, and Zotero settings show how many are waiting. If you use one account, nothing changes.
+
 ## 1.5.2
 - **Live Popups**: the area tool in the dock now opens that part of the page itself, not a picture of it. Its text can be selected and copied, its links work and open in the paper's window, your highlights are on it, and it is redrawn sharp when the window is resized.
 - **Popups with Captions**: a figure or table in a popup has its caption below it in small print, with the translation when there is one.

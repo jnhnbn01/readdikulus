@@ -1617,5 +1617,7 @@
   "Held here": "Gehalten",
   "As large as the printed page": "So groß wie gedruckt",
   "Keep on top": "Im Vordergrund halten",
-  "Couldn't read what was saved before": "Das zuvor Gespeicherte konnte nicht gelesen werden"
+  "Couldn't read what was saved before": "Das zuvor Gespeicherte konnte nicht gelesen werden",
+  "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "{n} Änderungen aus einem anderen Zotero-Konto warten. Sie werden gesendet, sobald dieses Konto wieder verbunden ist.",
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "Dieses Paper liegt in der Bibliothek eines anderen Zotero-Kontos. Änderungen warten, bis dieses Konto wieder verbunden ist"
 }

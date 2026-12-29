@@ -24,7 +24,7 @@ import {
   type CitekeyFormat,
   type CiteStyle,
 } from './citations'
-import { enqueueOfflineOp, inOrder, isNetworkError, laterEdit, newZoteroKey } from './offlineQueue'
+import { enqueueOfflineOp, inOrder, isNetworkError, laterEdit, newZoteroKey, queuedElsewhere } from './offlineQueue'
 import {
   TAG_COLORS,
   ZOTERO_DUPLICATES_COL,
@@ -85,6 +85,8 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
   const [captureMsg, setCaptureMsg] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const latest = useRef<ZoteroSettings | null>(null)
+  /** Changes made in another account's library. */
+  const [elsewhere, setElsewhere] = useState(0)
 
   const apply = useCallback(
     (next: ZoteroConfig) => {
@@ -95,6 +97,8 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
       setWebdavUrl(next.settings.webdavUrl)
       setWebdavUser(next.settings.webdavUsername)
       setAutoSync(next.settings.autoSync)
+      const queued = next.settings.userId ? queuedElsewhere(next.settings.userId.trim()) : 0
+      void api.zoteroWaitingElsewhere().catch(() => 0).then(n => setElsewhere(queued + n))
       onChanged()
     },
     [onChanged]
@@ -307,6 +311,11 @@ export function ZoteroDialog({ onClose, onChanged, embedded }: { onClose: () => 
                 onChange={e => setUserId(e.target.value)}
                 onBlur={() => userId.trim() !== config.settings.userId && saveSettings({ userId: userId.trim() })}
               />
+              {elsewhere > 0 && (
+                <p className="field-hint">
+                  {t('{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.', { n: elsewhere })}
+                </p>
+              )}
             </div>
 
             <div className="field">

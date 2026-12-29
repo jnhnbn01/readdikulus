@@ -1617,5 +1617,7 @@
   "Held here": "Fixé",
   "As large as the printed page": "Taille réelle d’impression",
   "Keep on top": "Garder au premier plan",
-  "Couldn't read what was saved before": "Impossible de lire ce qui a été enregistré auparavant"
+  "Couldn't read what was saved before": "Impossible de lire ce qui a été enregistré auparavant",
+  "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "{n} modifications faites avec un autre compte Zotero sont en attente. Elles seront envoyées quand ce compte sera reconnecté.",
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "Cet article est dans la bibliothèque d’un autre compte Zotero. Les modifications attendent que ce compte soit reconnecté"
 }

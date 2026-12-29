@@ -44,20 +44,20 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
 ## Development & Release Build
 
 ```bash
-# Install frontend dependencies
-npm install
+# Install frontend dependencies, as listed in package-lock.json
+npm ci
 
 # Run in development mode
 npm run dev
 
-# Run checks & unit tests
-python3 scripts/check-locales.py
-node scripts/check-i18n.cjs
+# Run checks & unit tests (GitHub Actions runs the same on every push)
+npm run i18n
+npm test
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml --lib
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 # Build macOS .app and .dmg release bundles
-npm run tauri -- build --bundles app,dmg --ignore-version-mismatches
+npm run tauri -- build --bundles app,dmg
 ```
 
 Release outputs are placed under `src-tauri/target/release/bundle/macos/Readdikulus.app` and `src-tauri/target/release/bundle/dmg/`.

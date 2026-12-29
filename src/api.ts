@@ -738,6 +738,8 @@ export const api = {
   /** Uploads what earlier runs left waiting; resolves with the papers it touched. */
   /** Sends what waits in any paper: notes, and with `marks` annotations. */
   zoteroSyncPending: (marks: boolean) => invoke<PendingSync>('zotero_sync_pending', { marks }),
+  /** Changes to papers that wait for another account than the one connected now. */
+  zoteroWaitingElsewhere: () => invoke<number>('zotero_waiting_elsewhere'),
   // Storage & cache management
   storageSummary: () => invoke<StorageSummary>('storage_summary'),
   storageClearCache: (target: StorageClearTarget, paperId?: string, keepUnsyncedNotes = true) =>

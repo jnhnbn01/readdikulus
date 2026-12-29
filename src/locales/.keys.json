@@ -1617,5 +1617,7 @@
   "Held here": "ui",
   "As large as the printed page": "ui",
   "Keep on top": "ui",
-  "Couldn't read what was saved before": "error message from the app backend"
+  "Couldn't read what was saved before": "error message from the app backend",
+  "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "ui",
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "error message from the app backend"
 }

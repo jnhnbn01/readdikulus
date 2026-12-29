@@ -11,7 +11,8 @@ export type OfflineOpInput =
   | { kind: 'renameCollection'; colKey: string; name: string }
   | { kind: 'deleteCollection'; colKey: string; deleteItems: boolean }
 
-export type OfflineOp = OfflineOpInput & { id: string; createdAt: number }
+/** `account`: whose library it changes, by Zotero user ID. It is sent to no other. */
+export type OfflineOp = OfflineOpInput & { id: string; createdAt: number; account?: string }
 
 const QUEUE_KEY = 'readdikulus.offlineQueue.v1'
 const listeners = new Set<() => void>()
@@ -36,6 +37,29 @@ function saveOfflineQueue(list: OfflineOp[]) {
   emit()
 }
 
+/** The account whose library this window shows. */
+let account = ''
+const isOf = (op: OfflineOp, who: string) => (op.account ?? who) === who
+const waitingFor = (who: string) => loadOfflineQueue().filter(op => isOf(op, who)).length
+
+export function setQueueAccount(who: string) {
+  if (account === who) return
+  account = who
+  const list = loadOfflineQueue()
+  // From before changes said whose they are: they belong to the account that was connected last.
+  if (who && list.some(op => !op.account)) {
+    try {
+      saveOfflineQueue(list.map(op => ({ ...op, account: op.account ?? who })))
+    } catch {
+      /* no room: they stay as they are */
+    }
+  }
+  emit()
+}
+
+/** Changes that wait for another account than `who`, until that one is connected again. */
+export const queuedElsewhere = (who: string) => loadOfflineQueue().length - waitingFor(who)
+
 /** Zotero could not be reached, or could not answer just now. The change is good and can be sent later. */
 export function isNetworkError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
@@ -51,6 +75,7 @@ export function enqueueOfflineOp(op: OfflineOpInput): OfflineOp {
     ...op,
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     createdAt: Date.now(),
+    ...(account && { account }),
   } as OfflineOp
   saveOfflineQueue([...loadOfflineQueue(), full])
   return full
@@ -58,7 +83,7 @@ export function enqueueOfflineOp(op: OfflineOpInput): OfflineOp {
 
 /** Runs a change to Zotero after those that still wait, so that an older one never lands on top of it. */
 export async function inOrder<T>(change: () => Promise<T>): Promise<T> {
-  if (loadOfflineQueue().length && (await flushOfflineQueue()).remaining) throw new Error('offline')
+  if (waitingFor(account) && (await flushOfflineQueue()).remaining) throw new Error('offline')
   return change()
 }
 
@@ -98,8 +123,12 @@ export function flushOfflineQueue(): Promise<Flushed> {
   flushing ??= alone('readdikulus.offlineQueue', async () => {
     let flushed = 0
     let error: string | null = null
-    // Read again each time: more may be put in line while one is on its way.
-    for (let op = loadOfflineQueue()[0]; op; op = loadOfflineQueue()[0]) {
+    let who = account
+    // Read again each time: more may be put in line while one is on its way, and another account may be connected.
+    while (loadOfflineQueue().length) {
+      who = (await api.zoteroConfig()).settings.userId.trim()
+      const op = loadOfflineQueue().find(o => isOf(o, who))
+      if (!op) break
       const { id } = op
       try {
         await send(op)
@@ -112,7 +141,7 @@ export function flushOfflineQueue(): Promise<Flushed> {
       }
       saveOfflineQueue(loadOfflineQueue().filter(o => o.id !== id))
     }
-    return { flushed, remaining: loadOfflineQueue().length, error: error?.startsWith('CONFLICT::') ? null : error }
+    return { flushed, remaining: waitingFor(who), error: error?.startsWith('CONFLICT::') ? null : error }
   }).finally(() => {
     flushing = null
   })
@@ -134,14 +163,15 @@ export function syncSoon() {
  * Sends what waits for Zotero in any paper: changes to the library, notes and annotations. At the start, when the
  * network or the window comes back, and again and again while anything is left.
  */
-export function useZoteroSync({ connected, marks, onLibrary, onPapers }: {
+export function useZoteroSync({ connected, account: who, marks, onLibrary, onPapers }: {
   connected: boolean
+  account: string
   /** Annotations too: they are synced by themselves. */
   marks: boolean
   onLibrary: () => void
   onPapers: (done: PendingSync) => void
 }) {
-  const [queued, setQueued] = useState(() => loadOfflineQueue().length)
+  const [queued, setQueued] = useState(() => waitingFor(who))
   const [waiting, setWaiting] = useState(0)
   const [online, setOnline] = useState(() => navigator.onLine)
   const [syncing, setSyncing] = useState(false)
@@ -188,6 +218,11 @@ export function useZoteroSync({ connected, marks, onLibrary, onPapers }: {
   }, [])
 
   useEffect(() => {
+    setQueueAccount(who)
+    setQueued(waitingFor(who))
+  }, [who])
+
+  useEffect(() => {
     if (!connected) return
     let last = 0
     const again = (delay: number) => {
@@ -208,10 +243,10 @@ export function useZoteroSync({ connected, marks, onLibrary, onPapers }: {
       again(300)
     }
     const prod = () => again(FIRST_RETRY)
-    const count = () => setQueued(loadOfflineQueue().length)
     const queuedMore = () => {
-      count()
-      if (loadOfflineQueue().length && !running.current) prod()
+      const n = waitingFor(account)
+      setQueued(n)
+      if (n && !running.current) prod()
     }
     const onStorage = (e: StorageEvent) => e.key === QUEUE_KEY && queuedMore()
     listeners.add(queuedMore)
@@ -232,7 +267,7 @@ export function useZoteroSync({ connected, marks, onLibrary, onPapers }: {
       window.removeEventListener('storage', onStorage)
       channel?.removeEventListener('message', prod)
     }
-  }, [connected, syncNow])
+  }, [connected, who, syncNow])
 
   return { pending: queued + waiting, online, syncing, syncError, syncNow }
 }

@@ -1863,6 +1863,13 @@ pub fn annotation_delete(
     found.then_some(()).ok_or_else(|| "Couldn't find the annotation".to_string())
 }
 
+/// How many changes to papers wait for another Zotero account than the one connected now.
+#[tauri::command]
+pub async fn zotero_waiting_elsewhere(state: State<'_, Arc<AppState>>) -> Result<usize, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(zotero::waiting_elsewhere(&state.library, &state.zotero))).await
+}
+
 /// Sends what is left over in any paper: made offline, or just before the app or the paper was closed.
 #[tauri::command]
 pub async fn zotero_sync_pending(state: State<'_, Arc<AppState>>, marks: bool) -> Result<zotero::PendingSync, String> {

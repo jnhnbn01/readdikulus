@@ -73,6 +73,18 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
     setZoteroRefresh(n => n + 1)
   }, [syncZoteroConfig])
   useEffect(() => void syncZoteroConfig(), [syncZoteroConfig])
+  // Another account was connected in another window: what is shown here is not the library any more.
+  const shown = useRef('')
+  shown.current = `${zoteroConfig?.keyHint ?? ''} ${zoteroConfig?.settings.userId ?? ''}`
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'openpaper.zotero.config.v1' || !e.newValue) return
+      const cfg = JSON.parse(e.newValue) as ZoteroConfig
+      if (`${cfg.keyHint ?? ''} ${cfg.settings.userId}` !== shown.current) refreshZotero()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [refreshZotero])
   const zoteroConnected = !!zoteroConfig?.keyHint && !!zoteroConfig.settings.userId
   // Papers opened to read but never saved to Zotero ("Not in Zotero" in the library sidebar).
   const localOnly = useMemo(() => localOnlyPapers(papers, allZoteroItems), [papers, allZoteroItems])
@@ -82,6 +94,7 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
   const offlineQueue = useZoteroSync({
     // One window does it for all.
     connected: zoteroConnected && !DETACHED,
+    account: zoteroConfig?.settings.userId.trim() ?? '',
     marks: zoteroAutoSyncRef.current,
     onLibrary: useCallback(() => setZoteroRefresh(n => n + 1), []),
     onPapers: useCallback((done: PendingSync) => papersSyncedRef.current(done), []),

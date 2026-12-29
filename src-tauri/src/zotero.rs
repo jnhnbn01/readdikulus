@@ -613,6 +613,15 @@ fn require_auth(store: &Store) -> Result<(String, String, Settings), String> {
     Ok((user_id, key, settings))
 }
 
+/// Said of a paper that is in the library of another account than the one connected now.
+pub const OTHER_ACCOUNT: &str = "This paper is in the library of another Zotero account. Changes wait until that account is connected again";
+
+/// Whether the paper is in another account's library. Its items are unknown to this one, which would look as if they
+/// had been deleted: changes to them would be dropped, or sent as new ones.
+fn of_other_account(link: &ZoteroLink, user_id: &str) -> bool {
+    !link.user_id.is_empty() && link.user_id != user_id.trim()
+}
+
 /// Checks a Zotero API key via `GET /keys/{key}` and returns its user ID, username, and permissions.
 pub fn verify_key(key: &str) -> Result<KeyInfo, String> {
     let http = authed_http()?;
@@ -5433,6 +5442,9 @@ pub fn sync_paper_annotations(
     let mut link = library
         .zotero_link(doc_id)
         .ok_or_else(|| "This paper is not linked to a Zotero item".to_string())?;
+    if of_other_account(&link, &user_id) {
+        return Err(OTHER_ACCOUNT.into());
+    }
     if !valid_zotero_key(&link.attachment_key) {
         return Err("This Zotero paper has no PDF attachment to sync annotations with".into());
     }
@@ -5601,11 +5613,11 @@ pub fn sync_paper_annotations(
     })
 }
 
-/// Linked papers with annotations that wait to be sent.
-fn papers_with_waiting_marks(library: &Library) -> Vec<String> {
+/// Papers of this account with annotations that wait to be sent.
+fn papers_with_waiting_marks(library: &Library, user_id: &str) -> Vec<String> {
     let mut ids = library.annotated_ids();
     ids.retain(|id| {
-        library.zotero_link(id).is_some_and(|l| valid_zotero_key(&l.attachment_key))
+        library.zotero_link(id).is_some_and(|l| valid_zotero_key(&l.attachment_key) && !of_other_account(&l, user_id))
             && library.annotations(id).iter().any(|a| a.sync_state != SyncState::Synced)
     });
     ids
@@ -6742,7 +6754,9 @@ pub fn sync_paper_notes(library: &Library, store: &Store, doc_id: &str) -> Resul
     let lock = sync_lock(&format!("{doc_id} notes"));
     let _running = lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut done = NotesSync::default();
-    if let Some(home) = NoteHome::of(library, store, doc_id) {
+    if library.zotero_link(doc_id).is_some_and(|l| of_other_account(&l, &store.settings().user_id)) {
+        done.error = Some(OTHER_ACCOUNT.into());
+    } else if let Some(home) = NoteHome::of(library, store, doc_id) {
         done.error = match home.sync(library, doc_id, &mut done.kept_both) {
             Ok(refused) => refused,
             Err(PushError::Gone | PushError::AlreadySent) => None,
@@ -6952,20 +6966,37 @@ impl NoteHome {
     }
 }
 
+/// Changes to papers of another account than the one connected now. They stay here until it is back.
+pub fn waiting_elsewhere(library: &Library, store: &Store) -> usize {
+    let user_id = store.settings().user_id;
+    if user_id.trim().is_empty() {
+        return 0;
+    }
+    let theirs = |id: &String| library.zotero_link(id).is_some_and(|l| of_other_account(&l, &user_id));
+    let marks = |id: String| library.annotations(&id).iter().filter(|a| a.sync_state != SyncState::Synced).count();
+    let noted = noted_ids(library).into_iter().filter(theirs).map(|id| waiting_notes(library, &id)).sum::<usize>();
+    noted + library.annotated_ids().into_iter().filter(theirs).map(marks).sum::<usize>()
+}
+
 /// How many notes of the paper are not in Zotero as they are here.
 pub(crate) fn waiting_notes(library: &Library, doc_id: &str) -> usize {
     read_notes(library, doc_id).iter().filter(|n| n.pending()).count()
 }
 
-/// Papers with notes that wait to be sent, or to be deleted in Zotero.
-fn papers_with_waiting_notes(library: &Library) -> Vec<String> {
+fn noted_ids(library: &Library) -> Vec<String> {
     std::fs::read_dir(library.root())
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".notes.json")?.to_string()))
-        .filter(|id| library.zotero_link(id).is_some() && waiting_notes(library, id) > 0)
         .collect()
+}
+
+/// Papers of this account with notes that wait to be sent, or to be deleted in Zotero.
+fn papers_with_waiting_notes(library: &Library, user_id: &str) -> Vec<String> {
+    let mut ids = noted_ids(library);
+    ids.retain(|id| library.zotero_link(id).is_some_and(|l| !of_other_account(&l, user_id)) && waiting_notes(library, id) > 0);
+    ids
 }
 
 /// Whether Zotero answers at all, found out quickly.
@@ -6989,10 +7020,10 @@ pub struct PendingSync {
 
 /// Sends what waits in any paper. `marks`: annotations too, not only notes.
 pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<PendingSync, String> {
-    require_auth(store)?;
+    let (user_id, ..) = require_auth(store)?;
     let mut done = PendingSync::default();
-    let marked = |library: &Library| if marks { papers_with_waiting_marks(library) } else { Vec::new() };
-    let papers = papers_with_waiting_notes(library);
+    let marked = |library: &Library| if marks { papers_with_waiting_marks(library, &user_id) } else { Vec::new() };
+    let papers = papers_with_waiting_notes(library, &user_id);
     let marked_now = marked(library);
     if papers.is_empty() && marked_now.is_empty() {
         return Ok(done);
@@ -7020,7 +7051,7 @@ pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<Pen
     } else {
         done.offline = true;
     }
-    done.waiting = papers_with_waiting_notes(library).iter().map(|id| waiting_notes(library, id)).sum::<usize>()
+    done.waiting = papers_with_waiting_notes(library, &user_id).iter().map(|id| waiting_notes(library, id)).sum::<usize>()
         + marked(library).len();
     Ok(done)
 }
@@ -7497,6 +7528,51 @@ one <strong>bold</strong>
         change_there(&fake, mine.zotero_key.as_ref().unwrap(), json!({"note": "<p>on the phone</p>"}));
         let all = sync_paper_notes(&library, &store, PAPER).unwrap().notes;
         assert_eq!(all.iter().find(|n| n.id == made.id).unwrap().markdown, "on the phone");
+    }
+
+    #[test]
+    fn what_waits_for_one_account_is_never_sent_to_another() {
+        let (library, store, fake) = synced_library("accounts");
+        let edited = add(&library, AnnotationType::Highlight, "We assemble features", "");
+        let dropped = add(&library, AnnotationType::Highlight, "from deeper layers", "");
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let note = send_note(&library, &store, None, "one").unwrap();
+        library
+            .update_annotations(PAPER, |all| {
+                let of = |all: &mut Vec<Annotation>, id: &str| all.iter().position(|a| a.is(id)).unwrap();
+                let (e, d) = (of(all, &edited.id), of(all, &dropped.id));
+                all[e].comment = "edited".into();
+                all[e].sync_state = SyncState::PendingUpdate;
+                all[d].sync_state = SyncState::PendingDelete;
+            })
+            .unwrap();
+        save_paper_note(&library, PAPER, Some(&note.id), "two", None).unwrap();
+        let (marks, notes) = (library.annotations(PAPER), load_local_notes(&library, PAPER));
+        let account = |id: &str| store.save_settings(&Settings { user_id: id.into(), ..store.settings() }).unwrap();
+
+        // Another account, which has none of this.
+        let theirs = std::mem::take(&mut fake.lock().unwrap().items);
+        let writes = fake.lock().unwrap().writes;
+        account("2");
+        assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap_err(), OTHER_ACCOUNT);
+        assert_eq!(sync_paper_notes(&library, &store, PAPER).unwrap().error.as_deref(), Some(OTHER_ACCOUNT));
+        let r = sync_pending(&library, &store, true).unwrap();
+        assert_eq!((r.waiting, r.annotations.len() + r.notes.len(), r.error), (0, 0, None));
+        assert_eq!(waiting_elsewhere(&library, &store), 3);
+        assert_eq!((library.annotations(PAPER), load_local_notes(&library, PAPER), fake.lock().unwrap().writes), (marks, notes, writes));
+
+        // Back again: all of it goes where it was meant to.
+        fake.lock().unwrap().items = theirs;
+        account("1");
+        assert_eq!(waiting_elsewhere(&library, &store), 0);
+        let r = sync_pending(&library, &store, true).unwrap();
+        assert_eq!((r.waiting, r.error), (0, None));
+        let left = library.annotations(PAPER);
+        assert_eq!((left.len(), left[0].sync_state, left[0].comment.as_str()), (1, SyncState::Synced, "edited"));
+        let f = fake.lock().unwrap();
+        assert_eq!(f.items.iter().filter(|i| i["data"]["itemType"] == "annotation" && i["data"]["deleted"] != 1).count(), 1);
+        drop(f);
+        assert!(note_there(&fake, note.zotero_key.as_ref().unwrap()).contains("two"));
     }
 
     #[test]

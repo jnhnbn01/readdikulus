@@ -1,6 +1,6 @@
 {
   "name": "readdikulus",
-  "version": "1.5.2",
+  "version": "1.5.2+1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,10 +9,11 @@
     "build": "tsc --noEmit && python3 scripts/check-commands.py && vite build",
     "typecheck": "tsc --noEmit",
     "i18n": "node scripts/check-i18n.cjs",
+    "test": "node --test --test-timeout=30000 --test-force-exit tests/*.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/api": "~2.11.1",
     "katex": "^0.16.47",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
