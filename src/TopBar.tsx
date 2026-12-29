@@ -14,6 +14,7 @@ import type { FinderState } from './useFinder'
 import type { ModelsState } from './useModels'
 import type { OpenPapersState } from './useOpenPapers'
 import type { PaperState } from './usePaper'
+import type { PaperLoaderState } from './usePaperLoader'
 import type { PapersState } from './usePapers'
 import type { SidebarsState } from './useSidebars'
 import type { SplitViewState } from './useSplitView'
@@ -32,6 +33,7 @@ export function TopBar({
   dialogs,
   opener,
   finder,
+  loader,
 }: {
   library: PapersState
   tabs: TabsState
@@ -43,9 +45,11 @@ export function TopBar({
   dialogs: DialogsState
   opener: OpenPapersState
   finder: FinderState
+  loader: PaperLoaderState
 }) {
+  const { open } = loader
   const { papers } = library
-  const { closeOtherTabs, closeTab, detachTab, keepTab, pickTab, reorderTabs, tab, tabState, togglePin, view } = tabs
+  const { closeOtherTabs, closeTab, detachTab, keepTab, patchTab, pickTab, reorderTabs, tab, tabState, togglePin, view } = tabs
   const { doc } = paper
   const { sideFont, zoom, zoomShown } = textLook
   const { secondary } = split
@@ -81,6 +85,15 @@ export function TopBar({
         }}
         onPick={pickTab}
         onClose={closeTab}
+        onCloseHalf={(id, side) => {
+          const x = tabState.tabs.find(y => y.id === id)
+          if (!x) return
+          const rest = id === tab.id ? (secondary.docId ?? x.splitDocId) : x.splitDocId
+          if (side === 'right' || !rest) return patchTab(id, () => ({ splitOpen: false }))
+          const title = papers.find(p => p.id === rest)?.title ?? (id === tab.id ? secondary.doc?.title : null) ?? rest
+          patchTab(id, () => ({ docId: rest, title, splitOpen: false, splitDocId: null }))
+          if (id === tab.id) void open(rest, false)
+        }}
         onNew={() => newTab()}
         onReorder={reorderTabs}
         onKeep={keepTab}

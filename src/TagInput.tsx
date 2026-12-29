@@ -81,8 +81,8 @@ export function TagInput({ id, autoFocus, value, onChange }: { id?: string; auto
     <div className="tag-input">
       <div className="ze-tags-box" onClick={() => field.current?.focus()}>
         {value.map(tag => (
-          <span key={tag} className="ze-tag-chip">
-            {tag}
+          <span key={tag} className="ze-tag-chip" title={tag}>
+            <span>{tag}</span>
             <button type="button" onClick={() => onChange(value.filter(x => x !== tag))} aria-label={t('Remove')}>
               <CloseIcon size={12} />
             </button>

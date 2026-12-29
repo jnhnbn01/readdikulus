@@ -1635,5 +1635,9 @@
   "Apply": "適用",
   "No collections yet": "コレクションはまだありません",
   "Changed the collections of {n} papers": "{n} 件の論文のコレクションを変更しました",
-  "More": "その他"
+  "More": "その他",
+  "Close “{name}”": "「{name}」を閉じる",
+  "One page wide": "1 ページ幅で表示",
+  "Turn the pages one by one": "1 ページずつめくる",
+  "Scroll through all pages": "全ページを続けて表示"
 }

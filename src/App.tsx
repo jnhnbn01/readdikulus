@@ -136,6 +136,7 @@ export function App() {
         dialogs={dialogs}
         opener={opener}
         finder={finder}
+        loader={loader}
       />
 
       <ActivityRail

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.4.1
+- **Info Tab**: the button that saves is small and at the top right, where it stays while you scroll. It reads "Add to Zotero" for a paper that is not in Zotero, and "Save" for one that is.
+- **Tags in the Info Tab**: a tag stays on one line in a narrow sidebar, and three rows of them are shown. The short title and the year are beside each other when there is room.
+- **Closing One Side of Split View**: a split tab has a button to close each of its two papers. The other one goes on in the tab.
+- **One Page at a Time**: a new button beside the one for two pages shows the PDF page by page. Pull it sideways against a spring until it turns, or press an arrow key. Both buttons show how the pages are now.
+- **A Closer Look at the Held Side**: in Anchor View the side that is held shows only its page, which can be zoomed with a pinch and moved, by scrolling or by dragging beside the words. The place you were reading is kept.
+- **Corners**: the paper is as round at its corners as a window of macOS, and the colored frame in split view and Anchor View follows them.
+
 ## 1.5.4
 - **Popups in the Dock**: a new button in the dock opens the paper's popups in a card over it, with their pictures as in the sidebar. The button at its top moves it into the sidebar.
 - **Cards of Any Height**: drag the upper edge of the popups or of the AI chat over the dock to change its height.

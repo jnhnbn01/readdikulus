@@ -8,6 +8,8 @@
   --status-h: 24px;
   --bottom-h: 0px;
   --sheet-gap: 8px;
+  /* As round as the corners of a window of macOS. */
+  --sheet-r: 16px;
   /* Everything above and below the scrolling paper: tall panels size themselves against this. */
   --chrome-h: calc(var(--topbar-h) + var(--status-h) + var(--bottom-h));
   position: relative;
@@ -36,8 +38,15 @@
   grid-row: 2; grid-column: 3; position: relative;
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   margin-right: var(--sheet-gap); overflow: clip;
-  background: var(--bg); border-radius: var(--r-3); box-shadow: var(--shadow-1);
+  background: var(--bg); border-radius: var(--sheet-r); box-shadow: var(--shadow-1);
 }
+/* A frame around a side of the sheet follows the sheet's corners, where it is at them. */
+.main-col {
+  --left-corners: var(--sheet-r) 0 0 var(--sheet-r);
+  --right-corners: 0 var(--sheet-r) var(--sheet-r) 0;
+}
+.main-col:has(> .bottom-panel) { --left-corners: var(--sheet-r) 0 0 0; --right-corners: 0 var(--sheet-r) 0 0; }
+.main-col .with-tr { --right-corners: 0; }
 .side-resize {
   position: absolute; top: var(--topbar-h); bottom: var(--status-h);
   left: calc(var(--rail-w) + var(--side-w) - 4px); width: 8px; z-index: 6;
@@ -105,10 +114,8 @@
 .tab-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A preview tab (replaced by the next paper) is quieter, not slanted: Hangul has no italics. */
 .tab.is-preview:not(.active) .tab-t { color: var(--muted); font-weight: 400; }
-.tab-pick.is-split-pick { gap: 0; padding: 0 4px 0 10px; }
-.tab-half { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
-.tab-half.left { padding-right: 7px; }
-.tab-half.right { padding-left: 7px; }
+.tab-pick.is-split-pick { gap: 5px; padding: 0 2px 0 9px; }
+.tab.is-split .tab-x { margin-right: 4px; }
 .tab-split-div { flex: none; width: 1px; height: 14px; background: var(--line-2); }
 .tab-x {
   flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-right: 5px; padding: 0;
@@ -322,9 +329,9 @@ button.sb-crumb:hover, .sb-btn:hover { background: var(--press); color: var(--te
 .sb-pop-form input:focus { border-color: var(--accent); box-shadow: var(--ring); }
 
 /* ---- Focus mode: only the sheet is left, edge to edge ---- */
-.app.zen { grid-template-rows: 0 minmax(0, 1fr) 0; grid-template-columns: 0 0 minmax(0, 1fr); --topbar-h: 0px; --status-h: 0px; }
+.app.zen { --sheet-r: 0px; grid-template-rows: 0 minmax(0, 1fr) 0; grid-template-columns: 0 0 minmax(0, 1fr); --topbar-h: 0px; --status-h: 0px; }
 .app.zen > .bar, .app.zen > .activity-rail, .app.zen > .side, .app.zen > .side-resize { visibility: hidden; overflow: hidden; pointer-events: none; }
-.app.zen .main-col { grid-column: 1 / -1; margin: 0; border-radius: 0; box-shadow: none; }
+.app.zen .main-col { grid-column: 1 / -1; margin: 0; box-shadow: none; }
 .app.zen .edge-toc, .app.zen .reader-dock-wrap:not(:hover) { opacity: 0; transition: opacity .25s ease; }
 .app.zen .reader-dock-wrap { transition: opacity .25s ease; }
 .zen-exit {

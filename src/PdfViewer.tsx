@@ -7,6 +7,7 @@ import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
 import { matchAnnotationsToDoc } from './Annotations'
 import { keepBoxColor, ZOTERO_COLORS } from './markColors'
 import { MarkTools } from './MarkTools'
+import { pageWheel } from './pageWheel'
 import { BlockCopy, blockTools, webFigures } from './BlockCopy'
 import { latestBookmark, loadBookmarks, stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
@@ -111,6 +112,10 @@ function findSentences(doc: Doc) {
 /** pdf.js's `SpreadMode`: one page in a row, or pages 1–2, 3–4 … */
 const SPREAD_NONE = 0
 const SPREAD_ODD = 1
+/** pdf.js's own scroll modes: all pages below each other, or one at a time. */
+const SCROLL_ALL = 0
+const SCROLL_PAGE = 3
+const PAGED_KEY = 'readdikulus.pdfPaged'
 
 function TwoPagesIcon() {
   return (
@@ -266,6 +271,9 @@ export function PdfViewer({
   /** Two pages side by side; two papers side by side leave no room for it. */
   const [spread, setSpread] = useState(() => !split && localStorage.getItem(SPREAD_KEY) === '1')
   const spreadRef = useRef(spread)
+  /** One page at a time instead of all below each other. */
+  const [paged, setPaged] = useState(() => !split && localStorage.getItem(PAGED_KEY) === '1')
+  const pagedRef = useRef(paged)
   const zoomed = useRef<Zoom>('auto')
   /** The zoom as state, for the button that shows whether the printed size is on. */
   const [zoomShown, setZoomShown] = useState<Zoom>('auto')
@@ -318,7 +326,8 @@ export function PdfViewer({
   const toScreen = useCallback(
     (pageIndex: number, r: Rect): DOMRect | null => {
       const v = pageView(pageIndex)
-      if (!v) return null
+      // One page at a time: the others are not there.
+      if (!v?.div.isConnected) return null
       const box = v.div.getBoundingClientRect()
       const [x0, y0, x1, y1] = boxIn(v.viewport, r)
       return new DOMRect(box.left + x0, box.top + y0, x1 - x0, y1 - y0)
@@ -761,9 +770,18 @@ export function PdfViewer({
     }
     return null
   }, [pageView])
+  /** One page at a time: brings the page on screen before a place in it is looked for. */
+  const showPage = useCallback(
+    (pageIndex: number) => {
+      const view = engine.current?.view
+      if (view?.scrollMode === SCROLL_PAGE && !pageView(pageIndex)?.div.isConnected) view.currentPageNumber = pageIndex + 1
+    },
+    [pageView]
+  )
   const scrollTo = useCallback(
     (pageIndex: number, rect: Rect, how: 'top' | 'center', smooth = true) => {
       const el = container.current
+      showPage(pageIndex)
       const at = toScreen(pageIndex, rect)
       if (!el || !at) return
       const box = el.getBoundingClientRect()
@@ -774,16 +792,17 @@ export function PdfViewer({
       // Gliding over many pages would draw every one of them on the way.
       el.scrollTo({ top, left, behavior: smooth && Math.abs(top - el.scrollTop) < box.height * 2.5 ? 'smooth' : 'auto' })
     },
-    [toScreen]
+    [showPage, toScreen]
   )
   /** Puts a line of the paper at the top of the view, at once. */
   const putAt = useCallback(
     (place: Place) => {
       const el = container.current
+      showPage(place.pageIndex)
       const at = toScreen(place.pageIndex, [0, place.y, 1, place.y])
       if (el && at) el.scrollTo({ top: el.scrollTop + at.top - el.getBoundingClientRect().top, behavior: 'auto' })
     },
-    [toScreen]
+    [showPage, toScreen]
   )
   const returnBack = useCallback(() => {
     const last = back[back.length - 1]
@@ -958,6 +977,7 @@ export function PdfViewer({
         bus.on('pagesinit', () => {
           if (dead) return
           if (spreadRef.current) view.spreadMode = SPREAD_ODD
+          if (pagedRef.current || heldRef.current) view.scrollMode = SCROLL_PAGE
           // A column in split view is too narrow for the size kept for a whole window.
           applyZoom(split || heldRef.current ? 'page-width' : keptZoom(spreadRef.current))
           showKept(doc.id, view)
@@ -1068,8 +1088,7 @@ export function PdfViewer({
       /* unreadable: start from the text view's place */
     }
     if (!bm && saved && (text?.s ?? null) === saved.s) {
-      const at = toScreen(saved.pageIndex, [0, saved.y, 1, saved.y])
-      if (at) el.scrollTop += at.top - el.getBoundingClientRect().top
+      putAt(saved)
       settled.current = true
       return
     }
@@ -1085,7 +1104,7 @@ export function PdfViewer({
       scrollTo(spot[0].pageIndex, spot[0].rects[0]!, bm ? 'center' : 'top', false)
       if (bm) flash(spot)
     }
-  }, [ready, index, doc.id, jumpTo, roaming, flash, scrollTo, toScreen])
+  }, [ready, index, doc.id, jumpTo, roaming, flash, scrollTo, putAt])
 
   // Jumps asked for elsewhere: an annotation, `sentence:12:0`, `block:34` or `ref:Table 2`.
   useEffect(() => {
@@ -1142,12 +1161,16 @@ export function PdfViewer({
     const paint = () => {
       raf = 0
       const max = el.scrollHeight - el.clientHeight
-      const ratio = max > 40 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0
+      let ratio = max > 40 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0
+      const one = ready.view.scrollMode === SCROLL_PAGE
+      if (one) ratio = Math.min(1, (ready.view.currentPageNumber - 1 + (max > 40 ? ratio : 1)) / Math.max(1, ready.pages.length))
       if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio.toFixed(4)})`
-      if (max > 40 && !roaming) live.current.onProgress(ratio)
+      if ((max > 40 || one) && !roaming) live.current.onProgress(ratio)
     }
     const settle = () => {
       slow = 0
+      // Looked at closer, or moved a little: it is still read where it is held.
+      if (heldRef.current) return
       const idx = indexRef.current
       const at = here()
       if (!at) return
@@ -1165,7 +1188,7 @@ export function PdfViewer({
         if (performance.now() > quietUntil.current) viewLink.emit(key, 'pdf')
       }
       if (roaming || !settled.current || (idx === null && !key)) return
-      const top = el.scrollTop < 24
+      const top = el.scrollTop < 24 && (ready.view.scrollMode !== SCROLL_PAGE || at.pageIndex === 0)
       localStorage.setItem(placeKey(doc.id), JSON.stringify({ ...at, s: top ? null : key }))
       if (top) localStorage.removeItem(posKey(doc.id))
       else if (key) localStorage.setItem(posKey(doc.id), JSON.stringify({ s: key, dy: 0 }))
@@ -1218,6 +1241,17 @@ export function PdfViewer({
     }
   }, [ready])
 
+  /** One page at a time: the next one from its top, the one before from its end. True when there is one. */
+  const turn = useCallback((by: 1 | -1, atTop = by > 0): boolean => {
+    const view = engine.current?.view
+    const el = container.current
+    if (!view || !el || heldRef.current || view.scrollMode !== SCROLL_PAGE) return false
+    if (!(by > 0 ? view.nextPage() : view.previousPage())) return false
+    el.scrollTop = atTop ? 0 : el.scrollHeight
+    return true
+  }, [])
+  const atEdge = (el: HTMLElement, by: number) => (by > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 2 : el.scrollTop <= 1)
+
   const zoom = useCallback(
     (step: -1 | 0 | 1) => {
       if (step === 0) applyZoom('auto')
@@ -1264,10 +1298,54 @@ export function PdfViewer({
       if (inUse()) zoom((e as CustomEvent<-1 | 0 | 1>).detail)
     }
     const by = (factor: number, e: { clientX: number; clientY: number }) => {
-      if (!heldRef.current) ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin: [e.clientX, e.clientY] })
+      const origin: [number, number] = [e.clientX, e.clientY]
+      if (!heldRef.current) return ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin })
+      // Not smaller than the page fits its half.
+      const page = pageView(ready.view.currentPageNumber - 1)?.div
+      const least = page ? el.clientWidth / (page.offsetWidth + 2) : 1
+      if (factor < 1 && factor <= least) {
+        const place = before.current?.place
+        applyZoom('page-width')
+        if (place) putAt(place)
+        return
+      }
+      ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin })
     }
+    // Sideways turns pages; up and down stays on the page.
+    const sheet = el.querySelector<HTMLElement>('.pdfViewer')
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const SPRING = 'transform .42s cubic-bezier(.2, 1.35, .4, 1)'
+    let letGo = 0
+    const slide = (x: number, transition: string) => {
+      if (!sheet || still) return
+      sheet.style.transition = transition
+      sheet.style.transform = x ? `translateX(${x.toFixed(1)}px)` : ''
+    }
+    const wheel = pageWheel({
+      turn: by => {
+        if (!turn(by, true)) return false
+        window.clearTimeout(letGo)
+        el.scrollLeft = by > 0 ? 0 : el.scrollWidth
+        // The next page comes in from the side it was pulled from.
+        slide(by * 70, 'none')
+        void sheet?.offsetWidth
+        slide(0, SPRING)
+        return true
+      },
+      atEdge: by => (by > 0 ? el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 : el.scrollLeft <= 1),
+      pull: part => {
+        window.clearTimeout(letGo)
+        if (!part) return slide(0, SPRING)
+        // The further, the harder.
+        slide(-Math.sign(part) * 90 * (1 - Math.exp(-1.6 * Math.abs(part))), 'none')
+        letGo = window.setTimeout(() => slide(0, SPRING), 130)
+      },
+    })
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return
+      if (!e.ctrlKey) {
+        if (!heldRef.current && ready.view.scrollMode === SCROLL_PAGE && Math.abs(e.deltaX) > Math.abs(e.deltaY) && wheel(e.deltaMode ? e.deltaX * 30 : e.deltaX, performance.now())) e.preventDefault()
+        return
+      }
       e.preventDefault()
       by(Math.exp(-e.deltaY / 120), e)
     }
@@ -1285,21 +1363,61 @@ export function PdfViewer({
       by(p.scale / last, p)
       last = p.scale
     }
+    // Beside the words, which are selected by dragging, the held page itself is dragged.
+    const onDown = (e: PointerEvent) => {
+      const on = e.target as HTMLElement
+      if (!heldRef.current || e.button !== 0 || el.matches('.placing, .marking') || on.closest('.textLayer span, button, a, input, textarea, .rd-over *')) return
+      e.preventDefault()
+      el.setPointerCapture(e.pointerId)
+      el.classList.add('dragged')
+      let [x, y] = [e.clientX, e.clientY]
+      const move = (ev: PointerEvent) => {
+        el.scrollBy(x - ev.clientX, y - ev.clientY)
+        ;[x, y] = [ev.clientX, ev.clientY]
+      }
+      const stop = () => {
+        el.classList.remove('dragged')
+        el.removeEventListener('pointermove', move)
+        el.removeEventListener('pointerup', stop)
+        el.removeEventListener('pointercancel', stop)
+      }
+      el.addEventListener('pointermove', move)
+      el.addEventListener('pointerup', stop)
+      el.addEventListener('pointercancel', stop)
+    }
+    el.addEventListener('pointerdown', onDown)
     window.addEventListener(PDF_ZOOM_EVENT, onKey)
     el.addEventListener('wheel', onWheel, { passive: false })
     el.addEventListener('gesturestart', start)
     el.addEventListener('gesturechange', change)
     return () => {
+      window.clearTimeout(letGo)
+      slide(0, 'none')
+      el.removeEventListener('pointerdown', onDown)
       window.removeEventListener(PDF_ZOOM_EVENT, onKey)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('gesturestart', start)
       el.removeEventListener('gesturechange', change)
     }
-  }, [ready, zoom, inUse])
+  }, [ready, zoom, inUse, applyZoom, putAt, pageView, turn])
 
   // ---- One page or two ----
   /** Where the single page was left. The line at the top of two pages is the left one's, so a page on the right would be lost. */
   const single = useRef<{ made: Engine; top: number; at: Place } | null>(null)
+  const togglePaged = useCallback(() => {
+    const view = engine.current?.view
+    if (!view) return
+    const at = here()
+    const on = !pagedRef.current
+    pagedRef.current = on
+    setPaged(on)
+    localStorage.setItem(PAGED_KEY, on ? '1' : '0')
+    setTools(null)
+    setAnnPop(null)
+    previews.close()
+    view.scrollMode = on ? SCROLL_PAGE : SCROLL_ALL
+    if (at) putAt(at)
+  }, [here, putAt])
   const toggleSpread = useCallback(() => {
     const made = engine.current
     const box = container.current
@@ -1317,11 +1435,10 @@ export function PdfViewer({
     view.spreadMode = on ? SPREAD_ODD : SPREAD_NONE
     applyZoom(keptZoom(on))
     // Still at the line that was at the top.
-    const to = at && toScreen(at.pageIndex, [0, at.y, 1, at.y])
-    if (to) box.scrollTop += to.top - box.getBoundingClientRect().top
+    if (at) putAt(at)
     single.current = on && at ? { made, top: box.scrollTop, at } : null
     paintAllMemos()
-  }, [here, toScreen, applyZoom, paintAllMemos])
+  }, [here, putAt, applyZoom, paintAllMemos])
 
   // ---- Anchor View ----
   // Held: one page at a time as wide as its half, at the line it was at. Let go, it looks as it did before.
@@ -1347,6 +1464,7 @@ export function PdfViewer({
       spreadRef.current = two
       setSpread(two)
       made.view.spreadMode = two ? SPREAD_ODD : SPREAD_NONE
+      made.view.scrollMode = heldRef.current || pagedRef.current ? SCROLL_PAGE : SCROLL_ALL
       applyZoom(zoom)
     }
     if (held) {
@@ -1707,9 +1825,9 @@ export function PdfViewer({
       const first = indexRef.current?.byKey.get(key)?.spans[0]
       const el = container.current
       const at = first && toScreen(first.pageIndex, first.rects[0]!)
-      if (!first || !at || !el) return
+      if (!first || !el || (!at && engine.current?.view.scrollMode !== SCROLL_PAGE)) return
       const box = el.getBoundingClientRect()
-      if (at.top > box.top + 10 && at.bottom < box.bottom - 80) return
+      if (at && at.top > box.top + 10 && at.bottom < box.bottom - 80) return
       if (!always && pointed.current) return
       quietUntil.current = performance.now() + 900
       scrollTo(first.pageIndex, first.rects[0]!, 'center')
@@ -1819,7 +1937,12 @@ export function PdfViewer({
         setFinding(true)
         setFindFocus(n => n + 1)
       } else if (typing()) return
-      else if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
+      else if (pagedRef.current && !modKey(e) && !e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' '].includes(e.key)) {
+        const el = container.current
+        const by = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey) ? -1 : 1
+        const sideways = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+        if (el && (sideways ? el.scrollWidth <= el.clientWidth + 2 : atEdge(el, by)) && turn(by, sideways || by > 0)) e.preventDefault()
+      } else if (modKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'd') {
         const at = here()
         const idx = indexRef.current
         const target = pointed.current || (hovered.current && live.current.linked ? hovered.current : '') || (at && idx ? firstSentenceBelow(idx, at.pageIndex, at.y - 4) : null)
@@ -1904,6 +2027,20 @@ export function PdfViewer({
           <div className="pdf-hud pdf-held" role="status">
             <Glyph name="pin" size={13} />
             {t('Held here')}
+            {!isFit(zoomShown) && (
+              <button
+                type="button"
+                className="pdf-held-zoom"
+                onClick={() => {
+                  const place = before.current?.place
+                  applyZoom('page-width')
+                  if (place) putAt(place)
+                }}
+                title={t('Fit width')}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+            )}
           </div>
         )}
         {ready && !held && (
@@ -1951,15 +2088,12 @@ export function PdfViewer({
             {!split && (
               <>
                 <span className="pdf-hud-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  className={`pdf-spread${spread ? ' on' : ''}`}
-                  aria-pressed={spread}
-                  onClick={toggleSpread}
-                  title={spread ? t('Show one page at a time') : t('Show two pages side by side')}
-                  aria-label={t('Show two pages side by side')}
-                >
-                  <TwoPagesIcon />
+                {/* Each shows how it is now, and changes to the other. */}
+                <button type="button" className="pdf-spread" onClick={toggleSpread} title={spread ? t('One page wide') : t('Show two pages side by side')} aria-label={spread ? t('One page wide') : t('Show two pages side by side')}>
+                  {spread ? <TwoPagesIcon /> : <Glyph name="onePage" size={16} />}
+                </button>
+                <button type="button" className="pdf-spread" onClick={togglePaged} title={paged ? t('Scroll through all pages') : t('Turn the pages one by one')} aria-label={paged ? t('Scroll through all pages') : t('Turn the pages one by one')}>
+                  <Glyph name={paged ? 'pageOnly' : 'pagesBelow'} size={16} />
                 </button>
               </>
             )}

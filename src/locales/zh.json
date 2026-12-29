@@ -1635,5 +1635,9 @@
   "Apply": "应用",
   "No collections yet": "还没有分类",
   "Changed the collections of {n} papers": "已更改 {n} 篇论文的分类",
-  "More": "更多"
+  "More": "更多",
+  "Close “{name}”": "关闭“{name}”",
+  "One page wide": "单页显示",
+  "Turn the pages one by one": "逐页翻看",
+  "Scroll through all pages": "连续滚动所有页面"
 }

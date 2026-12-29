@@ -185,7 +185,9 @@
 .anchor-stage.on > .anchor-pane { position: relative; display: block; min-width: 0; height: 100%; }
 .anchor-stage.on .pdf-viewer { height: 100%; }
 .anchor-stage.on > .split-left-col::after { content: ''; position: absolute; inset: 0; z-index: 10; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
-.pdf-scroll.held { overflow: hidden; }
+.pdf-scroll.held { overflow: hidden; cursor: grab; }
+.pdf-scroll.held.dragged { cursor: grabbing; }
+.pdf-held-zoom { height: 20px; padding: 0 6px; border: 0; border-radius: 999px; background: var(--accent-soft); font-size: var(--fs-1); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
 .pdf-hud.pdf-held { gap: 5px; padding: 4px 11px 4px 8px; font-weight: 600; color: var(--accent); }
 .jump-back-bar.anchor-bar { position: absolute; left: 0; right: 0; bottom: 78px; gap: 6px; }
 .jump-back-btn.anchor-stay { justify-content: center; width: 32px; padding: 0; }

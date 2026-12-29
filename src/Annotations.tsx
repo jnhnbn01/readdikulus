@@ -904,15 +904,66 @@ export function AnnotationsPanel({
       {syncError && tab !== 'info' && <div className="ann-error" role="alert">{syncError}</div>}
 
       {tab === 'info' ? (
+        <>
+        {(zoteroItem || (zoteroConnected && onSaveDocToZotero)) && (
+          // Apart from the list, so that it stays when that scrolls.
+          <div className="ann-info-head">
+            <span className="ann-info-saved" role="status">{infoSavedNotice}</span>
+            {zoteroItem ? (
+              <button type="submit" form="ann-info-form" className="ui-btn primary" disabled={!infoTitle.trim() || infoSaving}>
+                {infoSaving ? t('Saving…') : t('Save')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ui-btn primary"
+                disabled={addingToZotero}
+                onClick={() => {
+                  setAddingToZotero(true)
+                  setInfoError(null)
+                  void onSaveDocToZotero!([...addCols])
+                    .catch(e => setInfoError(errorText(e)))
+                    .finally(() => setAddingToZotero(false))
+                }}
+              >
+                {addingToZotero ? t('Adding…') : t('Add to Zotero')}
+              </button>
+            )}
+          </div>
+        )}
         <div className="ann-list ann-info-pane">
+          {infoError && <div className="ann-error" role="alert">{infoError}</div>}
           {zoteroItem ? (
             <form
+              id="ann-info-form"
               className="ann-info-form"
               onSubmit={e => {
                 e.preventDefault()
                 void submitInfoSave(false)
               }}
             >
+              {infoConflict && (
+                <div className="zotero-conflict-box" role="alert">
+                  <div className="zotero-conflict-title">{t('Sync conflict detected')}</div>
+                  <p className="zotero-conflict-desc">
+                    {t('This paper was updated in Zotero (v{v}) while you were editing.', { v: infoConflict.version ?? '?' })}
+                  </p>
+                  <div className="zotero-conflict-actions">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSaveZoteroItem?.(infoConflict)
+                        setInfoConflict(null)
+                      }}
+                    >
+                      {t('Keep Zotero version')}
+                    </button>
+                    <button type="button" className="primary" onClick={() => void submitInfoSave(true)} disabled={infoSaving}>
+                      {t('Overwrite with mine')}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="ai-title">Title</label>
                 <input id="ai-title" value={infoTitle} onChange={e => setInfoTitle(e.target.value)} required />
@@ -981,37 +1032,6 @@ export function AnnotationsPanel({
                 </div>
               )}
 
-              {infoConflict && (
-                <div className="zotero-conflict-box" role="alert">
-                  <div className="zotero-conflict-title">{t('Sync conflict detected')}</div>
-                  <p className="zotero-conflict-desc">
-                    {t('This paper was updated in Zotero (v{v}) while you were editing.', { v: infoConflict.version ?? '?' })}
-                  </p>
-                  <div className="zotero-conflict-actions">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSaveZoteroItem?.(infoConflict)
-                        setInfoConflict(null)
-                      }}
-                    >
-                      {t('Keep Zotero version')}
-                    </button>
-                    <button type="button" className="primary" onClick={() => void submitInfoSave(true)} disabled={infoSaving}>
-                      {t('Overwrite with mine')}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {infoError && <div className="ann-error" role="alert">{infoError}</div>}
-              {infoSavedNotice && <div className="ann-info-saved">{infoSavedNotice}</div>}
-
-              <div className="ann-info-foot">
-                <button type="submit" className="primary" disabled={!infoTitle.trim() || infoSaving}>
-                  {infoSaving ? t('Saving…') : t('Save to Zotero')}
-                </button>
-              </div>
             </form>
           ) : (
             <div className="ann-info-local">
@@ -1042,21 +1062,6 @@ export function AnnotationsPanel({
                       }
                     />
                   )}
-                  {infoError && <div className="ann-error" role="alert">{infoError}</div>}
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={addingToZotero}
-                    onClick={() => {
-                      setAddingToZotero(true)
-                      setInfoError(null)
-                      void onSaveDocToZotero([...addCols])
-                        .catch(e => setInfoError(errorText(e)))
-                        .finally(() => setAddingToZotero(false))
-                    }}
-                  >
-                    {addingToZotero ? t('Adding…') : t('Add to Zotero')}
-                  </button>
                 </div>
               ) : (
                 <p className="ann-empty">{t('Connect Zotero in Settings to inspect and edit bibliographic metadata.')}</p>
@@ -1064,6 +1069,7 @@ export function AnnotationsPanel({
             </div>
           )}
         </div>
+        </>
       ) : (
         <>
 

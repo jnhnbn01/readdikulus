@@ -1266,19 +1266,6 @@ table.img-grid-table td.has-img { padding: 4px; }
   font-weight: 500;
   color: var(--accent);
 }
-.ann-info-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 6px;
-}
-.ann-info-foot button.primary,
-.ann-info-save-zotero button.primary {
-  width: 100%;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--r-2);
-  font-size: var(--fs-3);
-}
 
 .ze-col-row {
   display: flex;

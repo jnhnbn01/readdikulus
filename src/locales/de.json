@@ -1635,5 +1635,9 @@
   "Apply": "Anwenden",
   "No collections yet": "Noch keine Sammlungen",
   "Changed the collections of {n} papers": "Sammlungen von {n} Papers geändert",
-  "More": "Mehr"
+  "More": "Mehr",
+  "Close “{name}”": "„{name}“ schließen",
+  "One page wide": "Eine Seite breit",
+  "Turn the pages one by one": "Seiten einzeln umblättern",
+  "Scroll through all pages": "Durch alle Seiten scrollen"
 }

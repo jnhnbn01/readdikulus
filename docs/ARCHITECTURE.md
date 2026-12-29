@@ -18,6 +18,7 @@ readdikulus/
 │   ├── Reader.tsx              # Side-by-side original/translation reader, hover sync, citation jumps
 │   ├── PdfViewer.tsx           # PDF view (pdf.js): selection, links, block tools, sentence linking
 │   │                           # Also Anchor View: a held and a free viewer of one paper (see useSplitView)
+│   ├── pageWheel.ts            # Turning the PDF's pages by scrolling sideways, one page for each move of the fingers
 │   ├── pdfBefore.ts            # Pages last seen, shown when a PDF tab returns until they are drawn again
 │   ├── printSize.ts / marginNotes.ts
 │   │                           # Zoom at the printed size; memos of annotations beside the pages

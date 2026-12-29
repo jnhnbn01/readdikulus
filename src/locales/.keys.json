@@ -1635,5 +1635,9 @@
   "Apply": "ui",
   "No collections yet": "ui",
   "Changed the collections of {n} papers": "ui",
-  "More": "ui"
+  "More": "ui",
+  "Close “{name}”": "ui",
+  "One page wide": "ui",
+  "Turn the pages one by one": "ui",
+  "Scroll through all pages": "ui"
 }

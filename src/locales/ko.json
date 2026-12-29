@@ -1635,5 +1635,9 @@
   "Apply": "적용",
   "No collections yet": "아직 컬렉션이 없어요",
   "Changed the collections of {n} papers": "논문 {n}편의 컬렉션을 바꿨어요",
-  "More": "더보기"
+  "More": "더보기",
+  "Close “{name}”": "“{name}” 닫기",
+  "One page wide": "한 쪽 보기",
+  "Turn the pages one by one": "한 페이지씩 넘겨 보기",
+  "Scroll through all pages": "모든 페이지 이어서 보기"
 }

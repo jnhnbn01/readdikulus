@@ -56,7 +56,9 @@
 .split-stage { display: flex; flex: 1 1 auto; min-width: 0; height: 100%; overflow: hidden; }
 .split-pane-col { position: relative; }
 /* The paper the dock works on. */
-.split-pane-col.picked::after { content: ''; position: absolute; inset: 0; z-index: 14; border: 1.5px solid var(--accent); border-radius: 3px; pointer-events: none; }
+.split-pane-col.picked::after { content: ''; position: absolute; inset: 0; z-index: 14; border: 2px solid var(--accent); pointer-events: none; }
+.split-left-col.picked::after, .anchor-stage.on > .split-left-col::after { border-radius: var(--left-corners); }
+.split-right-col.picked::after { border-radius: var(--right-corners); }
 .split-sec-head { display: flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .split-paper-select { flex: 1 1000 auto; min-width: clamp(20px, 24%, 72px); height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); font-weight: 500; color: var(--text); outline: none; text-overflow: ellipsis; }
 .split-paper-select:hover, .split-paper-select:focus { border: 0; background: var(--hover); }
@@ -113,10 +115,16 @@
 :is(.ann-info-form, .ann-info-local) .field { margin-bottom: 0; }
 :is(.ann-info-form, .ann-info-local) :is(.field > label, .field-label) { margin-bottom: 3px; }
 .ann-info-form .field > input { height: 28px; }
-.ann-info-grid { grid-template-columns: 1fr; gap: 9px; }
-/* Two rows of tags; more of them scroll. */
-.ann-info-form .ze-tag-chip { height: 22px; padding: 0 6px; }
-.ann-info-form .ze-tags-box { gap: 4px; max-height: 58px; min-height: 28px; padding: 4px 5px; overflow-y: auto; overscroll-behavior: contain; }
+/* Beside each other while there is room for both. */
+.ann-info-grid { grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); gap: 9px; }
+.ann-info-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 4px 8px; }
+.ann-info-head .ann-info-saved { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-info-head button { flex: none; height: 26px; padding: 0 12px; font-size: var(--fs-2); }
+/* Three rows of tags; more of them scroll. A long one is cut off, not broken. */
+.ann-info-form .ze-tag-chip { height: 22px; max-width: 100%; padding: 0 6px; white-space: nowrap; }
+.ann-info-form .ze-tag-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ann-info-form .ze-tag-chip button { flex: none; }
+.ann-info-form .ze-tags-box { gap: 4px; max-height: 84px; min-height: 28px; padding: 4px 5px; overflow-y: auto; overscroll-behavior: contain; }
 .ann-info-readonly { padding: 0; border: 0; border-radius: 0; background: none; font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); word-break: break-word; }
 .ann-pop { position: fixed; z-index: 44; display: flex; flex-direction: column; gap: 9px; width: min(320px, calc(100vw - 24px)); padding: 12px 14px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-3); color: var(--text); animation: ann-pop-in .14s cubic-bezier(.22, 1, .36, 1); }
 .ann-pop-quote { margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--ann-color, var(--accent)); border-radius: 0; background: none; font-family: var(--serif); font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

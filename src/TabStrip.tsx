@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { CloseIcon, PlusIcon } from './Icons'
 import { ZoteroIcon } from './Zotero'
 import { t, useT } from './i18n'
@@ -15,6 +15,7 @@ export function TabStrip({
   splitLabel,
   onPick,
   onClose,
+  onCloseHalf,
   onNew,
   onReorder,
   onKeep,
@@ -29,6 +30,8 @@ export function TabStrip({
   splitLabel: (tab: Tab) => string | null
   onPick: (id: number) => void
   onClose: (id: number) => void
+  /** Closes one paper of a split tab; the other one goes on in it. */
+  onCloseHalf: (id: number, side: 'left' | 'right') => void
   onNew: () => void
   onReorder: (fromId: number, toIndex: number) => void
   onKeep: (id: number) => void
@@ -183,43 +186,53 @@ export function TabStrip({
                 setMenu({ id: tab.id, x: e.clientX, y: e.clientY })
               }}
             >
-              <button
-                className={`tab-pick${isSplitTab ? ' is-split-pick' : ''}`}
-                role="tab"
-                aria-selected={tab.id === active}
-                onClick={() => {
-                  if (didDragRef.current) return
-                  onPick(tab.id)
-                }}
-                title={isSplitTab ? `${label(tab)}  |  ${rightTitle}` : label(tab)}
-              >
-                {isSplitTab ? (
-                  <>
-                    <span className="tab-half left">
-                      {busy.has(tab.id) && <span className="working-spin" aria-hidden="true" />}
-                      <span className="tab-t">{label(tab)}</span>
-                    </span>
-                    <span className="tab-split-div" aria-hidden="true" />
-                    <span className="tab-half right">
-                      <span className="tab-t">{rightTitle}</span>
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {busy.has(tab.id) ? (
-                      <span className="working-spin" aria-hidden="true" />
-                    ) : tab.view === 'zotero' ? (
-                      <ZoteroIcon size={13} />
-                    ) : tab.pinned ? (
-                      <svg className="tab-pin-ic" width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                        <path d="M10.2 1.6 14.4 5.8l-1.3.6-2.6 2.6.3 3.2-1.4 1.4-2.8-2.8-3.7 3.7-.8-.8 3.7-3.7L3 7.2l1.4-1.4 3.2.3 2.6-2.6z" />
-                      </svg>
-                    ) : null}
-                    <span className="tab-t">{label(tab)}</span>
-                  </>
-                )}
-              </button>
-              {tabs.length > 1 && !tab.pinned && (
+              {isSplitTab ? (
+                (['left', 'right'] as const).map(side => {
+                  const name = side === 'left' ? label(tab) : rightTitle
+                  return (
+                    <Fragment key={side}>
+                      {side === 'right' && <span className="tab-split-div" aria-hidden="true" />}
+                      <button
+                        className="tab-pick is-split-pick"
+                        {...(side === 'left' ? { role: 'tab', 'aria-selected': tab.id === active, 'aria-label': `${label(tab)} | ${rightTitle}` } : { 'aria-hidden': true, tabIndex: -1 })}
+                        onClick={() => {
+                          if (!didDragRef.current) onPick(tab.id)
+                        }}
+                        title={name}
+                      >
+                        {side === 'left' && busy.has(tab.id) && <span className="working-spin" aria-hidden="true" />}
+                        <span className="tab-t">{name}</span>
+                      </button>
+                      <button className="tab-x" onClick={() => onCloseHalf(tab.id, side)} title={t('Close “{name}”', { name })} aria-label={t('Close “{name}”', { name })}>
+                        <CloseIcon size={12} />
+                      </button>
+                    </Fragment>
+                  )
+                })
+              ) : (
+                <button
+                  className="tab-pick"
+                  role="tab"
+                  aria-selected={tab.id === active}
+                  onClick={() => {
+                    if (didDragRef.current) return
+                    onPick(tab.id)
+                  }}
+                  title={label(tab)}
+                >
+                  {busy.has(tab.id) ? (
+                    <span className="working-spin" aria-hidden="true" />
+                  ) : tab.view === 'zotero' ? (
+                    <ZoteroIcon size={13} />
+                  ) : tab.pinned ? (
+                    <svg className="tab-pin-ic" width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <path d="M10.2 1.6 14.4 5.8l-1.3.6-2.6 2.6.3 3.2-1.4 1.4-2.8-2.8-3.7 3.7-.8-.8 3.7-3.7L3 7.2l1.4-1.4 3.2.3 2.6-2.6z" />
+                    </svg>
+                  ) : null}
+                  <span className="tab-t">{label(tab)}</span>
+                </button>
+              )}
+              {!isSplitTab && tabs.length > 1 && !tab.pinned && (
                 <button
                   className="tab-x"
                   onClick={() => onClose(tab.id)}
