@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.4.2
+- **Turning Zoomed Pages**: with one page at a time, a zoomed page is pulled over to the next one with the same push as a page that fits the window. It took a second push before.
+
 ## 1.5.4.1
 - **Info Tab**: the button that saves is small and at the top right, where it stays while you scroll. It reads "Add to Zotero" for a paper that is not in Zotero, and "Save" for one that is.
 - **Tags in the Info Tab**: a tag stays on one line in a narrow sidebar, and three rows of them are shown. The short title and the year are beside each other when there is room.

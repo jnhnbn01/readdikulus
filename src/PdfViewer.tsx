@@ -1312,14 +1312,14 @@ export function PdfViewer({
       ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin })
     }
     // Sideways turns pages; up and down stays on the page.
-    const sheet = el.querySelector<HTMLElement>('.pdfViewer')
+    // What scrolls is moved, not what is in it: that would change how far it scrolls.
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     const SPRING = 'transform .42s cubic-bezier(.2, 1.35, .4, 1)'
     let letGo = 0
     const slide = (x: number, transition: string) => {
-      if (!sheet || still) return
-      sheet.style.transition = transition
-      sheet.style.transform = x ? `translateX(${x.toFixed(1)}px)` : ''
+      if (still) return
+      el.style.transition = transition
+      el.style.transform = x ? `translateX(${x.toFixed(1)}px)` : ''
     }
     const wheel = pageWheel({
       turn: by => {
@@ -1328,7 +1328,7 @@ export function PdfViewer({
         el.scrollLeft = by > 0 ? 0 : el.scrollWidth
         // The next page comes in from the side it was pulled from.
         slide(by * 70, 'none')
-        void sheet?.offsetWidth
+        void el.offsetWidth
         slide(0, SPRING)
         return true
       },

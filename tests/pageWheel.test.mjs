@@ -40,13 +40,24 @@ test('each full push turns one page, both ways', () => {
   }
 })
 
-test('moving about in a page wider than the window does not turn it, however strong', () => {
-  const p = pages(600)
-  p.flick(120)
-  assert.deepEqual([p.at.page, p.at.x, p.at.pulled], [3, 600, 0])
+test('a page wider than the window is moved to its side, and turned by going on from there', () => {
+  const p = pages(100)
+  p.flick(10)
+  assert.deepEqual([p.at.page, p.at.pulled], [3, 0])
   p.rest(300)
-  p.flick(45)
+  p.flick(60)
   assert.deepEqual([p.at.page, p.at.x], [4, 0])
+})
+
+test('at its side it takes the same push as a page that fits', () => {
+  for (const room of [0, 5, 300]) {
+    const p = pages(room, room)
+    p.flick(14)
+    assert.deepEqual([p.at.page, p.at.pulled], [3, 0], `gently, ${room}`)
+    p.rest(300)
+    p.flick(45)
+    assert.equal(p.at.page, 4, `firmly, ${room}`)
+  }
 })
 
 test('a push before the last one has faded turns the next page', () => {

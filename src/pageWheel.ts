@@ -10,8 +10,8 @@ const NOTCH = 100
 /**
  * Turns pages by scrolling sideways, against a spring: a page is pulled along until it has been pulled far enough,
  * and springs back when it is let go before that. A trackpad goes on sending after the fingers have left it, less and
- * less each time: what is left of the move that turned a page must not turn the next one. A move that began within a
- * page wider than the window stops at its side; only the next push turns it.
+ * less each time: what is left of the move that turned a page must not turn the next one. In a page
+ * wider than the window the same move goes on at its side: from there it pulls as hard as in any other.
  * `pull`: how far, from -1 to 1; 0 lets go.
  */
 export function pageWheel({ turn, atEdge, pull }: { turn: (by: 1 | -1) => boolean; atEdge: (by: 1 | -1) => boolean; pull: (part: number) => void }) {
@@ -19,7 +19,6 @@ export function pageWheel({ turn, atEdge, pull }: { turn: (by: 1 | -1) => boolea
   let before = 0
   let turned = 0
   let locked = false
-  let began = false
   let sum = 0
   const letGo = () => {
     if (sum) pull(0)
@@ -36,33 +35,27 @@ export function pageWheel({ turn, atEdge, pull }: { turn: (by: 1 | -1) => boolea
     if (locked) {
       if (!fresh && !(pushed && now - turned > 300)) return true
       locked = false
-      began = true
     }
     if (!size) return false
     const by = delta > 0 ? 1 : -1
     if (!atEdge(by)) {
-      began = false
       letGo()
       return false
     }
-    if (fresh) {
-      began = true
-      letGo()
-    }
+    if (fresh) letGo()
     if (size < SLOW && !fresh) {
       letGo()
       return true
     }
     sum = Math.sign(sum) === -by ? delta : sum + delta
     const enough = Math.abs(sum) >= FAR || (fresh && size >= NOTCH)
-    if (began && enough && turn(by)) {
+    if (enough && turn(by)) {
       sum = 0
       turned = now
       locked = true
       return true
     }
-    // Begun further in, or no page there: it gives a little, and no more.
-    pull(by * Math.min(Math.abs(sum) / FAR, began ? 1 : 0.4))
+    pull(by * Math.min(Math.abs(sum) / FAR, 1))
     return true
   }
 }
