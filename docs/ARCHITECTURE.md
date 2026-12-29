@@ -34,6 +34,8 @@ readdikulus/
 │   ├── Roadmap.tsx             # Per-paper reading roadmap
 │   ├── HotPapersView.tsx       # Trending papers feed
 │   ├── ArxivView.tsx / Ai.tsx  # Newest AI papers on arXiv with search & AI paper finder
+│   ├── FeedSwitch.tsx / DockSeg.tsx / besidePop.ts
+│   │                           # arXiv and Hot Papers share a tab: the switch in their dock; cards over a dock's buttons
 │   ├── Outline.tsx / QuickOpen.tsx / CommandPalette.tsx / StatusBar.tsx / BottomPanel.tsx
 │   │                           # IDE pieces: outline explorer, ⌘P / ⌘⇧O, ⌘K, status bar, Problems/Tasks/AI activity
 │   ├── ReadingBoard.tsx        # To read → Reading → Done / Revisit board

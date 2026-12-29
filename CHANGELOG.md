@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3.1
+- **arXiv and Hot Papers in One Place**: both lists now share one button in the rail and one tab. Switch between them at the start of the dock; what you searched for and picked in each stays as it was.
+- **arXiv Search and Tags in the Dock**: the search field is in the dock, and the tags are behind a button there. Point at it to pick any number of them. The tags you picked are named beside the title.
+- **Sources of Hot Papers**: All, alphaXiv and Hugging Face are now a switch that names the one you picked, like the tabs of the sidebar.
+
 ## 1.5.3
 - **Popup List**: a new tab in the left sidebar lists the popups of the paper, each with a small picture and its caption. Fold a popup and show it again where it stood, fold or show all of them at once, go to its place in the paper, or take it off the list. Drag a popup to change the order.
 - **Closing a Popup Keeps It**: a popup you close stays in the list instead of being forgotten, also after the app is restarted. Holding the same figure again brings its popup back instead of opening a second one.

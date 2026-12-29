@@ -2,10 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errorText, type HotPaper, type HotPapersFeed, type Lang } from './api'
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
 import { DockScroll } from './DockScroll'
-import { AllSourcesIcon, AlphaXivIcon, CheckIcon, ClockMiniIcon, CloseIcon, ExternalIcon, FlameMiniIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
+import { DockSeg } from './DockSeg'
+import { FeedSwitch } from './FeedSwitch'
+import { AllSourcesIcon, AlphaXivIcon, CheckIcon, ClockMiniIcon, CloseIcon, ExternalIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
+import { Glyph } from './Glyph'
 import type { Working } from './Working'
 import { t, uiLang, useT } from './i18n'
 import { Logo, type LogoId } from './logos'
+import type { Feed } from './useTabs'
 
 type SourceFilter = 'all' | 'alphaxiv' | 'huggingface'
 type IntervalOption = '3d' | '7d' | '30d'
@@ -13,11 +17,19 @@ type SortOption = 'popular' | 'recent'
 
 const CACHE_TTL_MS = 5 * 60 * 1000
 const feedCache = new Map<IntervalOption, { feed: HotPapersFeed; at: number }>()
+/** Kept while the window is open, for coming back from arXiv. */
+const last: { interval: IntervalOption; source: SourceFilter; sort: SortOption; query: string } = { interval: '7d', source: 'all', sort: 'popular', query: '' }
 
 function formatCompact(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
   return String(n)
 }
+
+const SOURCES: { id: SourceFilter; name: string; icon: React.ReactNode }[] = [
+  { id: 'all', name: 'All', icon: <AllSourcesIcon size={14} /> },
+  { id: 'alphaxiv', name: 'alphaXiv', icon: <AlphaXivIcon size={14} /> },
+  { id: 'huggingface', name: 'Hugging Face', icon: <HuggingFaceIcon size={15} /> },
+]
 
 /** "Dec 19" in the interface language; the feed gives an ISO date. */
 function shortDate(iso: string): string {
@@ -34,6 +46,7 @@ export function HotPapersView({
   onOpen,
   onAddZotero,
   onOpenWeb,
+  onFeed,
 }: {
   lang: Lang
   modelLogoId?: LogoId
@@ -43,13 +56,15 @@ export function HotPapersView({
   onOpen: (paper: HotPaper) => void
   onAddZotero: (paper: HotPaper) => void
   onOpenWeb: (url: string) => void
+  onFeed: (feed: Feed) => void
 }) {
   useT()
-  const [interval, setIntervalOpt] = useState<IntervalOption>('7d')
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
-  const [sortBy, setSortBy] = useState<SortOption>('popular')
-  const [query, setQuery] = useState('')
-  const [feed, setFeed] = useState<HotPapersFeed | null>(() => feedCache.get('7d')?.feed ?? null)
+  const [interval, setIntervalOpt] = useState<IntervalOption>(last.interval)
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(last.source)
+  const [sortBy, setSortBy] = useState<SortOption>(last.sort)
+  const [query, setQuery] = useState(last.query)
+  Object.assign(last, { interval, source: sourceFilter, sort: sortBy, query })
+  const [feed, setFeed] = useState<HotPapersFeed | null>(() => feedCache.get(last.interval)?.feed ?? null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
@@ -283,38 +298,8 @@ export function HotPapersView({
             />
           ) : (
             <DockScroll className="dock-tools">
-              <div className="view-switch dock-icon-seg" role="group" aria-label={t('Source')}>
-                <button
-                  type="button"
-                  className={`icon${sourceFilter === 'all' ? ' on' : ''}`}
-                  aria-pressed={sourceFilter === 'all'}
-                  onClick={() => setSourceFilter('all')}
-                  title={`${t('All')} (${counts.all})`}
-                  aria-label={`${t('All')} (${counts.all})`}
-                >
-                  <AllSourcesIcon size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={`icon${sourceFilter === 'alphaxiv' ? ' on' : ''}`}
-                  aria-pressed={sourceFilter === 'alphaxiv'}
-                  onClick={() => setSourceFilter('alphaxiv')}
-                  title={`alphaXiv (${counts.alphaxiv})`}
-                  aria-label={`alphaXiv (${counts.alphaxiv})`}
-                >
-                  <AlphaXivIcon size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={`icon${sourceFilter === 'huggingface' ? ' on' : ''}`}
-                  aria-pressed={sourceFilter === 'huggingface'}
-                  onClick={() => setSourceFilter('huggingface')}
-                  title={`Hugging Face (${counts.huggingface})`}
-                  aria-label={`Hugging Face (${counts.huggingface})`}
-                >
-                  <HuggingFaceIcon size={15} />
-                </button>
-              </div>
+              <FeedSwitch feed="hot" onFeed={onFeed} />
+              <DockSeg label={t('Source')} items={SOURCES.map(s => ({ ...s, title: `${s.name} (${counts[s.id]})` }))} value={sourceFilter} onPick={setSourceFilter} />
 
               <span className="dock-sep" aria-hidden="true" />
 
@@ -343,7 +328,8 @@ export function HotPapersView({
                   title={t('Popular')}
                   aria-label={t('Popular')}
                 >
-                  <FlameMiniIcon size={14} />
+                  {/* The flame is Hot Papers itself, two buttons before. */}
+                  <Glyph name="rising" size={15} />
                 </button>
                 <button
                   type="button"

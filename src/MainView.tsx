@@ -84,7 +84,7 @@ export function MainView({
 }) {
   const { busy, setError } = notices
   const { papers, recentIds, refreshList, setPapers, setRecentIds } = library
-  const { paperView, roadmap, setTabState, tab, view } = tabs
+  const { paperView, roadmap, setTabState, setView, tab, view } = tabs
   const { lang } = language
   const { doc, refreshActiveTranslations, setDoc, status, tr } = paper
   const { inSplit } = split
@@ -260,6 +260,7 @@ export function MainView({
             addingZotero={addingZotero}
             onOpen={(hit, onError) => void openHit(hit, onError)}
             onOpenLink={openLink}
+            onFeed={setView}
             onAddZotero={(hit, onError) => void addHitToZotero(hit, onError)}
             onWeb={hit => openWeb(hit.id)}
           />
@@ -276,6 +277,7 @@ export function MainView({
         <Suspense fallback={null}>
           <HotPapersView
             lang={lang}
+            onFeed={setView}
             modelLogoId={activeLogo}
             inZotero={zoteroArxivIds}
             working={working}

@@ -10,12 +10,12 @@ import type { ModelsState } from './useModels'
 import type { NoticesState } from './useNotices'
 import type { SidebarsState } from './useSidebars'
 import type { SurveyState } from './useSurvey'
-import type { TabsState } from './useTabs'
+import { type TabsState, lastFeed } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 
 const RAIL_ORDER_KEY = 'readdikulus.railOrder.v1'
-type RailItemId = 'library' | 'ai' | 'arxiv' | 'hot' | 'ranking' | 'graph'
-const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'ai', 'arxiv', 'hot', 'ranking', 'graph']
+type RailItemId = 'library' | 'ai' | 'arxiv' | 'ranking' | 'graph'
+const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'ai', 'arxiv', 'ranking', 'graph']
 
 function loadRailOrder(): RailItemId[] {
   try {
@@ -181,27 +181,16 @@ export function ActivityRail({
       dot: chat.loading,
     },
     arxiv: {
-      active: view === 'arxiv',
-      title: t('Newest AI papers on arXiv, and search'),
-      label: 'arXiv',
-      onClick: () => setView('arxiv'),
+      active: view === 'arxiv' || view === 'hot',
+      title: `arXiv · ${t('Hot Papers')}`,
+      label: `arXiv · ${t('Hot Papers')}`,
+      onClick: () => setView(view === 'hot' ? 'hot' : lastFeed()),
       icon: (
         <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M6.4 13.8H4a1.2 1.2 0 0 1-1.2-1.2V3.4A1.2 1.2 0 0 1 4 2.2h4.8l3.4 3.3v1.2" />
           <path d="M5.4 5.6h2.2M5.4 8.4h1.2" />
           <circle cx="10.2" cy="10.6" r="2.5" />
           <path d="m12.1 12.5 1.7 1.7" />
-        </svg>
-      ),
-    },
-    hot: {
-      active: view === 'hot',
-      title: t('Hot Papers'),
-      label: t('Hot Papers'),
-      onClick: () => setView('hot'),
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
         </svg>
       ),
     },

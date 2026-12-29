@@ -81,7 +81,7 @@
 .reader-dock.is-tight .dock-seg button.icon { width: 28px; }
 .reader-dock.is-tight .dock-icon-btn, .reader-dock.is-tight .dock-ai-trigger { width: 26px; }
 
-/* How the paper is shown: a tray whose plate slides to the chosen view, --i of three. */
+/* A tray whose plate slides to the chosen one, --i of three: how the paper is shown. */
 .reader-dock .dock-seg { position: relative; gap: 0; padding: 2px; background: var(--hover); }
 .dock-seg::before {
   content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3); border-radius: 999px;
@@ -89,6 +89,19 @@
 }
 .reader-dock .dock-seg button.icon { position: relative; width: 34px; height: 24px; color: var(--text-3); }
 .reader-dock .dock-seg button.icon:hover:not(.on):not(:disabled), .reader-dock .dock-seg button.icon.on { background: none; color: var(--text); }
+
+/* The same with the name beside the chosen one, so its plate is as wide as that. */
+.reader-dock .dock-named-seg { position: relative; gap: 0; padding: 2px; background: var(--hover); }
+.dock-named-seg::before {
+  content: ''; position: absolute; top: 2px; bottom: 2px; left: 0; width: var(--w, 0); border-radius: 999px;
+  background: var(--paper); box-shadow: var(--shadow-1); transform: translateX(var(--x, 0)); transition: transform .26s var(--ease-out), width .26s var(--ease-out);
+}
+.reader-dock .dock-named-seg button { position: relative; gap: 6px; height: 24px; padding: 0 9px; color: var(--text-3); }
+.reader-dock .dock-named-seg button.on, .reader-dock .dock-named-seg button:hover:not(.on):not(:disabled) { background: none; color: var(--text); }
+.dock-named-seg svg { flex: none; }
+.dock-named-seg button.on svg { color: var(--accent); }
+.dock-named-seg span { animation: pane-in .2s ease; }
+@media (prefers-reduced-motion: reduce) { .dock-named-seg::before { transition: none; } .dock-named-seg span { animation: none; } }
 
 /* A choice from a list: the text shown sets the width, the select lies over it. */
 .dock-select { position: relative; flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 24px 0 10px; border-radius: 999px; font-size: var(--fs-2); font-weight: 500; }
@@ -103,6 +116,11 @@
   border-radius: 999px; background: var(--hover); color: var(--muted); transition: width .16s ease;
 }
 .dock-search-box:focus-within { width: 196px; color: var(--text); }
+.dock-search-box.wide { width: 212px; }
+.dock-search-box.wide:focus-within { width: 268px; }
+.dock-search-box > svg { flex: none; }
+.reader-dock .dock-tags-btn.picked { width: auto; padding: 0 9px; color: var(--accent); }
+.dock-tags-btn.picked .dock-badge-count { color: inherit; }
 .dock-search-box input, .dock-ask-bar input, .ai-dock-composer textarea {
   flex: 1 1 auto; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-3); outline: none;
 }

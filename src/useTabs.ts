@@ -9,6 +9,12 @@ import type { NoticesState } from './useNotices'
 export const PREVIEW_TABS_KEY = 'readdikulus.previewTabs'
 const VIEWS = ['doc', 'ai', 'arxiv', 'hot', 'ranking', 'roadmap', 'zotero', 'graph'] as const
 type View = (typeof VIEWS)[number]
+/** Two lists of new papers that share a tab and a button in the rail; the dock switches between them. */
+export type Feed = 'arxiv' | 'hot'
+const isFeed = (v: View): v is Feed => v === 'arxiv' || v === 'hot'
+const FEED_KEY = 'readdikulus.feed'
+/** The one looked at last. */
+export const lastFeed = (): Feed => (localStorage.getItem(FEED_KEY) === 'hot' ? 'hot' : 'arxiv')
 export type PaperView = 'reader' | 'roadmap' | 'pdf'
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 
@@ -133,9 +139,12 @@ export function useTabs({ notices }: { notices: NoticesState }) {
    */
   const openView = (v: Exclude<View, 'doc'>): number => {
     const at = tabsRef.current.find(x => x.id === activeTab.current)
+    if (isFeed(v)) localStorage.setItem(FEED_KEY, v)
     if (at?.view === v) return at.id
-    const existing = tabsRef.current.find(x => x.view === v)
+    const both = isFeed(v) ? (at && isFeed(at.view) ? at : tabsRef.current.find(x => isFeed(x.view))) : undefined
+    const existing = both ?? tabsRef.current.find(x => x.view === v)
     if (existing) {
+      if (existing.view !== v) patchTab(existing.id, () => ({ view: v }))
       pickTab(existing.id)
       return existing.id
     }
