@@ -204,10 +204,11 @@
 .jump-back-btn.anchor-stay { justify-content: center; width: 32px; padding: 0; }
 .pdf-stage .jump-back-bar.roaming { bottom: 120px; }
 
-/* A piece of the paper held over it. */
-.float-piece { position: fixed; z-index: 36; display: flex; flex-direction: column; max-height: calc(100vh - 24px); overflow: hidden; border-radius: var(--r-2); outline: none; background: var(--paper); box-shadow: var(--shadow); animation: pop-in .12s var(--ease-out); }
-.float-head { flex: none; display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 5px 0 11px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
-.float-head:active { cursor: grabbing; }
+/* A piece of the paper in a window of its own. */
+.piece-window { --piece-bar: 32px; display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--paper); }
+.float-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--piece-bar); padding: 0 5px 0 11px; -webkit-user-select: none; user-select: none; }
+:root.mac .float-head { padding-left: 80px; }
+.float-head .ico.on { background: var(--press); color: var(--text); }
 .float-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .float-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #fff; }
 .float-body > img { display: block; box-sizing: border-box; width: 100%; height: auto; padding: 4px 10px 12px; }
@@ -216,8 +217,6 @@
 .float-html .wide-figure { margin: 0; }
 .float-html img { max-width: 100%; }
 .float-html .row, .float-html .row :is(.tr, .en) { display: block; }
-.float-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: ew-resize; touch-action: none; }
-.float-grip::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; opacity: .6; }
 
 /* Dark theme, unless the paper is kept light: the page is inverted, and marks lighten instead of darken. */
 :root[data-theme='dark']:not([data-reader-light='1']) .pdfViewer .page { background: #1d1e22; box-shadow: 0 0 0 .5px rgba(226, 233, 250, .08); }

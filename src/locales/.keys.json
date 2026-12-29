@@ -1616,5 +1616,7 @@
   "Edit the memo": "ui",
   "Show more": "ui",
   "Held here": "ui",
-  "As large as the printed page": "ui"
+  "As large as the printed page": "ui",
+  "Keep on top": "ui",
+  "Couldn't read what was saved before": "error message from the app backend"
 }

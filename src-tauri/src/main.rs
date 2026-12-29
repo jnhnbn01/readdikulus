@@ -156,6 +156,9 @@ fn main() {
             openpaper::commands::usage_clear,
             openpaper::commands::open_paper_window,
             openpaper::commands::open_note_window,
+            openpaper::commands::open_piece_window,
+            openpaper::commands::keep_paper_windows,
+            openpaper::commands::piece_go_to,
             openpaper::commands::focus_window,
             openpaper::commands::screen_ppi,
             openpaper::commands::translation_active,
@@ -272,6 +275,9 @@ fn main() {
             match event {
                 tauri::RunEvent::Exit => {
                     app.state::<Arc<openpaper::AppState>>().cancel_all();
+                }
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
+                    openpaper::satellite::window_gone(app, &label);
                 }
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Opened { urls } => {

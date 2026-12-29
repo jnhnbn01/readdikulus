@@ -1,75 +1,52 @@
-// Pieces of a paper held over it while it is read on: a figure, a table, an equation, or any part cut from a page.
+// Pieces of a paper kept in sight while it is read on: a figure, a table, an equation, or any part cut from a page.
+// Each has a window of its own (PieceWindow.tsx).
 
-import { useSyncExternalStore } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useEffect, useRef } from 'react'
+import { api } from './api'
+import { type Piece, inTauri } from './appWindow'
 
-export type FloatPiece = {
-  id: number
-  docId: string
-  /** "Figure 3", or the page it was cut from. */
-  label: string
-  /** Its pictures, or it as it stands in the text view. */
-  pictures: string[]
-  html?: string
-  /** Cut from the PDF's pages, so in the dark theme it is as dark as they are. */
-  paper?: boolean
-  /** Where it is in the paper, as `jumpTo` takes it. */
-  from: string | null
-  x: number
-  y: number
-  width: number
-}
-let pieces: FloatPiece[] = []
+/** The bar at the top of a piece's window (`--piece-bar` in styles/pdf.css). */
+const BAR = 32
 let count = 0
-const watching = new Set<() => void>()
-const set = (next: FloatPiece[]) => {
-  pieces = next
-  watching.forEach(f => f())
+
+/** How tall the piece is at this width. */
+async function heightOf(piece: Piece, width: number): Promise<number> {
+  const box = document.createElement('div')
+  box.className = 'float-body'
+  box.style.cssText = `position:fixed;left:0;top:0;visibility:hidden;width:${width}px`
+  if (piece.html === undefined) box.append(...piece.pictures.map(src => Object.assign(new Image(), { src })))
+  else box.append(Object.assign(document.createElement('div'), { className: 'float-html', innerHTML: piece.html }))
+  document.body.append(box)
+  try {
+    await Promise.all([...box.querySelectorAll('img')].map(i => i.decode().catch(() => {})))
+    return box.scrollHeight
+  } finally {
+    box.remove()
+  }
 }
 
-const EDGE = 12
-/** Keeps enough of a piece in the window to take hold of it. */
-export const within = (x: number, y: number, width: number) => ({
-  x: Math.min(Math.max(x, 60 - width), window.innerWidth - 60),
-  y: Math.min(Math.max(y, 6), window.innerHeight - 60),
-})
-
-export const floatPieces = {
-  /** `near`: where it is on the screen now; it opens there, a little aside. */
-  add(piece: Pick<FloatPiece, 'docId' | 'label' | 'pictures' | 'html' | 'paper' | 'from'>, near: { left: number; top: number; width: number }) {
-    const width = Math.round(Math.min(Math.max(near.width, 260), window.innerWidth * 0.55, piece.html === undefined ? Infinity : 560))
-    const step = (pieces.filter(p => p.docId === piece.docId).length % 6) * 22
-    const x = Math.min(Math.max(near.left + 28 + step, EDGE), window.innerWidth - width - EDGE)
-    const y = Math.min(Math.max(near.top + 28 + step, 56), window.innerHeight - 220)
-    set([...pieces, { ...piece, id: ++count, width, x, y }])
-  },
-  change(id: number, patch: Partial<Pick<FloatPiece, 'x' | 'y' | 'width'>>) {
-    set(pieces.map(p => (p.id === id ? { ...p, ...patch } : p)))
-  },
-  /** The one taken hold of last lies on top. */
-  raise(id: number) {
-    const p = pieces.find(p => p.id === id)
-    if (p && pieces.at(-1) !== p) set([...pieces.filter(q => q !== p), p])
-  },
-  close(id: number) {
-    set(pieces.filter(p => p.id !== id))
-  },
-  /** A paper goes on under another ID. */
-  follow(from: string[], to: string) {
-    if (pieces.some(p => from.includes(p.docId))) set(pieces.map(p => (from.includes(p.docId) ? { ...p, docId: to } : p)))
-  },
-  /** Papers that were closed take theirs with them. */
-  keep(open: ReadonlySet<string>) {
-    if (pieces.some(p => !open.has(p.docId))) set(pieces.filter(p => open.has(p.docId)))
-  },
+/** Opens a window for the piece. `near`: where it is on the page now; it opens there, a little aside. */
+export async function openPiece(piece: Piece, near: { left: number; top: number; width: number }) {
+  const width = Math.round(Math.min(Math.max(near.width, 260), piece.html === undefined ? 900 : 560))
+  const height = Math.ceil(await heightOf(piece, width)) + BAR
+  const step = 28 + (count++ % 6) * 22
+  await api.openPieceWindow(piece, { x: near.left + step, y: near.top + step, width, height })
 }
-export const useFloatPieces = () =>
-  useSyncExternalStore(
-    f => {
-      watching.add(f)
-      return () => void watching.delete(f)
-    },
-    () => pieces
-  )
+
+/** `open`: the papers in this window's tabs; the windows of others close. `goTo`: shows a piece's place in its paper. */
+export function usePaperWindows(open: string[], goTo: (docId: string, from: string) => void) {
+  const tabs = open.join('\n')
+  useEffect(() => void api.keepPaperWindows(tabs.split('\n').filter(Boolean)).catch(() => {}), [tabs])
+  const go = useRef(goTo)
+  go.current = goTo
+  useEffect(() => {
+    if (!inTauri) return
+    const off = listen<{ docId: string; from: string }>('go-to-piece', e => go.current(e.payload.docId, e.payload.from), { target: getCurrentWindow().label })
+    return () => void off.then(un => un()).catch(() => {})
+  }, [])
+}
 
 /** A figure, table or equation of the text view as a picture of itself: what works on the page doesn't in the copy. */
 export function stillOf(el: Element): string {

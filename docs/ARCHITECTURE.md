@@ -20,7 +20,7 @@ readdikulus/
 │   │                           # Also Anchor View: a held and a free viewer of one paper (see useSplitView)
 │   ├── printSize.ts / marginNotes.ts
 │   │                           # Zoom at the printed size; memos of annotations beside the pages
-│   ├── FloatingPieces.tsx / floatPieces.ts
+│   ├── PieceWindow.tsx / floatPieces.ts / ownWindow.ts
 │   │                           # Figures, tables, equations and cut-out areas held over the paper
 │   ├── NoteWindow.tsx / noteWindows.ts
 │   │                           # A note in a window of its own, and what the windows tell each other
@@ -66,6 +66,7 @@ readdikulus/
 │   │   │                       # CLI + HTTP LLM backends, batched translation, Q&A, prompt files, token ledger
 │   │   ├── library.rs / storage.rs
 │   │   │                       # Local paper store (<id>.doc.json, .meta.json, .<lang>.json …), cache cleanup
+│   │   ├── satellite.rs        # Windows of a paper (popups, notes): opened from its window, closed with its tab
 │   │   ├── keychain.rs         # Encrypted local secrets.vault (mode 0600), no Keychain prompts
 │   │   └── glass.rs / glass_macos.m
 │   │                           # Native NSVisualEffectView behind-window translucency

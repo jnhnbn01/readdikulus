@@ -30,6 +30,7 @@ pub mod recommend;
 pub mod refcard;
 pub mod resources;
 pub mod roadmap;
+pub mod satellite;
 pub mod search;
 pub mod sentence;
 pub mod storage;

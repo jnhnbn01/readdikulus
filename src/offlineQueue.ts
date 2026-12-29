@@ -5,6 +5,7 @@ export type OfflineOpInput =
   | { kind: 'updateItem'; itemKey: string; patch: ZoteroUpdateItemInput }
   | { kind: 'batchModify'; input: ZoteroBatchModifyInput }
   | { kind: 'deleteItems'; itemKeys: string[] }
+  | { kind: 'mergeDuplicates'; primaryKey: string; trashKeys: string[]; patch: ZoteroUpdateItemInput }
   /** `key`: the one it is given in Zotero, so that sending it twice makes it once. */
   | { kind: 'createCollection'; name: string; parentKey: string | null; key?: string }
   | { kind: 'renameCollection'; colKey: string; name: string }
@@ -79,6 +80,7 @@ const send = (op: OfflineOp): Promise<unknown> => {
     case 'updateItem': return api.zoteroUpdateItem(op.itemKey, { ...op.patch, expectedVersion: undefined, force: true })
     case 'batchModify': return api.zoteroBatchModify(op.input)
     case 'deleteItems': return op.itemKeys.length === 1 ? api.zoteroDeleteItem(op.itemKeys[0]!) : api.zoteroBatchDelete(op.itemKeys)
+    case 'mergeDuplicates': return api.zoteroMergeDuplicates(op.primaryKey, op.trashKeys, op.patch)
     case 'createCollection': return api.zoteroCreateCollection(op.name, op.parentKey, op.key)
     case 'renameCollection': return api.zoteroRenameCollection(op.colKey, op.name)
     case 'deleteCollection': return api.zoteroDeleteCollection(op.colKey, op.deleteItems)

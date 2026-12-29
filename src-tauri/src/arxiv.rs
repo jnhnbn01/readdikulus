@@ -234,7 +234,7 @@ pub fn open_pdf_first(library: &crate::library::Library, id: &str, title: Option
         let title = scope.spawn(|| known.or_else(|| title_of(&http, id)));
         (download_pdf(&http, id), title.join().ok().flatten())
     });
-    std::fs::write(library.pdf_cache_path(&doc_id).ok()?, bytes.ok()?).ok()?;
+    library.save_pdf(&doc_id, &bytes.ok()?).ok()?;
     library
         .save(&Doc {
             id: doc_id,

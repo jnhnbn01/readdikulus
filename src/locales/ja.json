@@ -1616,5 +1616,7 @@
   "Edit the memo": "メモを編集",
   "Show more": "もっと見る",
   "Held here": "固定中",
-  "As large as the printed page": "実際の印刷サイズ"
+  "As large as the printed page": "実際の印刷サイズ",
+  "Keep on top": "常に手前に表示",
+  "Couldn't read what was saved before": "以前に保存した内容を読み込めませんでした"
 }

@@ -1,3 +1,4 @@
+import type { Piece } from './appWindow'
 import { moveReading } from './moveReading'
 import { tError } from './i18n'
 import { Channel, invoke } from '@tauri-apps/api/core'
@@ -862,6 +863,12 @@ export const api = {
     invoke<Record<string, unknown>>('settings_backup_import', { json }),
   diagnosticsReport: () => invoke<string>('diagnostics_report'),
   openNoteWindow: (docId: string, noteId: string | null, title: string) => invoke<void>('open_note_window', { docId, noteId, title }),
+  /** `at`: where, within this window. */
+  openPieceWindow: (piece: Piece, at: { x: number; y: number; width: number; height: number }) =>
+    invoke<void>('open_piece_window', { docId: piece.docId, title: piece.label, piece, at }),
+  /** Closes the piece and note windows of papers that are in no tab of this window any more. */
+  keepPaperWindows: (open: string[]) => invoke<void>('keep_paper_windows', { open }),
+  pieceGoTo: (from: string) => invoke<void>('piece_go_to', { from }),
   focusWindow: () => invoke<void>('focus_window'),
   /** Points per inch of this window's screen; null when it isn't known. */
   screenPpi: () => invoke<number | null>('screen_ppi'),

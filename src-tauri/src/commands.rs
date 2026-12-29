@@ -10,7 +10,7 @@ use crate::model::{self, Doc};
 use crate::translate::Mode;
 use crate::{
     arxiv, ask, coderepo, graph, hotpapers, hybrid, llm, pdf, prompts,
-    recommend, resources, roadmap, search, storage, translate, update, zotero,
+    recommend, resources, roadmap, satellite, search, storage, translate, update, zotero,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -187,13 +187,29 @@ fn paper_moved(app: &tauri::AppHandle, state: &AppState, added: &zotero::Added) 
         return;
     }
     added.moved.iter().for_each(|id| cancel_jobs(state, id));
+    satellite::follow(&added.moved, &added.meta.id);
     let _ = tauri::Emitter::emit(app, "paper-moved", added);
 }
 
+/// Does what may remove papers from this Mac, and tells every window which ones are gone, so that none
+/// keeps showing one.
+fn removing<T>(app: &tauri::AppHandle, state: &AppState, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let ids = || state.library.list().into_iter().map(|m| m.id).collect::<std::collections::HashSet<_>>();
+    let before = ids();
+    let done = work();
+    let after = ids();
+    let gone: Vec<&String> = before.iter().filter(|id| !after.contains(*id) && state.library.current_id(id) == **id).collect();
+    if !gone.is_empty() {
+        gone.iter().for_each(|id| cancel_jobs(state, id));
+        let _ = tauri::Emitter::emit(app, "papers-gone", &gone);
+    }
+    done
+}
+
 #[tauri::command(async)]
-pub fn library_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
+pub fn library_remove(app: tauri::AppHandle, state: State<'_, Arc<AppState>>, id: String) -> Result<(), String> {
     cancel_jobs(&state, &id);
-    state.library.remove(&id)
+    removing(&app, &state, || state.library.remove(&id))
 }
 
 #[tauri::command]
@@ -232,7 +248,7 @@ pub async fn open_arxiv(
             }
         }
         let doc = crate::link::fetch(&input)?;
-        state.library.save(&doc)
+        storage::save_read(&state.library, &doc)
     })
     .await
 }
@@ -1090,10 +1106,8 @@ pub async fn open_pdf(
             builder.title = fallback_title;
         }
         let doc = builder.finish(format!("pdf-{}", model::content_id(&bytes)), &name);
-        let meta = state.library.save(&doc)?;
-        if let Ok(pdf_path) = state.library.pdf_cache_path(&doc.id) {
-            let _ = std::fs::write(pdf_path, &bytes);
-        }
+        let meta = storage::save_read(&state.library, &doc)?;
+        let _ = state.library.save_pdf(&doc.id, &bytes);
         if let Some(m) = map {
             let _ = state.library.set_pdf_map(&doc.id, &m);
         }
@@ -1484,6 +1498,7 @@ pub async fn zotero_update_item(
 
 #[tauri::command]
 pub async fn zotero_delete_item(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     item_key: String,
 ) -> Result<(), String> {
@@ -1498,7 +1513,7 @@ pub async fn zotero_delete_item(
                 }
             }
         }
-        zotero::delete_item(&state.library, &state.zotero, &item_key)
+        removing(&app, &state, || zotero::delete_item(&state.library, &state.zotero, &item_key))
     })
     .await
 }
@@ -1514,18 +1529,19 @@ pub async fn zotero_restore_item(
 
 #[tauri::command]
 pub async fn zotero_delete_item_permanently(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     item_key: String,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    blocking(move || zotero::delete_item_permanently(&state.library, &state.zotero, &item_key))
+    blocking(move || removing(&app, &state, || zotero::delete_item_permanently(&state.library, &state.zotero, &item_key)))
         .await
 }
 
 #[tauri::command]
-pub async fn zotero_empty_trash(state: State<'_, Arc<AppState>>) -> Result<usize, String> {
+pub async fn zotero_empty_trash(app: tauri::AppHandle, state: State<'_, Arc<AppState>>) -> Result<usize, String> {
     let state = state.inner().clone();
-    blocking(move || zotero::empty_trash(&state.library, &state.zotero)).await
+    blocking(move || removing(&app, &state, || zotero::empty_trash(&state.library, &state.zotero))).await
 }
 
 #[tauri::command]
@@ -1539,6 +1555,7 @@ pub async fn zotero_all_items(
 
 #[tauri::command]
 pub async fn zotero_merge_duplicates(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     primary_key: String,
     trash_keys: Vec<String>,
@@ -1546,7 +1563,11 @@ pub async fn zotero_merge_duplicates(
 ) -> Result<zotero::ZoteroItem, String> {
     let state = state.inner().clone();
     blocking(move || {
-        zotero::merge_duplicates(&state.library, &state.zotero, &primary_key, trash_keys, patch)
+        let (item, moved) = zotero::merge_duplicates(&state.library, &state.zotero, &primary_key, trash_keys, patch)?;
+        if let Some(meta) = state.library.meta(&format!("zotero-{}", primary_key.to_ascii_lowercase())) {
+            paper_moved(&app, &state, &zotero::Added { meta, moved });
+        }
+        Ok(item)
     })
     .await
 }
@@ -1587,6 +1608,7 @@ pub async fn zotero_batch_modify(
 
 #[tauri::command]
 pub async fn zotero_batch_delete(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     item_keys: Vec<String>,
 ) -> Result<usize, String> {
@@ -1603,7 +1625,7 @@ pub async fn zotero_batch_delete(
                 }
             }
         }
-        zotero::batch_delete_items(&state.library, &state.zotero, item_keys)
+        removing(&app, &state, || zotero::batch_delete_items(&state.library, &state.zotero, item_keys))
     })
     .await
 }
@@ -1660,18 +1682,16 @@ pub async fn zotero_rename_collection(
 
 #[tauri::command]
 pub async fn zotero_delete_collection(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     col_key: String,
     delete_items: Option<bool>,
 ) -> Result<zotero::DeleteCollectionResult, String> {
     let state = state.inner().clone();
     blocking(move || {
-        let res = zotero::delete_collection(
-            &state.library,
-            &state.zotero,
-            &col_key,
-            delete_items.unwrap_or(false),
-        )?;
+        let res = removing(&app, &state, || {
+            zotero::delete_collection(&state.library, &state.zotero, &col_key, delete_items.unwrap_or(false))
+        })?;
         if !res.deleted_items.is_empty() {
             let deleted: std::collections::HashSet<&str> =
                 res.deleted_items.iter().map(String::as_str).collect();
@@ -1784,6 +1804,9 @@ pub fn annotation_create(
     doc_id: String,
     input: CreateAnnotationInput,
 ) -> Result<Annotation, String> {
+    // The window may not have heard yet that the paper was added to Zotero.
+    let doc_id = state.library.current_id(&doc_id);
+    state.library.doc_stamp(&doc_id)?;
     let link = state.library.zotero_link(&doc_id);
     let pdf_map = state.library.pdf_map(&doc_id);
     let created = annotations::create_local(input, link.as_ref(), pdf_map.as_ref());
@@ -1798,6 +1821,7 @@ pub fn annotation_update(
     id: String,
     patch: UpdateAnnotationInput,
 ) -> Result<Annotation, String> {
+    let doc_id = state.library.current_id(&doc_id);
     // Only a move needs to know the words on the page.
     let pdf_map = patch.position.as_ref().and_then(|_| state.library.pdf_map(&doc_id));
     state
@@ -1816,6 +1840,7 @@ pub fn annotation_delete(
     doc_id: String,
     id: String,
 ) -> Result<(), String> {
+    let doc_id = state.library.current_id(&doc_id);
     let linked = state.library.zotero_link(&doc_id).is_some();
     let found = state.library.update_annotations(&doc_id, |all| {
         let mut found = false;
@@ -1866,6 +1891,7 @@ pub async fn storage_summary(
 
 #[tauri::command]
 pub async fn storage_clear_cache(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
     target: String,
     paper_id: Option<String>,
@@ -1902,10 +1928,7 @@ pub async fn storage_clear_cache(
         }
         "all-papers" => {
             state.cancel_all();
-            Ok(storage::clear_all_papers(
-                &state.library,
-                keep_unsynced_notes.unwrap_or(true),
-            ))
+            removing(&app, &state, || Ok(storage::clear_all_papers(&state.library, keep_unsynced_notes.unwrap_or(true))))
         }
         _ => Err("Unknown cache target".into()),
     })
@@ -2154,7 +2177,7 @@ pub async fn paper_note_delete(
     note_id: String,
 ) -> Result<(), String> {
     let state = state.inner().clone();
-    blocking(move || zotero::delete_paper_note(&state.library, &doc_id, &note_id)).await
+    blocking(move || zotero::delete_paper_note(&state.library, &state.library.current_id(&doc_id), &note_id)).await
 }
 
 // ---- Browser Connector Export (Chrome/Arc/Brave Manifest V3) -------------------------------
@@ -2931,9 +2954,9 @@ pub async fn usage_clear() -> Result<(), String> {
     .await
 }
 
-/// Opens a paper in a window of its own (a tab dragged out of the main window).
+/// Opens a paper in a window of its own (a tab dragged out of the main window). Its pieces and notes go along.
 #[tauri::command]
-pub async fn open_paper_window(app: tauri::AppHandle, doc_id: String, title: String) -> Result<(), String> {
+pub async fn open_paper_window(window: tauri::WebviewWindow, app: tauri::AppHandle, doc_id: String, title: String) -> Result<(), String> {
     use std::sync::atomic::AtomicUsize;
     use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
     static SEQ: AtomicUsize = AtomicUsize::new(1);
@@ -2953,30 +2976,35 @@ pub async fn open_paper_window(app: tauri::AppHandle, doc_id: String, title: Str
         .build()
         .map_err(|e| format!("Couldn't open a new window: {e}"))?;
     crate::glass::apply_window_glass(&win);
+    satellite::hand_over(&doc_id, window.label(), &label);
     Ok(())
 }
 
 /// Opens a note of a paper in a window of its own; without `note_id`, a new one.
 #[tauri::command]
-pub async fn open_note_window(app: tauri::AppHandle, doc_id: String, note_id: Option<String>, title: String) -> Result<(), String> {
-    use std::sync::atomic::AtomicUsize;
-    use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
-    static SEQ: AtomicUsize = AtomicUsize::new(1);
-    let label = format!("paper-note-{}", SEQ.fetch_add(1, Ordering::Relaxed));
+pub async fn open_note_window(window: tauri::WebviewWindow, doc_id: String, note_id: Option<String>, title: String) -> Result<(), String> {
     let init = format!(
         "window.__READDIKULUS_NOTE__ = {};",
         serde_json::json!({ "docId": doc_id, "noteId": note_id, "title": title })
     );
-    let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-        .title(if title.trim().is_empty() { "Readdikulus" } else { title.trim() })
-        .inner_size(520.0, 640.0)
-        .min_inner_size(320.0, 260.0)
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .transparent(true)
-        .initialization_script(&init)
-        .build()
-        .map_err(|e| format!("Couldn't open a new window: {e}"))?;
-    crate::glass::apply_window_glass(&win);
-    Ok(())
+    satellite::open(&window, satellite::Kind::Note, &doc_id, &title, &init, None)
+}
+
+/// Opens a piece of a paper (its pictures, or its HTML) in a window of its own. `at`: where, within this window.
+#[tauri::command]
+pub async fn open_piece_window(window: tauri::WebviewWindow, doc_id: String, title: String, piece: serde_json::Value, at: satellite::Place) -> Result<(), String> {
+    satellite::open(&window, satellite::Kind::Piece, &doc_id, &title, &format!("window.__READDIKULUS_PIECE__ = {piece};"), Some(at))
+}
+
+/// Closes the piece and note windows of papers that are no longer in a tab of this window.
+#[tauri::command(async)]
+pub fn keep_paper_windows(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>, open: Vec<String>) {
+    use tauri::Manager;
+    satellite::keep(window.app_handle(), &state.library, window.label(), &open);
+}
+
+/// From a piece's window: goes to its place in the paper.
+#[tauri::command]
+pub async fn piece_go_to(window: tauri::WebviewWindow, from: String) -> Result<(), String> {
+    satellite::go_to(&window, &from)
 }

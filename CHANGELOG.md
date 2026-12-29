@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.1
+- **Popups Are Real Windows**: a figure, table, equation or cut-out area held over the paper now opens in a window of its own, so it can be put anywhere, also on another screen. It stays on top until you press its pin, and the button beside the pin leads back to its place in the paper.
+- **Closing with the Paper**: popups and note windows close when the paper's tab or window is closed. Esc closes the one in front. What you were writing in a note is saved first.
+- **Fixed, Unsent Notes**: "Clear cached papers" deleted notes that were not in Zotero yet. A paper with such notes is now kept, and removing a paper leaves its unsent notes for when it is opened again.
+- **Fixed, Glossaries**: clearing translations or papers deleted glossaries you made, and each glossary was listed as a paper of its own in Storage.
+- **Fixed, Translations on the Wrong Paragraph**: when a paper that was read from the web page was joined with a copy read from its PDF, or was read again, translations and marks could land on other paragraphs. They now follow their sentences.
+- **Fixed, Merging Duplicates**: notes and highlighted PDFs of the duplicates went to the trash with them and disappeared from the merged paper. They are now moved to the paper that stays, and nothing is deleted if that fails. Open tabs go on with that paper.
+- **Fixed, Deleted Papers in Open Tabs**: a paper deleted or cleared somewhere else, also in another window, stayed open in tabs and split views and in the recent list.
+- **Fixed, Files Left Behind or Cut Short**: a summary or guide that finished after its paper was removed left a file behind, and a PDF whose saving was interrupted was used half finished from then on. The PDFs of papers now count in Storage.
+
 ## 1.5
 - **Anchor View**: a new button in the dock holds the place you are reading on the left, marked and locked, and leaves the right side free to look around the same paper. Links clicked on the left open on the right. "Back to where I was reading" closes it at the held place; the X stays at the place on the right.
 - **Floating Popups**: cut any part of a page with the new dock tool, or press the new button on a figure, table or equation, and it stays over the paper while you read on. Popups can be moved and resized, and lead back to their place.

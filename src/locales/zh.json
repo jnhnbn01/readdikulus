@@ -1616,5 +1616,7 @@
   "Edit the memo": "编辑备注",
   "Show more": "展开",
   "Held here": "已固定",
-  "As large as the printed page": "实际打印大小"
+  "As large as the printed page": "实际打印大小",
+  "Keep on top": "保持在最前",
+  "Couldn't read what was saved before": "无法读取之前保存的内容"
 }

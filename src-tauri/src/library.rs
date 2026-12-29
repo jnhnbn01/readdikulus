@@ -3,6 +3,7 @@
 use crate::lang::Lang;
 use crate::model::{Doc, Unit};
 use crate::translate::Mode;
+use crate::zotero::is_unread;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -213,18 +214,29 @@ pub fn code_suffix(lang: Lang) -> String {
     format!("{}.code", lang.code())
 }
 
+/// File suffix of the paper's glossary: `glossary.<lang>`.
+pub fn glossary_suffix(lang: Lang) -> String {
+    format!("glossary.{}", lang.code())
+}
+
+/// What was worked out for a paper besides its translations. Another copy of the paper can use it as it is.
+fn made_suffixes() -> Vec<String> {
+    let each = [summary_suffix, roadmap_suffix, guide_suffix, code_suffix];
+    let mut out = vec!["repo".to_string()];
+    out.extend(Lang::ALL.iter().flat_map(|l| each.map(|f| f(*l))));
+    out
+}
+
 /// Every suffix a paper can have on disk, for every language.
 fn all_suffixes() -> Vec<String> {
-    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "align", "repo", "annotations", "zotero"]
+    let mut out: Vec<String> = ["doc", "meta", "style", "pdfmap", "align", "annotations", "zotero"]
         .map(String::from)
         .to_vec();
+    out.extend(made_suffixes());
     for lang in Lang::ALL {
         out.push(translation_suffix(Mode::Plain, lang));
         out.push(translation_suffix(Mode::Easy, lang));
-        out.push(summary_suffix(lang));
-        out.push(roadmap_suffix(lang));
-        out.push(guide_suffix(lang));
-        out.push(code_suffix(lang));
+        out.push(glossary_suffix(lang));
     }
     out
 }
@@ -288,6 +300,14 @@ pub(crate) fn read_or_put_aside<T: serde::de::DeserializeOwned>(path: &Path) -> 
     })
 }
 
+/// A file that is there but can't be read now must not be written over as if it were empty.
+pub(crate) fn check_readable(path: &Path) -> Result<(), String> {
+    match std::fs::File::open(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err("Couldn't read what was saved before".into()),
+        _ => Ok(()),
+    }
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes)
@@ -315,6 +335,27 @@ impl Library {
             return Err("Invalid paper ID".into());
         }
         Ok(self.root.join(format!("{id}.{suffix}.json")))
+    }
+
+    /// Writes something made for a paper, under the ID the paper has by now. When it was removed meanwhile,
+    /// nothing is left behind. `write` must be held.
+    fn put(&self, id: &str, suffix: &str, bytes: &[u8]) -> Result<(), String> {
+        let id = self.current_id(id);
+        if !self.path(&id, "doc")?.exists() {
+            return Ok(());
+        }
+        write_atomic(&self.path(&id, suffix)?, bytes)
+    }
+
+    fn put_now(&self, id: &str, suffix: &str, bytes: &[u8]) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        self.put(id, suffix, bytes)
+    }
+
+    /// Keeps the paper's PDF. Whole or not at all: half a file would be taken for the PDF from then on.
+    pub fn save_pdf(&self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        let _guard = self.write.lock().unwrap();
+        write_atomic(&self.pdf_cache_path(id)?, bytes)
     }
 
     pub fn save(&self, doc: &Doc) -> Result<Meta, String> {
@@ -425,7 +466,7 @@ impl Library {
     }
 
     pub fn glossary(&self, id: &str, lang: Lang) -> Vec<crate::translate::GlossaryEntry> {
-        self.path(id, &format!("glossary.{}", lang.code()))
+        self.path(id, &glossary_suffix(lang))
             .ok()
             .and_then(|p| std::fs::read(p).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -438,14 +479,7 @@ impl Library {
         lang: Lang,
         entries: &[crate::translate::GlossaryEntry],
     ) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
-        if !self.path(id, "doc")?.exists() {
-            return Ok(());
-        }
-        write_atomic(
-            &self.path(id, &format!("glossary.{}", lang.code()))?,
-            &serde_json::to_vec_pretty(entries).unwrap(),
-        )
+        self.put_now(id, &glossary_suffix(lang), &serde_json::to_vec_pretty(entries).unwrap())
     }
 
     pub fn add_translations(
@@ -514,7 +548,7 @@ impl Library {
     }
 
     pub fn set_style(&self, id: &str, style: u32) -> Result<(), String> {
-        write_atomic(&self.path(id, "style")?, style.to_string().as_bytes())
+        self.put_now(id, "style", style.to_string().as_bytes())
     }
 
     /// The saved summary post in `lang` (see [`summary_suffix`]), if one was made.
@@ -526,10 +560,7 @@ impl Library {
     }
 
     pub fn set_summary(&self, id: &str, lang: Lang, text: &str) -> Result<(), String> {
-        write_atomic(
-            &self.path(id, &summary_suffix(lang))?,
-            &serde_json::to_vec(text).unwrap(),
-        )
+        self.put_now(id, &summary_suffix(lang), &serde_json::to_vec(text).unwrap())
     }
 
     /// The saved reading guide, as it was made. `guide::fit` points it at the paper as it is now.
@@ -538,7 +569,7 @@ impl Library {
     }
 
     pub fn set_guide(&self, id: &str, lang: Lang, guide: &crate::guide::Guide) -> Result<(), String> {
-        write_atomic(&self.path(id, &guide_suffix(lang))?, &serde_json::to_vec(guide).unwrap())
+        self.put_now(id, &guide_suffix(lang), &serde_json::to_vec(guide).unwrap())
     }
 
     /// The saved links into the paper's code. `codelink::fit` points them at the paper as it is now.
@@ -547,7 +578,7 @@ impl Library {
     }
 
     pub fn set_code(&self, id: &str, lang: Lang, map: &crate::codelink::CodeMap) -> Result<(), String> {
-        write_atomic(&self.path(id, &code_suffix(lang))?, &serde_json::to_vec(map).unwrap())
+        self.put_now(id, &code_suffix(lang), &serde_json::to_vec(map).unwrap())
     }
 
     /// Changes the saved links, one change at a time: two answers may arrive together.
@@ -555,7 +586,7 @@ impl Library {
         let _guard = self.write.lock().unwrap();
         let mut map = self.code(id, lang).ok_or("The code links are gone. Link the code again")?;
         change(&mut map);
-        self.set_code(id, lang, &map)?;
+        self.put(id, &code_suffix(lang), &serde_json::to_vec(&map).unwrap())?;
         Ok(map)
     }
 
@@ -565,7 +596,7 @@ impl Library {
     }
 
     pub fn set_repo(&self, id: &str, repo: &crate::coderepo::Repo) -> Result<(), String> {
-        write_atomic(&self.path(id, "repo")?, &serde_json::to_vec(repo).unwrap())
+        self.put_now(id, "repo", &serde_json::to_vec(repo).unwrap())
     }
 
     /// Marks a paper read or not. Returns its updated info.
@@ -663,15 +694,7 @@ impl Library {
         lang: Lang,
         roadmap: &crate::roadmap::Roadmap,
     ) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
-        // A roadmap that finishes after the paper was removed must not leave a file behind.
-        if !self.path(id, "doc")?.exists() {
-            return Ok(());
-        }
-        write_atomic(
-            &self.path(id, &roadmap_suffix(lang))?,
-            &serde_json::to_vec(roadmap).unwrap(),
-        )
+        self.put_now(id, &roadmap_suffix(lang), &serde_json::to_vec(roadmap).unwrap())
     }
 
     fn saved_pdf_map(&self, id: &str) -> Option<crate::pdfmap::PdfMap> {
@@ -696,9 +719,7 @@ impl Library {
     }
 
     pub fn set_alignment(&self, id: &str, of: &str, json: &str) {
-        if let Ok(path) = self.path(id, "align") {
-            let _ = write_atomic(&path, format!("{of}\n{json}").as_bytes());
-        }
+        let _ = self.put_now(id, "align", format!("{of}\n{json}").as_bytes());
     }
 
     /// Changes whenever the map does.
@@ -799,6 +820,7 @@ impl Library {
         change: impl FnOnce(&mut Vec<crate::annotations::Annotation>) -> R,
     ) -> Result<R, String> {
         let _guard = self.write.lock().unwrap();
+        check_readable(&self.path(id, "annotations")?)?;
         let mut all = self.annotations(id);
         let out = change(&mut all);
         if self.path(id, "doc")?.exists() {
@@ -824,106 +846,96 @@ impl Library {
         Ok(self.root.join(format!("{id}.source.pdf")))
     }
 
-    /// Migrates cached paper content, translations, summaries, roadmaps, glossaries, annotations,
-    /// child notes, PDF map, and cached PDF from `from_id` into `to_id` without losing existing
-    /// translations on either side (used when merging duplicate Zotero entries).
+    /// Hands what one copy of a paper has over to another copy: its text and PDF when that has none, translations,
+    /// AI results, glossaries, marks and notes. What the other copy has stays. The two may have been read
+    /// differently (one from the web page, one from the PDF), so translations and marks go by their sentences.
     pub fn migrate_paper_cache(&self, from_id: &str, to_id: &str) -> Result<bool, String> {
         if from_id == to_id || !valid_id(from_id) || !valid_id(to_id) {
             return Ok(false);
         }
-        let from_doc_path = self.path(from_id, "doc")?;
-        if !from_doc_path.exists() {
+        if !self.path(from_id, "doc")?.exists() {
             return Ok(false);
         }
-        let to_doc_path = self.path(to_id, "doc")?;
+        let from = self.doc(from_id)?;
         let mut migrated = false;
+        let copy = |suffix: &str| -> bool {
+            match (self.path(from_id, suffix), self.path(to_id, suffix)) {
+                (Ok(f), Ok(t)) => f.exists() && !t.exists() && std::fs::copy(f, t).is_ok(),
+                _ => false,
+            }
+        };
 
-        // If the destination paper has no local doc yet, copy doc + meta + style + pdfmap over
-        // (updating the embedded `id` field so it loads cleanly under `to_id`).
-        if !to_doc_path.exists() {
-            if let Ok(mut doc) = self.doc(from_id).map(|d| d.as_ref().clone()) {
-                doc.id = to_id.to_string();
-                let _ = self.save(&doc);
-                migrated = true;
-            }
-            if let (Ok(fs), Ok(ts)) = (self.path(from_id, "style"), self.path(to_id, "style")) {
-                if fs.exists() && !ts.exists() {
-                    let _ = std::fs::copy(fs, ts);
+        if !self.path(to_id, "doc")?.exists() {
+            let mut doc = from.as_ref().clone();
+            doc.id = to_id.to_string();
+            self.save(&doc)?;
+            migrated = true;
+            copy("pdfmap");
+            if let (Ok(f), Ok(t)) = (self.pdf_cache_path(from_id), self.pdf_cache_path(to_id)) {
+                if f.exists() && !t.exists() {
+                    let _ = std::fs::copy(f, t);
                 }
             }
-            if let (Ok(fp), Ok(tp)) = (self.path(from_id, "pdfmap"), self.path(to_id, "pdfmap")) {
-                if fp.exists() && !tp.exists() {
-                    let _ = std::fs::copy(fp, tp);
-                }
+            if self.meta(from_id).is_some_and(|m| m.read) {
+                let _ = self.set_read(to_id, true);
             }
-            if let (Ok(fpdf), Ok(tpdf)) = (self.pdf_cache_path(from_id), self.pdf_cache_path(to_id))
-            {
-                if fpdf.exists() && !tpdf.exists() {
-                    let _ = std::fs::copy(fpdf, tpdf);
-                }
-            }
-            if let Ok(from_meta_bytes) = std::fs::read(self.path(from_id, "meta")?) {
-                if let Ok(from_meta) = serde_json::from_slice::<Meta>(&from_meta_bytes) {
-                    if from_meta.read {
-                        let _ = self.set_read(to_id, true);
-                    }
-                }
-            }
+        } else if let Some(to) = self.doc(to_id).ok().filter(|to| is_unread(to) && !is_unread(&from)) {
+            // Only its PDF is there so far: with the text come the translations of it.
+            let mut doc = from.as_ref().clone();
+            doc.id = to_id.to_string();
+            doc.title = to.title.clone();
+            self.save(&doc)?;
+            migrated = true;
         }
+        let to = self.doc(to_id)?;
 
-        // Preserve & merge translations across every language and mode (only when unit counts match
-        // or destination had no translations yet).
         for lang in Lang::ALL {
             for mode in [Mode::Plain, Mode::Easy] {
-                let src_tr = self.translations(from_id, mode, lang);
-                if src_tr.is_empty() {
+                let had = self.translations(from_id, mode, lang);
+                if had.is_empty() {
                     continue;
                 }
-                let mut dst_tr = self.translations(to_id, mode, lang);
-                let mut changed = false;
-                for (uid, sents) in src_tr {
-                    if let std::collections::hash_map::Entry::Vacant(e) = dst_tr.entry(uid) {
-                        e.insert(sents);
-                        changed = true;
-                    }
+                let mut all = self.translations(to_id, mode, lang);
+                let before = all.len();
+                if before == 0 && mode == Mode::Plain && lang == Lang::Ko {
+                    copy("style");
                 }
-                if changed {
-                    let _ = self.set_translations(to_id, mode, lang, &dst_tr);
+                for (unit, sentences) in crate::storage::fitting(&from, &to, &had) {
+                    all.entry(unit).or_insert(sentences);
+                }
+                if all.len() > before {
+                    self.set_translations(to_id, mode, lang, &all)?;
                     migrated = true;
                 }
             }
-            if self.summary(to_id, lang).is_none() {
-                if let Some(s) = self.summary(from_id, lang) {
-                    let _ = self.set_summary(to_id, lang, &s);
-                    migrated = true;
+            let mut words = self.glossary(to_id, lang);
+            let before = words.len();
+            for w in self.glossary(from_id, lang) {
+                if !words.iter().any(|x| x.term.eq_ignore_ascii_case(&w.term)) {
+                    words.push(w);
                 }
             }
-            if self.roadmap(to_id, lang).is_none() {
-                if let Some(r) = self.roadmap(from_id, lang) {
-                    let _ = self.set_roadmap(to_id, lang, &r);
-                    migrated = true;
-                }
+            if words.len() > before {
+                self.set_glossary(to_id, lang, &words)?;
+                migrated = true;
             }
-            if self.glossary(to_id, lang).is_empty() {
-                let g = self.glossary(from_id, lang);
-                if !g.is_empty() {
-                    let _ = self.set_glossary(to_id, lang, &g);
-                    migrated = true;
-                }
-            }
+        }
+        for suffix in made_suffixes() {
+            migrated |= copy(&suffix);
         }
 
         // Merge local annotations without duplicates.
-        let src_anns = self.annotations(from_id);
-        if !src_anns.is_empty() {
+        let mut marks = self.annotations(from_id);
+        if !marks.is_empty() {
+            crate::storage::point_marks(&mut marks, &from, &to);
             let changed = self.update_annotations(to_id, |dst| {
                 let mut seen_ids: std::collections::HashSet<String> =
                     dst.iter().map(|a| a.id.clone()).collect();
                 let before = dst.len();
-                dst.extend(src_anns.into_iter().filter(|a| seen_ids.insert(a.id.clone())));
+                dst.extend(marks.into_iter().filter(|a| seen_ids.insert(a.id.clone())));
                 dst.len() > before
-            });
-            migrated |= changed == Ok(true);
+            })?;
+            migrated |= changed;
         }
 
         // Merge local child notes (`<id>.notes.json`).
@@ -990,13 +1002,6 @@ impl Library {
         if self.meta(to_id).is_none() || self.migrate_paper_cache(from_id, to_id).is_err() {
             return false;
         }
-        for suffix in ["repo".to_string()].into_iter().chain(Lang::ALL.iter().flat_map(|l| [guide_suffix(*l), code_suffix(*l)])) {
-            if let (Ok(f), Ok(t)) = (self.path(from_id, &suffix), self.path(to_id, &suffix)) {
-                if f.exists() && !t.exists() {
-                    let _ = std::fs::copy(f, t);
-                }
-            }
-        }
         if from.read {
             let _ = self.set_read(to_id, true);
         }
@@ -1029,8 +1034,13 @@ impl Library {
             return false;
         }
         let _ = std::fs::remove_file(self.root.join(format!("{from_id}.notes.json")));
-        self.moved.lock().unwrap().insert(from_id.to_string(), to_id.to_string());
+        self.goes_on_as(from_id, to_id);
         true
+    }
+
+    /// Remembers that the paper `from_id` is `to_id` from now on.
+    pub fn goes_on_as(&self, from_id: &str, to_id: &str) {
+        self.moved.lock().unwrap().insert(from_id.to_string(), to_id.to_string());
     }
 
     /// The paper `id` goes on as, after [`Self::move_paper`]; `id` itself while it is here.
@@ -1049,6 +1059,15 @@ impl Library {
         if let Ok(pdf_path) = self.pdf_cache_path(id) {
             let _ = std::fs::remove_file(pdf_path);
         }
+        // Notes that Zotero has too. One that is only here stays, and is there again when the paper is.
+        let notes = self.root.join(format!("{id}.notes.json"));
+        let sent = std::fs::read(&notes)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).ok())
+            .is_some_and(|all| all.iter().all(|n| n["syncState"] == "synced"));
+        if sent {
+            let _ = std::fs::remove_file(notes);
+        }
         let mut folders = self.folders();
         if folders.iter().any(|f| f.papers.iter().any(|p| p == id)) {
             for f in &mut folders {
@@ -1065,15 +1084,13 @@ impl Library {
 
     /// Sidebar folders in display order (`folders.json`); empty when there are none yet.
     pub fn folders(&self) -> Vec<Folder> {
-        std::fs::read(self.folders_path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        read_or_put_aside(&self.folders_path())
     }
 
     /// Replaces every folder at once and returns what was kept.
     pub fn set_folders(&self, folders: Vec<Folder>) -> Result<Vec<Folder>, String> {
         let _guard = self.write.lock().unwrap();
+        check_readable(&self.folders_path())?;
         let folders = clean_folders(folders);
         self.write_folders(&folders)?;
         Ok(folders)

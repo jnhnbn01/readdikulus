@@ -1616,5 +1616,7 @@
   "Edit the memo": "메모 고치기",
   "Show more": "더 보기",
   "Held here": "고정됨",
-  "As large as the printed page": "실제 인쇄 크기"
+  "As large as the printed page": "실제 인쇄 크기",
+  "Keep on top": "항상 위에 두기",
+  "Couldn't read what was saved before": "전에 저장한 내용을 읽지 못했어요"
 }

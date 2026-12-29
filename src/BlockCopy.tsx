@@ -2,7 +2,7 @@ import { askForCode, CODE_ICON, useHasCode } from './aids'
 import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, errorText, isWebReading, type Block, type Doc } from './api'
 import { copyText } from './clipboard'
-import { floatPieces, stillOf } from './floatPieces'
+import { openPiece, stillOf } from './floatPieces'
 import { Glyph } from './Glyph'
 import { CheckIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -183,8 +183,8 @@ function HoldButton({ docId, index, label, pictures, paper, near }: Hold) {
     setState('busy')
     try {
       const drawn = (await pictures?.()) ?? []
+      if (drawn.length || html) await openPiece({ docId, label, pictures: drawn, html, paper, from: `block:${index}` }, at)
       setState(null)
-      if (drawn.length || html) floatPieces.add({ docId, label, pictures: drawn, html, paper, from: `block:${index}` }, at)
     } catch (e) {
       setState({ why: errorText(e) })
     }

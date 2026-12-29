@@ -2565,8 +2565,8 @@ export function ZoteroLibrary({
       showToast(t('Merged {n} duplicates', { n: groupItems.length }))
     } catch (e) {
       if (isNetworkError(e)) {
-        enqueueOfflineOp({ kind: 'updateItem', itemKey: primary.key, patch: laterEdit(primary, patch) })
-        enqueueOfflineOp({ kind: 'deleteItems', itemKeys: trashKeys })
+        // As one: deleting the others by themselves would take their translations and marks along.
+        enqueueOfflineOp({ kind: 'mergeDuplicates', primaryKey: primary.key, trashKeys, patch: laterEdit(primary, patch) })
         onBatchDeleted?.(trashKeys.map(k => `zotero-${k.toLowerCase()}`))
         showToast(t('Saved offline — will sync when reconnected'))
       } else {

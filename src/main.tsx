@@ -13,8 +13,9 @@ import './styles/pdf.css'
 import './styles/aids.css'
 import './styles/icons.css'
 import { App } from './App'
-import { NOTE_WINDOW } from './appWindow'
+import { NOTE_WINDOW, PIECE_WINDOW } from './appWindow'
 import { NoteWindow } from './NoteWindow'
+import { PieceWindow } from './PieceWindow'
 import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from './theme'
 import { applyAppearance } from './appearance'
 import { isMac } from './platform'
@@ -83,7 +84,7 @@ void setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko').then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <RootErrorBoundary>
-        {NOTE_WINDOW ? <NoteWindow /> : <App />}
+        {NOTE_WINDOW ? <NoteWindow /> : PIECE_WINDOW ? <PieceWindow piece={PIECE_WINDOW} /> : <App />}
       </RootErrorBoundary>
     </StrictMode>
   )

@@ -1,4 +1,3 @@
-import { floatPieces } from './floatPieces'
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, errorText, isUnread } from './api'
@@ -12,6 +11,7 @@ import type { PaperState } from './usePaper'
 import type { PaperLoaderState } from './usePaperLoader'
 import type { PapersState } from './usePapers'
 import type { SidebarsState } from './useSidebars'
+import type { SplitViewState } from './useSplitView'
 import { type Tab, type TabsState, blankTab } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 import { findArxivPaper } from './zoteroSmart'
@@ -25,6 +25,7 @@ export function useOpenPapers({
   library,
   tabs,
   paper,
+  split,
   sides,
   dialogs,
   zotero,
@@ -35,6 +36,7 @@ export function useOpenPapers({
   library: PapersState
   tabs: TabsState
   paper: PaperState
+  split: SplitViewState
   sides: SidebarsState
   dialogs: DialogsState
   zotero: ZoteroLibraryState
@@ -42,9 +44,10 @@ export function useOpenPapers({
   loader: PaperLoaderState
 }) {
   const { setError } = notices
-  const { papers, refreshList, setRecentIds } = library
-  const { activeTab, backgroundTabs, closeTab, patchTab, pickTab, previewTabsRef, setTabState, showPaper, tabsRef, viewRef } = tabs
-  const { doc, loadedRef, mode, pendingJumpRef, setJumpTo } = paper
+  const { papers, refreshList, setPapers, setRecentIds } = library
+  const { activeTab, backgroundTabs, closedTabsRef, closeTab, patchTab, pickTab, previewTabsRef, setTabState, showPaper, tabsRef, viewRef } = tabs
+  const { loadedRef, mode, pendingJumpRef, refreshActiveTranslations, setDoc, setJumpTo } = paper
+  const { setSplitPdf } = split
   const { setFolded } = sides
   const { setComparePapers } = dialogs
   const { allZoteroItems, setAllZoteroItems, setZoteroRefresh, zoteroArxivIds, zoteroConnected } = zotero
@@ -83,55 +86,63 @@ export function useOpenPapers({
   const handleMergedDuplicates = useCallback(
     (primary: ZoteroItem, trashKeys: string[]) => {
       const trashSet = new Set(trashKeys.map(k => k.toUpperCase()))
-      const trashDocIds = new Set(trashKeys.map(k => `zotero-${k.toLowerCase()}`))
-      const primaryDocId = `zotero-${primary.key.toLowerCase()}`
       setAllZoteroItems(prev => {
         const filtered = prev.filter(it => !trashSet.has(it.key.toUpperCase()))
         const exists = filtered.some(it => it.key === primary.key)
         return exists ? filtered.map(it => (it.key === primary.key ? primary : it)) : [primary, ...filtered]
       })
-      // Redirect any open tab that pointed to a merged duplicate onto the surviving primary doc (preserving translations!).
-      setTabState(prev => ({
-        ...prev,
-        tabs: prev.tabs.map(t =>
-          t.docId && trashDocIds.has(t.docId) ? { ...t, docId: primaryDocId, title: primary.title } : t
-        ),
-      }))
-      if (doc && trashDocIds.has(doc.id)) {
-        void open(primaryDocId, false, mode, true)
-      }
+      // Tabs with a duplicate follow by `paper-moved`.
       void refreshList()
       setZoteroRefresh(n => n + 1)
     },
-    [doc, mode, open, refreshList]
+    [refreshList]
   )
 
-  // A paper that was only opened has been added to Zotero and goes on as its Zotero copy: what shows it follows.
+  // A paper goes on under another ID (added to Zotero, or merged with its duplicate): what shows it follows.
   const moved = useRef<(from: string[], to: Meta) => void>(() => {})
   moved.current = (from, to) => {
     for (const id of from) movePaperState(id, to.id)
-    floatPieces.follow(from, to.id)
     const follow = (id: string) => (from.includes(id) ? to.id : id)
-    setTabState(prev => ({
-      ...prev,
-      tabs: prev.tabs.map(x => ({
-        ...x,
-        docId: x.docId && follow(x.docId),
-        title: x.view === 'doc' && x.docId && from.includes(x.docId) ? to.title : x.title,
-        splitDocId: x.splitDocId && follow(x.splitDocId),
-        roadmapSeed: x.roadmapSeed && { ...x.roadmapSeed, docId: follow(x.roadmapSeed.docId) },
-        roadmap: x.roadmap && { ...x.roadmap, docId: follow(x.roadmap.docId) },
-      })),
-    }))
+    const followed = (x: Tab): Tab => ({
+      ...x,
+      docId: x.docId && follow(x.docId),
+      title: x.view === 'doc' && x.docId && from.includes(x.docId) ? to.title : x.title,
+      splitDocId: x.splitDocId && follow(x.splitDocId),
+      roadmapSeed: x.roadmapSeed && { ...x.roadmapSeed, docId: follow(x.roadmapSeed.docId) },
+      roadmap: x.roadmap && { ...x.roadmap, docId: follow(x.roadmap.docId) },
+    })
+    setTabState(prev => ({ ...prev, tabs: prev.tabs.map(followed) }))
+    closedTabsRef.current = closedTabsRef.current.map(followed)
     setRecentIds(prev => [...new Set(prev.map(follow))])
     // Also when the tab's paper was still opening, or couldn't be because its copy was gone already.
     const shown = tabsRef.current.find(x => x.id === activeTab.current)?.docId
     if (shown && from.includes(shown)) void open(to.id, false, loadedRef.current?.id === shown ? mode : undefined, true)
     void refreshList()
   }
+  // Papers were removed from this Mac, here or in another window: nothing goes on showing them.
+  const gone = useRef<(ids: string[]) => void>(() => {})
+  gone.current = ids => {
+    const has = (id: string | null | undefined) => !!id && ids.includes(id)
+    setPapers(ps => ps.filter(p => !has(p.id)))
+    setRecentIds(prev => prev.filter(id => !has(id)))
+    setTabState(prev => ({
+      ...prev,
+      tabs: prev.tabs.map(x => ({
+        ...x,
+        ...(has(x.docId) ? { docId: null, title: '', view: 'zotero' as const } : {}),
+        splitDocId: has(x.splitDocId) ? null : x.splitDocId,
+      })),
+    }))
+    closedTabsRef.current = closedTabsRef.current.filter(x => !has(x.docId))
+    if (has(loadedRef.current?.id)) setDoc(null)
+    refreshActiveTranslations()
+  }
   useEffect(() => {
-    const stop = listen<{ meta: Meta; moved: string[] }>('paper-moved', e => moved.current(e.payload.moved, e.payload.meta))
-    return () => void stop.then(un => un()).catch(() => {})
+    const stops = [
+      listen<{ meta: Meta; moved: string[] }>('paper-moved', e => moved.current(e.payload.moved, e.payload.meta)),
+      listen<string[]>('papers-gone', e => gone.current(e.payload)),
+    ]
+    return () => stops.forEach(stop => void stop.then(un => un()).catch(() => {}))
   }, [])
 
   // Tabs. ⌘T opens an empty one next to the current tab, ⌘W closes the current one (with the last
@@ -260,6 +271,25 @@ export function useOpenPapers({
     }
   }
 
+  /** Shows where a piece held in its own window is in its paper. */
+  const goToPiece = (docId: string, from: string) => {
+    const at = tabsRef.current.find(x => x.id === activeTab.current && x.docId === docId) ?? tabsRef.current.find(x => x.docId === docId)
+    const shown = at?.id === activeTab.current && at.view === 'doc'
+    if (!at) openPaperInTab(docId, papers.find(p => p.id === docId)?.title ?? '')
+    else {
+      pickTab(at.id)
+      // A part cut from a page is a place in the PDF.
+      patchTab(at.id, x => ({ view: 'doc', ...(from.startsWith('area:') && !x.splitOpen ? { paperView: 'pdf' } : {}) }))
+    }
+    if (from.startsWith('area:') && at?.splitOpen) setSplitPdf(prev => ({ ...prev, left: true }))
+    if (loadedRef.current?.id !== docId) {
+      pendingJumpRef.current = { docId, target: from }
+      return
+    }
+    showPaper()
+    window.setTimeout(() => setJumpTo(prev => ({ id: from, seq: (prev?.seq ?? 0) + 1 })), shown ? 0 : 120)
+  }
+
   const openCompareForZoteroItems = useCallback(
     (items: ZoteroItem[]) => {
       const localById = new Set(papers.map(p => p.id))
@@ -300,7 +330,7 @@ export function useOpenPapers({
   }, [showPaper])
 
   return {
-    handleMergedDuplicates, handleZoteroImported, imported, newTab, openCompareForZoteroItems, openHit,
+    goToPiece, handleMergedDuplicates, handleZoteroImported, imported, newTab, openCompareForZoteroItems, openHit,
     openKnown, openPaperInTab, openWeb,
   }
 }

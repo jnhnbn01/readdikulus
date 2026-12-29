@@ -1616,5 +1616,7 @@
   "Edit the memo": "Editar la nota",
   "Show more": "Mostrar más",
   "Held here": "Fijado",
-  "As large as the printed page": "Tamaño real de impresión"
+  "As large as the printed page": "Tamaño real de impresión",
+  "Keep on top": "Mantener siempre visible",
+  "Couldn't read what was saved before": "No se pudo leer lo guardado anteriormente"
 }

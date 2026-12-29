@@ -40,7 +40,7 @@ import {
 import { loadPdfjs } from './pdfjs'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { inTauri } from './appWindow'
-import { floatPieces } from './floatPieces'
+import { openPiece } from './floatPieces'
 import { memoWidth, stack, widthBeside } from './marginNotes'
 import { printScale, readScreen } from './printSize'
 import { alignLetters, lettersReach } from './pdfLetters'
@@ -249,6 +249,7 @@ export function PdfViewer({
   const engine = useRef<Engine | null>(null)
   const [ready, setReady] = useState<Engine | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [cutError, setCutError] = useState<string | null>(null)
   const [index, setIndex] = useState<PdfIndex | null>(null)
   const indexRef = useRef<PdfIndex | null>(null)
   indexRef.current = index
@@ -492,7 +493,7 @@ export function PdfViewer({
     if (!pdf || !near) return
     const picture = (await cropPage(pdf, pageIndex, rect, 3)).toDataURL('image/png')
     const label = t('Page {n}', { n: engine.current?.labels?.[pageIndex] || pageIndex + 1 })
-    floatPieces.add({ docId: doc.id, label, pictures: [picture], paper: true, from: `area:${pageIndex}:${rect.map(v => Math.round(v * 10) / 10).join(',')}` }, near)
+    await openPiece({ docId: doc.id, label, pictures: [picture], paper: true, from: `area:${pageIndex}:${rect.map(v => Math.round(v * 10) / 10).join(',')}` }, near)
   }
   const boxes = usePdfBoxes({
     docId: doc.id,
@@ -512,7 +513,7 @@ export function PdfViewer({
     onCreate: input => onCreateAnnotation(input, doc.id),
     onUpdate: (id, patch) => onUpdateAnnotation(id, patch, doc.id),
     onDelete: onDeleteAnnotation,
-    onCut: (pageIndex, rect) => void cutOut.current(pageIndex, rect),
+    onCut: (pageIndex, rect) => void cutOut.current(pageIndex, rect).catch(e => setCutError(errorText(e))),
     shared: sharedTool,
   })
   const boxTool = useRef(boxes.tool)
@@ -1945,6 +1946,14 @@ export function PdfViewer({
             <span>{error}</span>
             <button type="button" className="ui-btn" onClick={onReadText}>
               {t('Read the text version')}
+            </button>
+          </div>
+        )}
+        {cutError && !error && (
+          <div className="pdf-viewer-state" role="alert">
+            <span>{cutError}</span>
+            <button type="button" className="ui-btn" onClick={() => setCutError(null)}>
+              {t('Close')}
             </button>
           </div>
         )}

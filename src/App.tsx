@@ -4,7 +4,7 @@ import { AppDialogs } from './AppDialogs'
 import { FloatingAssistant, SelectionAsk } from './Assistant'
 import { BottomPanel } from './BottomPanel'
 import { Glyph } from './Glyph'
-import { FloatingPieces } from './FloatingPieces'
+import { usePaperWindows } from './floatPieces'
 import { MainView } from './MainView'
 import { modelLogo } from './Model'
 import { PaperDock } from './PaperDock'
@@ -67,7 +67,7 @@ export function App() {
   const arxiv = useArxivJobs()
   const loader = usePaperLoader({ notices, library, tabs, language, paper, noteStore, marks, zotero })
   const dock = useDockMenus({ notices, tabs, paper, split, assist, zotero })
-  const opener = useOpenPapers({ notices, library, tabs, paper, sides, dialogs, zotero, arxiv, loader })
+  const opener = useOpenPapers({ notices, library, tabs, paper, split, sides, dialogs, zotero, arxiv, loader })
   const imports = useImports({ notices, zotero, opener })
   const survey = useSurvey({ library, tabs, language, paper, zotero })
   const workspace = useWorkspace({ tabs, sides })
@@ -75,10 +75,10 @@ export function App() {
   useAppShortcuts({ tabs, paper, split, assist, sides, dialogs, marks, dock, opener, workspace })
   const { annUndoToast } = notices
   const { papers } = library
-  const { setPaperView, setView, showPaper, tab, tabState, view } = tabs
+  const { setPaperView, setView, tab, tabState, view } = tabs
   const { lang } = language
   const { activeTranslations, crumbPath, doc, jumpToBlock, outline, refreshActiveTranslations, setJumpTo, shownDoc, status } = paper
-  const { inSplit, secondary, setSplitPdf } = split
+  const { inSplit, secondary } = split
   const { assistant } = assist
   const { app, codeLinked, rightPanelsW, rightShown, sideHidden, sideWNow } = sides
   const { askLlm, llm } = models
@@ -100,6 +100,11 @@ export function App() {
 
   const paperOpen = view === 'doc' ? (doc?.id ?? null) : null
   useEffect(() => setNotePaper(paperOpen), [paperOpen])
+
+  usePaperWindows(
+    tabState.tabs.flatMap(x => [x.docId, x.splitDocId ?? null]).filter(id => id !== null),
+    opener.goToPiece
+  )
 
   return (
     <div
@@ -271,19 +276,6 @@ export function App() {
         </div>
       )}
       <PatchNotes />
-      <FloatingPieces
-        shown={[paperOpen, inSplit ? secondary.docId : null].filter(id => id !== null)}
-        open={tabState.tabs.flatMap(x => [x.docId, x.splitDocId ?? null]).filter(id => id !== null)}
-        main={paperOpen}
-        onGoTo={from => {
-          // A part cut from a page is a place in the PDF.
-          if (from.startsWith('area:')) {
-            setPaperView('pdf')
-            setSplitPdf(prev => ({ ...prev, left: true }))
-          } else showPaper()
-          setJumpTo(prev => ({ id: from, seq: (prev?.seq ?? 0) + 1 }))
-        }}
-      />
       <TranslationProgressPopup
         jobs={activeTranslations}
         activeDocId={view === 'doc' ? (doc?.id ?? null) : null}

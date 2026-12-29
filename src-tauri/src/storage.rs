@@ -86,6 +86,9 @@ fn classify_paper_file<'a>(
     tr_suffixes: &HashSet<String>,
     ai_suffixes: &HashSet<String>,
 ) -> Option<(&'a str, FileKind)> {
+    if let Some(id) = file_name.strip_suffix(".source.pdf") {
+        return Some((id, FileKind::Doc));
+    }
     let stem = file_name.strip_suffix(".json")?;
     if stem == "folders" {
         return None;
@@ -100,6 +103,10 @@ fn classify_paper_file<'a>(
         if ai_suffixes.contains(&two) {
             return Some((parts[2], FileKind::AiCache));
         }
+        // Written by the reader, so no cache.
+        if parts[1] == "glossary" && Lang::from_code(parts[0]).is_some() {
+            return Some((parts[2], FileKind::Annotation));
+        }
     }
     let (id, suffix) = stem.rsplit_once('.')?;
     if id.is_empty() {
@@ -107,7 +114,7 @@ fn classify_paper_file<'a>(
     }
     let kind = match suffix {
         "doc" | "meta" | "pdfmap" | "align" | "zotero" => FileKind::Doc,
-        "annotations" => FileKind::Annotation,
+        "annotations" | "notes" => FileKind::Annotation,
         s if tr_suffixes.contains(s) => FileKind::Translation,
         s if ai_suffixes.contains(s) => FileKind::AiCache,
         _ => FileKind::Other,
@@ -239,7 +246,7 @@ pub fn inspect(library: &Library) -> StorageSummary {
                     FileKind::Annotation => {
                         acc.ann += size;
                         annotations_bytes += size;
-                        annotations_count += 1;
+                        annotations_count += usize::from(name.ends_with(".annotations.json"));
                     }
                     FileKind::Other => {
                         other_bytes += size;
@@ -268,7 +275,8 @@ pub fn inspect(library: &Library) -> StorageSummary {
         .filter_map(|(id, acc)| {
             let total = acc.doc + acc.img + acc.tr + acc.ai + acc.ann;
             let meta = metas.get(&id);
-            if meta.is_none() && total == 0 {
+            // Of a paper that is gone: its notes may still be here, for when it is opened again.
+            if meta.is_none() && total == acc.ann {
                 return None;
             }
             let has_zotero_link = library.zotero_link(&id).is_some();
@@ -278,6 +286,7 @@ pub fn inspect(library: &Library) -> StorageSummary {
                     .into_iter()
                     .filter(|a| a.sync_state != SyncState::Synced)
                     .count()
+                    + crate::zotero::waiting_notes(library, &id)
             } else {
                 0
             };
@@ -810,25 +819,29 @@ fn moved_sentences(old: &Doc, new: &Doc) -> HashMap<Place, Place> {
     out
 }
 
-/// Points saved marks at the same sentences in the paper's new text. A mark whose sentence is gone
+/// Points marks at the same sentences in the paper's new text. A mark whose sentence is gone
 /// loses its pointer and is placed by its own words, like one that came from Zotero.
-fn move_marks(library: &Library, id: &str, old: &Doc, new: &Doc) {
-    if library.annotations(id).iter().all(|a| a.anchor.is_none()) {
+pub(crate) fn point_marks(marks: &mut [crate::annotations::Annotation], old: &Doc, new: &Doc) {
+    if marks.iter().all(|a| a.anchor.is_none()) {
         return;
     }
     let moved = moved_sentences(old, new);
-    let _ = library.update_annotations(id, |all| {
-        for a in all {
-            let Some(anchor) = a.anchor.as_mut() else { continue };
-            match moved.get(&(anchor.unit_id, anchor.sentence_index)) {
-                Some((unit, sentence)) => {
-                    anchor.unit_id = *unit;
-                    anchor.sentence_index = *sentence;
-                }
-                None => a.anchor = None,
+    for a in marks {
+        let Some(anchor) = a.anchor.as_mut() else { continue };
+        match moved.get(&(anchor.unit_id, anchor.sentence_index)) {
+            Some((unit, sentence)) => {
+                anchor.unit_id = *unit;
+                anchor.sentence_index = *sentence;
             }
+            None => a.anchor = None,
         }
-    });
+    }
+}
+
+fn move_marks(library: &Library, id: &str, old: &Doc, new: &Doc) {
+    if library.annotations(id).iter().any(|a| a.anchor.is_some()) {
+        let _ = library.update_annotations(id, |all| point_marks(all, old, new));
+    }
 }
 
 /// Re-parses the paper's full structure, figures, math, and HTML formatting from source while
@@ -882,92 +895,85 @@ fn keep_name(old: &Doc, new: &mut Doc) {
     }
 }
 
-/// Saves `new_doc` in place of `old_doc`, keeping the translations and marks that still fit.
-pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_doc: Doc) -> Result<Doc, String> {
-    new_doc.id = old_doc.id.clone();
-    keep_name(old_doc, &mut new_doc);
-
+/// The translations of `old` that still fit in `new`, by the units they belong to there.
+pub(crate) fn fitting(old: &Doc, new: &Doc, old_tr: &HashMap<u32, Vec<String>>) -> HashMap<u32, Vec<String>> {
     // Build lookup from normalized plain unit text + sentence count -> old unit ID.
-    let old_units = old_doc.units();
-    let new_units = new_doc.units();
+    let old_units = old.units();
     let mut old_by_norm: HashMap<(String, usize), Vec<u32>> = HashMap::new();
-    let mut old_by_id: HashMap<u32, (String, usize)> = HashMap::with_capacity(old_units.len());
+    let mut by_sentence: HashMap<String, Place> = HashMap::new();
     for u in &old_units {
-        let norm = unit_key(&u.sentences, &old_doc.math);
-        let len = u.sentences.len();
-        old_by_id.insert(u.id, (norm.clone(), len));
-        old_by_norm.entry((norm, len)).or_default().push(u.id);
+        old_by_norm.entry((unit_key(&u.sentences, &old.math), u.sentences.len())).or_default().push(u.id);
+        for (i, s) in u.sentences.iter().enumerate() {
+            by_sentence.entry(unit_key(std::slice::from_ref(s), &old.math)).or_insert((u.id, i));
+        }
     }
-
     let sentences: HashMap<u32, &[String]> = old_units.iter().map(|u| (u.id, u.sentences.as_slice())).collect();
     // The translation of old unit `id`, for a new unit that says the same.
     let carried = |id: u32, tr: &[String], new: &[String]| -> Vec<String> {
         let old = sentences.get(&id).copied().unwrap_or_default();
         tr.iter().zip(old).zip(new).map(|((t, o), n)| renumber(t, o, n)).collect()
     };
-    let mut by_sentence: HashMap<String, Place> = HashMap::new();
-    for u in &old_units {
-        for (i, s) in u.sentences.iter().enumerate() {
-            by_sentence.entry(unit_key(std::slice::from_ref(s), &old_doc.math)).or_insert((u.id, i));
+    let mut used_ids: HashMap<(String, usize), usize> = HashMap::new();
+    let mut new_tr: HashMap<u32, Vec<String>> = HashMap::with_capacity(old_tr.len());
+    for u in &new.units() {
+        let len = u.sentences.len();
+        let key = (unit_key(&u.sentences, &new.math), len);
+        if let Some(prev_ids) = old_by_norm.get(&key) {
+            // Of equal units, the first goes to the first.
+            let cursor = used_ids.entry(key).or_insert(0);
+            let old_id = prev_ids.get(*cursor).copied().unwrap_or(prev_ids[0]);
+            *cursor += 1;
+            if let Some(sents) = old_tr.get(&old_id).filter(|s| s.len() == len) {
+                new_tr.insert(u.id, carried(old_id, sents, &u.sentences));
+                continue;
+            }
+        }
+        // The paragraph is put together differently now: its sentences may still all be there.
+        let known: Option<Vec<String>> = u
+            .sentences
+            .iter()
+            .map(|s| {
+                let (id, i) = by_sentence.get(&unit_key(std::slice::from_ref(s), &new.math))?;
+                Some(renumber(old_tr.get(id)?.get(*i)?, sentences.get(id)?.get(*i)?, s))
+            })
+            .collect();
+        if let Some(sents) = known.filter(|s| !s.is_empty()) {
+            new_tr.insert(u.id, sents);
         }
     }
+    new_tr
+}
 
-    // Remap every saved translation file so existing translations survive component reloads.
+/// Saves `new_doc` in place of `old_doc`, keeping the translations and marks that still fit.
+pub(crate) fn replace_text(library: &Library, id: &str, old_doc: &Doc, mut new_doc: Doc) -> Result<Doc, String> {
+    new_doc.id = old_doc.id.clone();
+    keep_name(old_doc, &mut new_doc);
     for lang in Lang::ALL {
         for mode in [Mode::Plain, Mode::Easy] {
             let old_tr = library.translations(id, mode, lang);
-            if old_tr.is_empty() {
-                continue;
+            if !old_tr.is_empty() {
+                let _ = library.set_translations(id, mode, lang, &fitting(old_doc, &new_doc, &old_tr));
             }
-            let mut used_ids: HashMap<(String, usize), usize> = HashMap::new();
-            let mut new_tr: HashMap<u32, Vec<String>> = HashMap::with_capacity(old_tr.len());
-            for u in &new_units {
-                let norm = unit_key(&u.sentences, &new_doc.math);
-                let len = u.sentences.len();
-                if let Some(prev_ids) = old_by_norm.get(&(norm.clone(), len)) {
-                    let cursor = used_ids.entry((norm.clone(), len)).or_insert(0);
-                    let picked = prev_ids.get(*cursor).or_else(|| prev_ids.first()).copied();
-                    *cursor += 1;
-                    if let Some(old_id) = picked {
-                        if let Some(sents) = old_tr.get(&old_id) {
-                            if sents.len() == len {
-                                new_tr.insert(u.id, carried(old_id, sents, &u.sentences));
-                                continue;
-                            }
-                        }
-                    }
-                }
-                // Fallback: same unit ID with matching sentence count and high overlap.
-                if let Some(sents) = old_tr.get(&u.id) {
-                    if sents.len() == len
-                        && old_by_id
-                            .get(&u.id)
-                            .is_some_and(|(old_norm, old_len)| *old_len == len && *old_norm == norm)
-                    {
-                        new_tr.insert(u.id, carried(u.id, sents, &u.sentences));
-                        continue;
-                    }
-                }
-                // The paragraph is put together differently now: its sentences may still all be there.
-                let known: Option<Vec<String>> = u
-                    .sentences
-                    .iter()
-                    .map(|s| {
-                        let (id, i) = by_sentence.get(&unit_key(std::slice::from_ref(s), &new_doc.math))?;
-                        Some(renumber(old_tr.get(id)?.get(*i)?, sentences.get(id)?.get(*i)?, s))
-                    })
-                    .collect();
-                if let Some(sents) = known.filter(|s| !s.is_empty()) {
-                    new_tr.insert(u.id, sents);
-                }
-            }
-            let _ = library.set_translations(id, mode, lang, &new_tr);
         }
     }
-
     library.save(&new_doc)?;
     move_marks(library, id, old_doc, &new_doc);
     Ok(new_doc)
+}
+
+/// Saves a paper that was fetched or read. If it is here already, its translations and marks go along to
+/// the same sentences, as the text may be another one now.
+pub(crate) fn save_read(library: &Library, doc: &Doc) -> Result<Meta, String> {
+    match library.doc(&doc.id) {
+        Ok(old) => {
+            // Its PDF alone is less than what is here.
+            if !crate::zotero::is_unread(doc) || crate::zotero::is_unread(&old) {
+                replace_text(library, &doc.id, &old, doc.clone())?;
+            }
+            library.meta(&doc.id).ok_or_else(|| "Couldn't find the paper".to_string())
+        }
+        Err(_) => library.save(doc),
+    }
 }
 
 /// Re-downloads the original paper completely fresh from its source (arXiv HTML/PDF or Zotero PDF),
@@ -1321,6 +1327,54 @@ mod tests {
         assert!(cleared_all.freed_bytes > 0);
         assert_eq!(cleared_all.summary.papers.len(), 0);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_papers_keeps_what_is_only_here() {
+        let dir = std::env::temp_dir().join(format!("openpaper-keep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lib = Library::open(dir.join("papers")).unwrap();
+        let paper = |id: &str| Doc {
+            id: id.into(),
+            title: "T".into(),
+            source: "x".into(),
+            blocks: vec![Block::Para { unit: Unit { id: 1, sentences: vec!["Hello.".into()] } }],
+            math: vec![],
+            anchors: Default::default(),
+            reader: 0,
+            pictures: false,
+        };
+        let note = |id: &str, state: &str| {
+            let json = format!(r#"[{{"id":"n","markdown":"mine","dateModified":"2026-12-29","syncState":"{state}"}}]"#);
+            std::fs::write(lib.root().join(format!("{id}.notes.json")), json).unwrap();
+        };
+        let word = crate::translate::GlossaryEntry { term: "layer".into(), translation: "층".into() };
+        for (id, state) in [("arxiv-1", "local"), ("zotero-aaaa1111", "synced")] {
+            lib.save(&paper(id)).unwrap();
+            note(id, state);
+            lib.set_glossary(id, Lang::Ko, &[word.clone()]).unwrap();
+            lib.save_pdf(id, &[7; 5000]).unwrap();
+        }
+        let all = inspect(&lib);
+        assert_eq!(all.papers.len(), 2, "a glossary is not a paper of its own");
+        assert!(all.papers.iter().all(|p| p.doc_bytes > 5000), "the PDF counts");
+        assert_eq!((all.translations_count, all.other_bytes), (0, 0));
+        clear_translations(&lib, None);
+        assert_eq!(lib.glossary("arxiv-1", Lang::Ko).len(), 1);
+
+        let left = clear_all_papers(&lib, true).summary;
+        assert_eq!(left.papers.iter().map(|p| (&p.id[..], p.unsynced_annotations)).collect::<Vec<_>>(), [("arxiv-1", 1)]);
+        assert!(lib.root().join("arxiv-1.notes.json").exists() && lib.glossary("arxiv-1", Lang::Ko).len() == 1);
+        let names: Vec<_> = std::fs::read_dir(lib.root()).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        assert!(names.iter().all(|n| n.starts_with("arxiv-1.")), "{names:?}");
+
+        // Removed by hand: a note Zotero never got stays for when the paper is opened again, but is no paper.
+        lib.remove("arxiv-1").unwrap();
+        lib.set_summary("arxiv-1", Lang::Ko, "too late").unwrap();
+        let names: Vec<_> = std::fs::read_dir(lib.root()).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["arxiv-1.notes.json"]);
+        assert!(inspect(&lib).papers.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

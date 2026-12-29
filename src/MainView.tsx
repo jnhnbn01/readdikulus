@@ -157,14 +157,6 @@ export function MainView({
               }}
               onDelete={async id => {
                 await api.remove(id)
-                setPapers(ps => ps.filter(p => p.id !== id))
-                setRecentIds(prev => prev.filter(x => x !== id))
-                setTabState(prev => ({
-                  ...prev,
-                  tabs: prev.tabs.map(x => (x.docId === id ? { ...x, docId: null, title: '', view: 'zotero' } : x)),
-                }))
-                if (doc?.id === id) setDoc(null)
-                refreshActiveTranslations()
               }}
             />
           )}

@@ -312,7 +312,7 @@ export function useTabs({ notices }: { notices: NoticesState }) {
   }, [tabState])
 
   return {
-    activeTab, askedForPdf, backgroundTabs, closeCurrentTab, closeOtherTabs, closeTab, detachTab, focusZoteroTab,
+    activeTab, askedForPdf, backgroundTabs, closedTabsRef, closeCurrentTab, closeOtherTabs, closeTab, detachTab, focusZoteroTab,
     keepTab, noPdf, openView, paperView, patchTab, pdfNext, pickTab, previewTabsRef, reopenClosedTab, reorderTabs,
     roadmap, setNoPdf, setPaperView, setPreviewTabs, setRoadmapIn, setSplitDocId,
     setSplitOpen, setTabState, setView, showPaper, splitOpen, tab, tabState, tabsRef, togglePin, view, viewRef,

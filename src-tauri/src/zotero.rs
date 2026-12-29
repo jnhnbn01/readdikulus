@@ -2661,13 +2661,11 @@ pub fn add_pdf_to_zotero(
 
     let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
     let doc = builder.finish(doc_id.clone(), &format!("zotero/{safe_name}"));
-    let meta = library.save(&doc)?;
+    let meta = crate::storage::save_read(library, &doc)?;
     if let Some(ref m) = map {
         let _ = library.set_pdf_map(&doc.id, m);
     }
-    if let Ok(pdf_path) = library.pdf_cache_path(&doc.id) {
-        let _ = std::fs::write(pdf_path, bytes);
-    }
+    let _ = library.save_pdf(&doc.id, bytes);
     let zlink = ZoteroLink {
         user_id: user_id.clone(),
         item_key,
@@ -2833,14 +2831,12 @@ pub fn add_arxiv_to_zotero(
     let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
     let old_id = doc.id.clone();
     doc.id = doc_id.clone();
-    let meta = library.save(&doc)?;
+    let meta = crate::storage::save_read(library, &doc)?;
     if let Some(ref m) = pdf_map_opt {
         let _ = library.set_pdf_map(&doc.id, m);
     }
     if let Some(ref bytes) = pdf_bytes {
-        if let Ok(pdf_path) = library.pdf_cache_path(&doc.id) {
-            let _ = std::fs::write(pdf_path, bytes);
-        }
+        let _ = library.save_pdf(&doc.id, bytes);
     }
     let zlink = ZoteroLink {
         user_id: user_id.clone(),
@@ -2930,7 +2926,7 @@ pub fn resolve_pdf_file_for_doc(
                     &link.attachment_key,
                 ) {
                     if looks_like_pdf_bytes(&bytes) {
-                        let _ = std::fs::write(&cache_path, &bytes);
+                        library.save_pdf(doc_id, &bytes)?;
                         return Ok(cache_path);
                     }
                 }
@@ -2964,7 +2960,7 @@ pub fn resolve_pdf_file_for_doc(
                                 &cand.key,
                             ) {
                                 if looks_like_pdf_bytes(&bytes) {
-                                    let _ = std::fs::write(&cache_path, &bytes);
+                                    library.save_pdf(doc_id, &bytes)?;
                                     return Ok(cache_path);
                                 }
                             }
@@ -2992,7 +2988,7 @@ pub fn resolve_pdf_file_for_doc(
                 if resp.status().is_success() {
                     if let Ok(bytes) = resp.bytes() {
                         if looks_like_pdf_bytes(&bytes) {
-                            let _ = std::fs::write(&cache_path, &bytes);
+                            library.save_pdf(doc_id, &bytes)?;
                             return Ok(cache_path);
                         }
                     }
@@ -3782,19 +3778,76 @@ pub fn batch_delete_items(
     Ok(deleted)
 }
 
+/// Moves what belongs to `from` in Zotero to the item `to`: every note, and the PDFs that are marked (all of its
+/// attachments when `to` has none). In the trash with their item they would be lost to the reader.
+fn move_children(http: &reqwest::blocking::Client, user_id: &str, key: &str, from: &str, to: &str) -> Result<(), String> {
+    let items = format!("{}/users/{user_id}/items", api_base());
+    let children = |of: &str, kind: &str| -> Result<Vec<serde_json::Value>, String> {
+        let mut out: Vec<serde_json::Value> = Vec::new();
+        loop {
+            let r = http
+                .get(format!("{items}/{of}/children?itemType={kind}&limit=100&start={}", out.len()))
+                .header("Zotero-API-Version", "3")
+                .header("Zotero-API-Key", key)
+                .header(reqwest::header::ACCEPT_ENCODING, "gzip")
+                .send()
+                .map_err(|_| "Couldn't reach Zotero".to_string())?;
+            let code = r.status().as_u16();
+            let body = read_response_text(r);
+            if !(200..300).contains(&code) {
+                return Err(zotero_error(code, &body));
+            }
+            let page: Vec<serde_json::Value> = serde_json::from_str(&body).map_err(|_| "Couldn't read Zotero items".to_string())?;
+            let last = page.len() < 100;
+            out.extend(page);
+            if last {
+                out.retain(|c| {
+                    let d = &c["data"];
+                    d["itemType"] == kind && d["deleted"] != 1 && d["deleted"] != true
+                });
+                return Ok(out);
+            }
+        }
+    };
+    let bare = children(to, "attachment")?.is_empty();
+    let mut moving = children(from, "note")?;
+    for a in children(from, "attachment")? {
+        let marked = match a["data"]["key"].as_str() {
+            Some(k) if !bare => !fetch_remote_annotations_raw(http, user_id, key, k)?.0.is_empty(),
+            _ => bare,
+        };
+        if marked {
+            moving.push(a);
+        }
+    }
+    let patch = serde_json::json!({ "parentItem": to }).to_string();
+    for child in moving {
+        let Some(k) = child["data"]["key"].as_str().filter(|k| valid_zotero_key(k)) else { continue };
+        let version = child["version"].as_u64().unwrap_or(0);
+        push_change(http, user_id, key, k, version, Some(&patch)).map_err(|e| match e {
+            PushError::Refused(m) | PushError::Stop(m) => m,
+            _ => "Zotero sync conflict".to_string(),
+        })?;
+    }
+    Ok(())
+}
+
 /// Safely merges duplicate Zotero items into `primary_key`:
+/// 0) Moves the duplicates' notes and marked PDFs to `primary_key` in Zotero; nothing is trashed if that fails.
 /// 1) Migrates all local cached doc, translations, summaries, roadmaps, glossaries, annotations,
 ///    and child notes from any duplicate (`zotero-<other>`) into `zotero-<primary_key>` FIRST so
 ///    translations and notes are NEVER wiped.
 /// 2) Updates `primary_key` in Zotero with the unioned metadata/collections/tags (`patch`).
 /// 3) Moves `trash_keys` to Zotero Trash and prunes them immediately from the local disk index.
+///
+/// Also returns the local papers that go on as the primary one.
 pub fn merge_duplicates(
     library: &Library,
     store: &Store,
     primary_key: &str,
     trash_keys: Vec<String>,
     patch: UpdateItemInput,
-) -> Result<ZoteroItem, String> {
+) -> Result<(ZoteroItem, Vec<String>), String> {
     if !valid_zotero_key(primary_key) {
         return Err("Invalid Zotero item key".into());
     }
@@ -3806,14 +3859,19 @@ pub fn merge_duplicates(
         .collect();
 
     let primary_doc_id = format!("zotero-{}", primary_key.to_ascii_lowercase());
+    let (user_id, key, _) = require_auth(store)?;
+    let http = authed_http()?;
+    for tk in &clean_trash {
+        move_children(&http, &user_id, &key, tk, primary_key)?;
+    }
     let mut migrated_any = false;
+    let mut moved = Vec::new();
     for tk in &clean_trash {
         let from_id = format!("zotero-{}", tk.to_ascii_lowercase());
-        if library
-            .migrate_paper_cache(&from_id, &primary_doc_id)
-            .unwrap_or(false)
-        {
-            migrated_any = true;
+        // Only what was handed over whole may be removed below.
+        migrated_any |= library.migrate_paper_cache(&from_id, &primary_doc_id)?;
+        if library.meta(&from_id).is_some() {
+            moved.push(from_id);
         }
     }
 
@@ -3830,10 +3888,10 @@ pub fn merge_duplicates(
     if !clean_trash.is_empty() {
         batch_delete_items(library, store, clean_trash.clone())?;
     }
+    moved.iter().for_each(|id| library.goes_on_as(id, &primary_doc_id));
 
     // Ensure the migrated local paper's ZoteroLink points cleanly to `primary_key`.
     if migrated_any || library.doc(&primary_doc_id).is_ok() {
-        let (user_id, _, _) = require_auth(store)?;
         let existing_link = library.zotero_link(&primary_doc_id);
         let zlink = ZoteroLink {
             user_id,
@@ -3850,7 +3908,7 @@ pub fn merge_duplicates(
         let _ = library.set_zotero_link(&primary_doc_id, &zlink);
     }
 
-    Ok(updated)
+    Ok((updated, moved))
 }
 
 /// Restores a trashed Zotero item (`deleted: 0`) back into the active library.
@@ -4415,7 +4473,7 @@ pub fn open_pdf_first(
         return None;
     }
     if !local {
-        std::fs::write(library.pdf_cache_path(&doc_id).ok()?, &bytes).ok()?;
+        library.save_pdf(&doc_id, &bytes).ok()?;
     }
     let doc = model::Doc {
         id: doc_id,
@@ -4760,7 +4818,7 @@ pub fn import_item_with_progress(
     });
 
     let doc = doc_res?;
-    let meta = library.save(&doc)?;
+    let meta = crate::storage::save_read(library, &doc)?;
     if let Some(ref map) = pdf_map_opt {
         let _ = library.set_pdf_map(&doc.id, map);
     }
@@ -5264,7 +5322,7 @@ fn switch_attachment(
         if local {
             let _ = std::fs::remove_file(&copy);
         } else {
-            std::fs::write(&copy, &bytes).ok()?;
+            library.save_pdf(doc_id, &bytes).ok()?;
         }
         library.set_pdf_map(doc_id, &map).ok()?;
         if let Some(old) = &old {
@@ -6218,6 +6276,7 @@ static NOTES_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Reads the notes, changes them and saves them, with nothing else writing in between.
 fn update_local_notes(library: &Library, doc_id: &str, change: impl FnOnce(&mut Vec<PaperNote>)) -> Result<Vec<PaperNote>, String> {
     let _held = NOTES_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    crate::library::check_readable(&notes_path(library, doc_id))?;
     let before = read_notes(library, doc_id);
     let mut notes = before.clone();
     change(&mut notes);
@@ -6821,6 +6880,11 @@ impl NoteHome {
     }
 }
 
+/// How many notes of the paper are not in Zotero as they are here.
+pub(crate) fn waiting_notes(library: &Library, doc_id: &str) -> usize {
+    read_notes(library, doc_id).iter().filter(|n| n.pending()).count()
+}
+
 /// Papers with notes that wait to be sent, or to be deleted in Zotero.
 fn papers_with_waiting_notes(library: &Library) -> Vec<String> {
     std::fs::read_dir(library.root())
@@ -6828,7 +6892,7 @@ fn papers_with_waiting_notes(library: &Library) -> Vec<String> {
         .flatten()
         .flatten()
         .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".notes.json")?.to_string()))
-        .filter(|id| library.zotero_link(id).is_some() && read_notes(library, id).iter().any(PaperNote::pending))
+        .filter(|id| library.zotero_link(id).is_some() && waiting_notes(library, id) > 0)
         .collect()
 }
 
@@ -6884,7 +6948,7 @@ pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<Pen
     } else {
         done.offline = true;
     }
-    done.waiting = papers_with_waiting_notes(library).iter().map(|id| read_notes(library, id).iter().filter(|n| n.pending()).count()).sum::<usize>()
+    done.waiting = papers_with_waiting_notes(library).iter().map(|id| waiting_notes(library, id)).sum::<usize>()
         + marked(library).len();
     Ok(done)
 }
@@ -7794,6 +7858,95 @@ one <strong>bold</strong>
         // The mark made before the paper was in Zotero goes there with the next sync.
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert!(fake.lock().unwrap().items.iter().any(|i| i["data"]["annotationComment"] == "mine"));
+    }
+
+    fn para(id: u32, text: &str) -> model::Block {
+        model::Block::Para { unit: model::Unit { id, sentences: vec![text.into()] } }
+    }
+
+    fn ko(library: &Library, id: &str) -> HashMap<u32, Vec<String>> {
+        library.translations(id, crate::translate::Mode::Plain, crate::lang::Lang::Ko)
+    }
+
+    fn set_ko(library: &Library, id: &str, all: &[(u32, &str)]) {
+        let all = all.iter().map(|(n, t)| (*n, vec![t.to_string()])).collect();
+        library.set_translations(id, crate::translate::Mode::Plain, crate::lang::Lang::Ko, &all).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_was_read_differently_gives_its_translations_to_the_right_sentences() {
+        let (library, _, _) = synced_library("differently");
+        let mut doc = library.doc(PAPER).unwrap().as_ref().clone();
+        doc.blocks = vec![para(1, "A line only the page has."), para(2, "We assemble features from deeper layers."), para(3, "The end of it.")];
+        library.save(&doc).unwrap();
+        set_ko(&library, PAPER, &[(3, "끝.")]);
+        doc.id = "arxiv-2612.00002".into();
+        doc.blocks = vec![para(1, "We assemble features from deeper layers."), para(2, "The end of it.")];
+        library.save(&doc).unwrap();
+        set_ko(&library, &doc.id, &[(1, "특징을 모은다."), (2, "그 끝.")]);
+        library.set_glossary(&doc.id, crate::lang::Lang::Ko, &[crate::translate::GlossaryEntry { term: "layer".into(), translation: "층".into() }]).unwrap();
+        library.set_summary(&doc.id, crate::lang::Lang::Ko, "요약").unwrap();
+        assert!(library.move_paper(&doc.id, PAPER));
+        let all = ko(&library, PAPER);
+        assert_eq!((all.get(&1), &all[&2][0][..], &all[&3][0][..]), (None, "특징을 모은다.", "끝."));
+        assert_eq!(library.glossary(PAPER, crate::lang::Lang::Ko)[0].translation, "층");
+        assert_eq!(library.summary(PAPER, crate::lang::Lang::Ko).as_deref(), Some("요약"));
+        // What was still being made for the old copy goes to the paper, and leaves nothing behind.
+        library.set_summary(&doc.id, crate::lang::Lang::Es, "late").unwrap();
+        assert_eq!(library.summary(PAPER, crate::lang::Lang::Es).as_deref(), Some("late"));
+        let left = std::fs::read_dir(library.root()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("arxiv-")).count();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn a_copy_of_which_only_the_pdf_is_here_gets_the_text_with_its_translations() {
+        let (library, _, _) = synced_library("unread-copy");
+        let mut doc = library.doc(PAPER).unwrap().as_ref().clone();
+        doc.id = "arxiv-2612.00003".into();
+        library.save(&doc).unwrap();
+        set_ko(&library, &doc.id, &[(1, "특징을 모은다.")]);
+        let unread = model::Doc { id: PAPER.into(), title: "Named in Zotero".into(), source: UNREAD.into(), blocks: vec![], ..doc.clone() };
+        library.save(&unread).unwrap();
+        assert!(library.move_paper(&doc.id, PAPER));
+        let now = library.doc(PAPER).unwrap();
+        assert!(!is_unread(&now) && now.title == "Named in Zotero");
+        assert_eq!(ko(&library, PAPER)[&1], ["특징을 모은다."]);
+    }
+
+    #[test]
+    fn a_paper_read_again_keeps_translations_with_their_sentences() {
+        let (library, _, _) = synced_library("read-again");
+        set_ko(&library, PAPER, &[(1, "특징을 모은다.")]);
+        let mut doc = library.doc(PAPER).unwrap().as_ref().clone();
+        doc.blocks = vec![para(1, "A new first line."), para(2, "We assemble features from deeper layers.")];
+        crate::storage::save_read(&library, &doc).unwrap();
+        assert_eq!(ko(&library, PAPER), HashMap::from([(2, vec!["특징을 모은다.".to_string()])]));
+        // Its PDF alone never takes the place of its text.
+        let unread = model::Doc { source: UNREAD.into(), blocks: vec![], ..doc.clone() };
+        crate::storage::save_read(&library, &unread).unwrap();
+        assert_eq!(library.doc(PAPER).unwrap().blocks.len(), 2);
+    }
+
+    #[test]
+    fn merging_moves_notes_and_marked_pdfs_to_the_item_that_stays() {
+        let (library, store, fake) = with_pdfs("merge", &[("ATTA0001", 0)]);
+        let child = |key: &str, kind: &str, parent: &str| json!({"key": key, "version": 1, "data": {"key": key, "itemType": kind, "parentItem": parent, "linkMode": "imported_file", "contentType": "application/pdf", "filename": "paper.pdf"}});
+        fake.lock().unwrap().items.extend([
+            child("ATTA0002", "attachment", "ITEM0002"),
+            child("ATTA0003", "attachment", "ITEM0002"),
+            child("MARK0002", "annotation", "ATTA0002"),
+            child("N0TE2222", "note", "ITEM0002"),
+        ]);
+        let (user, key, _) = require_auth(&store).unwrap();
+        move_children(&authed_http().unwrap(), &user, &key, "ITEM0002", "ITEM0001").unwrap();
+        let parent = |k: &str| fake.lock().unwrap().items.iter().find(|i| i["key"] == k).unwrap()["data"]["parentItem"].as_str().unwrap().to_string();
+        assert_eq!(["ATTA0002", "ATTA0003", "MARK0002", "N0TE2222"].map(parent), ["ITEM0001", "ITEM0002", "ATTA0002", "ITEM0001"]);
+        // An item without a PDF gets those there are.
+        move_children(&authed_http().unwrap(), &user, &key, "ITEM0002", "ITEM0003").unwrap();
+        assert_eq!(parent("ATTA0003"), "ITEM0003");
+        fake.lock().unwrap().down = true;
+        assert!(move_children(&authed_http().unwrap(), &user, &key, "ITEM0001", "ITEM0003").is_err());
+        drop(library);
     }
 
     #[test]

@@ -1616,5 +1616,7 @@
   "Edit the memo": "Modifier la note",
   "Show more": "Afficher plus",
   "Held here": "Fixé",
-  "As large as the printed page": "Taille réelle d’impression"
+  "As large as the printed page": "Taille réelle d’impression",
+  "Keep on top": "Garder au premier plan",
+  "Couldn't read what was saved before": "Impossible de lire ce qui a été enregistré auparavant"
 }

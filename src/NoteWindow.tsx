@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { api } from './api'
-import { inTauri, NOTE_WINDOW, nativeMenu } from './appWindow'
+import { NOTE_WINDOW } from './appWindow'
 import { NotesPanel, storeOpenNotes } from './Notes'
 import { noteTarget } from './noteTarget'
 import { beNoteWindow } from './noteWindows'
-import { initialTheme } from './theme'
+import { useOwnWindow } from './ownWindow'
 import { usePaperNotes } from './usePaperNotes'
 
 const note = NOTE_WINDOW ?? { docId: '', noteId: null, title: '' }
@@ -56,21 +55,8 @@ export function NoteWindow() {
     })
     return () => void off.then(un => un()).catch(() => {})
   }, [])
-  useEffect(() => {
-    if (inTauri) void api.setWindowAppearance(initialTheme() === 'dark').catch(() => {})
-    const close = () => void storeOpenNotes().finally(() => void getCurrentWindow().close().catch(() => {}))
-    if (!nativeMenu) return
-    // ⌘W and ⌘Z are the menu's.
-    const off = listen<string>(
-      'menu',
-      e => {
-        if (e.payload === 'close-tab') close()
-        else if (e.payload === 'undo') document.execCommand('undo')
-      },
-      { target: getCurrentWindow().label }
-    )
-    return () => void off.then(un => un()).catch(() => {})
-  }, [])
+  // What was written is saved first; if that fails, the note stays open and says so.
+  useOwnWindow(() => void storeOpenNotes().then(saved => { if (saved.every(Boolean)) void getCurrentWindow().close().catch(() => {}) }))
 
   return (
     <div className="note-window">
