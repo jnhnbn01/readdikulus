@@ -1,4 +1,5 @@
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect } from 'react'
 import { nativeMenu } from './appWindow'
 import { matches } from './keymap'
@@ -169,7 +170,7 @@ export function useAppShortcuts({
           void undoAnnotationRef.current()
         }
       }
-    })
+    }, { target: getCurrentWindow().label })
       .then(un => (gone ? un() : (stop = un)))
       .catch(() => {})
     return () => {

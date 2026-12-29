@@ -4,6 +4,7 @@ import { AppDialogs } from './AppDialogs'
 import { FloatingAssistant, SelectionAsk } from './Assistant'
 import { BottomPanel } from './BottomPanel'
 import { Glyph } from './Glyph'
+import { FloatingPieces } from './FloatingPieces'
 import { MainView } from './MainView'
 import { modelLogo } from './Model'
 import { PaperDock } from './PaperDock'
@@ -19,6 +20,7 @@ import { api } from './api'
 import { DETACHED, inTauri } from './appWindow'
 import { t, useT } from './i18n'
 import { setLibraryMode } from './libraryMode'
+import { setNotePaper } from './noteTarget'
 import { initialTheme } from './theme'
 import { useAnnotations } from './useAnnotations'
 import { useAppShortcuts } from './useAppShortcuts'
@@ -73,10 +75,10 @@ export function App() {
   useAppShortcuts({ tabs, paper, split, assist, sides, dialogs, marks, dock, opener, workspace })
   const { annUndoToast } = notices
   const { papers } = library
-  const { setPaperView, setView, tab, tabState, view } = tabs
+  const { setPaperView, setView, showPaper, tab, tabState, view } = tabs
   const { lang } = language
   const { activeTranslations, crumbPath, doc, jumpToBlock, outline, refreshActiveTranslations, setJumpTo, shownDoc, status } = paper
-  const { inSplit, secondary } = split
+  const { inSplit, secondary, setSplitPdf } = split
   const { assistant } = assist
   const { app, codeLinked, rightPanelsW, rightShown, sideHidden, sideWNow } = sides
   const { askLlm, llm } = models
@@ -95,6 +97,9 @@ export function App() {
     if (!inTauri) return
     void api.setWindowAppearance(initialTheme() === 'dark').catch(() => {})
   }, [])
+
+  const paperOpen = view === 'doc' ? (doc?.id ?? null) : null
+  useEffect(() => setNotePaper(paperOpen), [paperOpen])
 
   return (
     <div
@@ -140,6 +145,7 @@ export function App() {
         dialogs={dialogs}
         zotero={zotero}
         marks={marks}
+        besidePages={split.inPdf || split.pdfPane.left || split.pdfPane.right}
       />
 
       <div className="main-col">
@@ -265,6 +271,19 @@ export function App() {
         </div>
       )}
       <PatchNotes />
+      <FloatingPieces
+        shown={[paperOpen, inSplit ? secondary.docId : null].filter(id => id !== null)}
+        open={tabState.tabs.flatMap(x => [x.docId, x.splitDocId ?? null]).filter(id => id !== null)}
+        main={paperOpen}
+        onGoTo={from => {
+          // A part cut from a page is a place in the PDF.
+          if (from.startsWith('area:')) {
+            setPaperView('pdf')
+            setSplitPdf(prev => ({ ...prev, left: true }))
+          } else showPaper()
+          setJumpTo(prev => ({ id: from, seq: (prev?.seq ?? 0) + 1 }))
+        }}
+      />
       <TranslationProgressPopup
         jobs={activeTranslations}
         activeDocId={view === 'doc' ? (doc?.id ?? null) : null}

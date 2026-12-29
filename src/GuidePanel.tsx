@@ -30,7 +30,7 @@ export function Making({ text, onStop }: { text: string; onStop: () => void }) {
 }
 
 /**
- * The reading guide beside the paper: its key sentences by role with the table or figure that backs
+ * Auto Highlight beside the paper: its key sentences by role with the table or figure that backs
  * each, and its symbols and abbreviations. Everything goes to the sentence it comes from.
  */
 export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump: (target: string) => void }) {
@@ -53,11 +53,11 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
           <Making text={t('Reading the paper…')} onStop={stop} />
         ) : (
           <div className="gd-empty">
-            <h3>{t('Read the sentences that carry the paper')}</h3>
+            <h3>{t('Start with the key sentences of the paper')}</h3>
             <p>{t('The AI reads the whole paper once, then marks its problem, key idea, method, results and limitations right in the text, with the table or figure behind each result and what every symbol means.')}</p>
             {error && <p className="gd-error">{error}</p>}
             <button type="button" className="ui-btn primary" onClick={make}>
-              {t('Make a reading guide')}
+              {t('Start Auto Highlight')}
             </button>
           </div>
         )}
@@ -110,7 +110,7 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
         <button type="button" className={`ann-card-icon-btn${marks ? ' on' : ''}`} aria-pressed={marks} onClick={() => setGuideMarks(!marks)} title={t('Mark in the paper')} aria-label={t('Mark in the paper')}>
           <Glyph name="marker" size={14} />
         </button>
-        <button type="button" className="ann-card-icon-btn" disabled={!!making} onClick={make} title={t('Make the guide again')} aria-label={t('Make the guide again')}>
+        <button type="button" className="ann-card-icon-btn" disabled={!!making} onClick={make} title={t('Run Auto Highlight again')} aria-label={t('Run Auto Highlight again')}>
           <RefreshMiniIcon size={13} />
         </button>
       </div>

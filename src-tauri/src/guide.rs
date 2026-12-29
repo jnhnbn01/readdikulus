@@ -1,4 +1,4 @@
-//! The reading guide: the sentences that carry a paper (its problem, idea, method, results and
+//! Auto Highlight (called the guide here): the sentences that carry a paper (its problem, idea, method, results and
 //! limits), the table or figure behind each result, and what its symbols and abbreviations mean.
 //! The model picks sentences by number, so everything in the guide points at the paper's own words.
 
@@ -160,12 +160,12 @@ pub fn make(backend: &crate::llm::Backend, doc: &Doc, lang: Lang, cancel: &Atomi
     let all = sentences(doc);
     let (text, shown) = numbered(doc, &all);
     if shown < 5 {
-        return Err("This paper has too little text for a reading guide".into());
+        return Err("This paper has too little text for Auto Highlight".into());
     }
     let input = serde_json::json!({ "title": doc.title, "sentences": text }).to_string();
     let headings = doc.heading_ids().iter().map(|id| id.to_string()).collect();
     let reply = backend.complete(&prompt(lang), &input, cancel)?;
-    read_reply(&reply, &all, shown, &headings).ok_or_else(|| "The guide came back in the wrong format. Try again".into())
+    read_reply(&reply, &all, shown, &headings).ok_or_else(|| "Auto Highlight came back in the wrong format. Try again".into())
 }
 
 /// Looks passages up in the paper as it is now: by place, or by their words when they moved.

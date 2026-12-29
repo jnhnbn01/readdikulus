@@ -26,9 +26,11 @@
 .pdfViewer .page:focus, .pdfViewer .page:focus-visible { outline: none; }
 .pdf-progress { position: absolute; inset: 0 0 auto; z-index: 9; height: 2px; background: var(--accent); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
 
-/* Page and zoom, at the top right of the PDF. As see-through as the dock (Settings), and blurred for the same reason. */
-.pdf-hud { position: absolute; top: 8px; right: 16px; z-index: 8; display: flex; align-items: center; gap: 2px; padding: 2px 3px 2px 8px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); color: var(--muted); }
+/* Page and zoom, at the top left of the PDF. As see-through as the dock (Settings), and blurred for the same reason. */
+.pdf-hud { position: absolute; top: 8px; left: 16px; z-index: 8; display: flex; align-items: center; gap: 2px; padding: 2px 3px 2px 8px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); color: var(--muted); }
 :root.glass .pdf-hud { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
+/* Clear of the window buttons, which lie over the page in focus mode. */
+:root.mac .app.zen .pdf-hud { left: 84px; }
 .pdf-hud-sep { flex: none; width: 1px; height: 12px; margin: 0 2px 0 5px; background: var(--line-2); }
 .dock-pdf { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--muted); }
 .dock-pdf:empty, .dock-pdf:empty + .dock-sep { display: none; }
@@ -39,7 +41,13 @@
 .pdf-zoom { flex: none; display: inline-flex; align-items: center; }
 .pdf-zoom button { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: none; font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .pdf-zoom button:hover { background: var(--hover); color: var(--text); }
-.pdf-zoom .pdf-zoom-value { min-width: 38px; padding: 0 2px; }
+.pdf-zoom .pdf-zoom-value { min-width: 34px; padding: 0 1px 0 4px; }
+.pdf-zoom-steps { display: inline-flex; flex-direction: column; margin-right: 3px; }
+.pdf-zoom .pdf-zoom-steps button { min-width: 16px; width: 16px; height: 11px; border-radius: 3px; color: var(--muted); }
+.pdf-zoom .pdf-zoom-steps button:hover { color: var(--text); }
+.pdf-zoom-steps svg { width: 9px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.pdf-zoom .pdf-print { min-width: 28px; }
+.pdf-zoom .pdf-print.on { background: var(--press); color: var(--text); }
 .pdf-spread { flex: none; display: grid; place-items: center; width: 26px; height: 22px; margin-left: -2px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-2); }
 .pdf-spread svg { width: 15px; height: 13px; }
 .pdf-spread:hover { background: var(--hover); color: var(--text); }
@@ -117,6 +125,8 @@
 .rd-area { --out: 1px; } .rd-text { --out: calc(4 * var(--u)); }
 .rd-sketch { border: 1.5px solid var(--c); border-radius: 2px; background: color-mix(in srgb, var(--c) 12%, transparent); }
 .rd-sketch.text { border-style: dashed; background: none; }
+/* A part being cut out: the rest of the page is dimmed. */
+.rd-sketch.cut { border: 1.5px solid #fff; border-radius: 0; background: none; box-shadow: 0 0 0 1px rgb(0 0 0 / .45), 0 0 0 200vmax rgb(20 24 34 / .32); }
 /* A box is about to be put on a page: what is on it stays out of the way. */
 .pdf-scroll.placing .page { cursor: crosshair; }
 .pdf-scroll.marking .page { cursor: text; }
@@ -163,9 +173,57 @@
 .hp-crop { display: grid; place-items: center; min-height: 80px; padding: 8px; overflow: auto; background: #fff; }
 .hp-crop img { display: block; max-width: 100%; height: auto; }
 
+/* Memos beside the pages, and small marks at the page's edge where there is no room for them. */
+.memo { inset: 0; }
+.memo-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.memo-line path { fill: none; stroke: var(--c); stroke-width: 1; stroke-opacity: .55; }
+.memo-card { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; padding: 6px 9px; border-radius: var(--r-1); border-left: 3px solid var(--c); background: var(--paper); box-shadow: var(--shadow-1); pointer-events: auto; -webkit-user-select: none; user-select: none; }
+.memo.left .memo-card { right: calc(100% + 13px); }
+.memo.right .memo-card { left: calc(100% + 13px); }
+.memo-card:hover { box-shadow: var(--shadow); }
+.memo:hover { z-index: 1; }
+.memo-text { width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-2); line-height: 1.5; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); cursor: pointer; }
+.memo-text.folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.memo-more { margin-top: 2px; padding: 0; border: 0; background: none; font-size: var(--fs-1); color: var(--muted); cursor: pointer; }
+.memo-more:hover { color: var(--text); }
+.memo.small .memo-card { padding: 0; border: 0; border-radius: 4px; background: var(--c); box-shadow: 0 1px 2px rgb(0 0 0 / .22); }
+.memo.small.left .memo-card { right: auto; left: 2px; }
+.memo.small.right .memo-card { left: auto; right: 2px; }
+.memo.small .memo-text { display: grid; place-items: center; width: 17px; height: 17px; color: rgb(0 0 0 / .68); }
+.memo.small svg { width: 13px; height: 13px; }
+
+/* Anchor View: the left side is held where it is, the right one moves. */
+.anchor-stage, .anchor-stage > .anchor-pane { display: contents; }
+.anchor-stage.on { position: relative; display: flex; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); overflow: hidden; }
+.anchor-stage.on > .anchor-pane { position: relative; display: block; min-width: 0; height: 100%; }
+.anchor-stage.on .pdf-viewer { height: 100%; }
+.anchor-stage.on > .split-left-col::after { content: ''; position: absolute; inset: 0; z-index: 10; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
+.pdf-scroll.held { overflow: hidden; }
+.pdf-hud.pdf-held { gap: 5px; padding: 4px 11px 4px 8px; font-weight: 600; color: var(--accent); }
+.jump-back-bar.anchor-bar { position: absolute; left: 0; right: 0; bottom: 78px; gap: 6px; }
+.jump-back-btn.anchor-stay { justify-content: center; width: 32px; padding: 0; }
+.pdf-stage .jump-back-bar.roaming { bottom: 120px; }
+
+/* A piece of the paper held over it. */
+.float-piece { position: fixed; z-index: 36; display: flex; flex-direction: column; max-height: calc(100vh - 24px); overflow: hidden; border-radius: var(--r-2); outline: none; background: var(--paper); box-shadow: var(--shadow); animation: pop-in .12s var(--ease-out); }
+.float-head { flex: none; display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 5px 0 11px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.float-head:active { cursor: grabbing; }
+.float-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.float-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #fff; }
+.float-body > img { display: block; box-sizing: border-box; width: 100%; height: auto; padding: 4px 10px 12px; }
+.float-body:has(> .float-html) { padding: 6px 12px 12px; background: none; font-size: var(--fs-3); line-height: 1.5; }
+.float-html a { pointer-events: none; }
+.float-html .wide-figure { margin: 0; }
+.float-html img { max-width: 100%; }
+.float-html .row, .float-html .row :is(.tr, .en) { display: block; }
+.float-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: ew-resize; touch-action: none; }
+.float-grip::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; opacity: .6; }
+
 /* Dark theme, unless the paper is kept light: the page is inverted, and marks lighten instead of darken. */
 :root[data-theme='dark']:not([data-reader-light='1']) .pdfViewer .page { background: #1d1e22; box-shadow: 0 0 0 .5px rgba(226, 233, 250, .08); }
 :root[data-theme='dark']:not([data-reader-light='1']) .pdfViewer .canvasWrapper canvas { filter: invert(.885) hue-rotate(180deg); }
+:root[data-theme='dark']:not([data-reader-light='1']) .float-body.paper { background: #1d1e22; }
+:root[data-theme='dark']:not([data-reader-light='1']) .float-body.paper > img { filter: invert(.885) hue-rotate(180deg); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-under { mix-blend-mode: normal; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hl { background: color-mix(in srgb, var(--c) 34%, transparent); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #86a8ff 24%, transparent); }

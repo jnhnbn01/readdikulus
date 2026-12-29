@@ -10,7 +10,7 @@ type Line = { el: HTMLElement; left: number; top: number; right: number; bottom:
 type Column = { left: number; right: number }
 
 const NOT_TEXT =
-  'input, textarea, select, button, [contenteditable]:not([contenteditable="false"]), [draggable="true"], [role="separator"], [role="slider"], img, video, canvas'
+  'input, textarea, select, button, [contenteditable]:not([contenteditable="false"]), [draggable="true"], [role="separator"], [role="slider"], .memo-card, img, video, canvas'
 
 /** The pane that scrolls what is under the pointer. */
 function paneOf(from: Element): HTMLElement | null {
@@ -232,7 +232,8 @@ export function selectByDragging() {
       raf = 0
       const r = pane.getBoundingClientRect()
       const out = y < r.top ? y - r.top : y > r.bottom ? y - r.bottom : 0
-      if (!out) return
+      // The held side of Anchor View stays where it is.
+      if (!out || pane.classList.contains('held')) return
       const before = pane.scrollTop
       pane.scrollTop += Math.sign(out) * Math.min(24, 3 + Math.abs(out) / 6)
       if (pane.scrollTop === before) return

@@ -165,6 +165,8 @@ pub struct Library {
     write: Mutex<()>,
     /// Papers read lately, the last used at the end.
     docs: Mutex<Vec<KeptDoc>>,
+    /// Opened copies that became Zotero papers while the app runs: what a window still saves for one goes to the other.
+    moved: Mutex<HashMap<String, String>>,
 }
 
 struct KeptDoc {
@@ -300,6 +302,7 @@ impl Library {
             root,
             write: Mutex::new(()),
             docs: Mutex::new(Vec::new()),
+            moved: Mutex::default(),
         })
     }
 
@@ -1026,7 +1029,16 @@ impl Library {
             return false;
         }
         let _ = std::fs::remove_file(self.root.join(format!("{from_id}.notes.json")));
+        self.moved.lock().unwrap().insert(from_id.to_string(), to_id.to_string());
         true
+    }
+
+    /// The paper `id` goes on as, after [`Self::move_paper`]; `id` itself while it is here.
+    pub fn current_id(&self, id: &str) -> String {
+        if self.meta(id).is_some() {
+            return id.to_string();
+        }
+        self.moved.lock().unwrap().get(id).cloned().unwrap_or_else(|| id.to_string())
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {

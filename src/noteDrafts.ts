@@ -26,7 +26,7 @@ export const noteDrafts = {
   /** Saves the drafts that earlier runs left. Returns their papers. */
   async recover(): Promise<string[]> {
     const papers: string[] = []
-    if ('__READDIKULUS_DETACHED__' in window) return papers
+    if ('__READDIKULUS_DETACHED__' in window || '__READDIKULUS_NOTE__' in window) return papers
     const open = ((await navigator.locks?.query())?.held ?? []).map(l => l.name ?? '').filter(n => n.startsWith(KEY))
     for (const key of Object.keys(localStorage).filter(k => k.startsWith(KEY) && !k.startsWith(KEY + own) && !open.some(n => k.startsWith(n + '.')))) {
       try {

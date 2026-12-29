@@ -15,7 +15,7 @@ import { CheckIcon, CloseIcon, ExternalIcon } from './Icons'
 import { pictureToPng } from './pdfCrop'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
-import { askAboutBlock, BlockCopy, blockForNote, blockTools, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
+import { askAboutBlock, BlockCopy, blockForNote, blockTools, holdBlock, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
 import { HoverPreview } from './HoverPreview'
 import { TextMarks, usePaperMarks } from './PaperMarks'
 import { GlossaryTerms } from './GlossaryTerms'
@@ -484,6 +484,7 @@ const BlockView = memo(function BlockView({
           <SideTools block={block} blockIndex={blockIndex} math={math} />
           <BlockCopy
             title={t('Copy equation')}
+            hold={holdBlock(paperId, blockIndex, block)}
             options={equationCopies([block], paperId ? { docId: paperId, indices: [blockIndex] } : null)}
             code={paperId ? { docId: paperId, index: blockIndex } : null}
             note={() => blockForNote([block], math, paperId ? { docId: paperId, indices: [blockIndex] } : null, () => Promise.all(equationPictures([block]).map(pictureToPng)))}
@@ -505,6 +506,7 @@ const BlockView = memo(function BlockView({
           <SideTools block={block} blockIndex={blockIndex} math={math} />
           <BlockCopy
             title={t('Figure')}
+            hold={holdBlock(paperId, blockIndex, block)}
             note={() => blockForNote([block], math, null, () => Promise.all(block.images.map(pictureToPng)))}
             // One in several pieces is copied piece by piece, enlarged.
             options={
@@ -583,6 +585,7 @@ const BlockView = memo(function BlockView({
           {!isLinkIconTable && !hasImages && (
             <BlockCopy
               title={t('Copy table')}
+              hold={holdBlock(paperId, blockIndex, block)}
               note={() => blockForNote([block], math, null, async () => [])}
               options={[
                 { label: 'LaTeX', text: () => tableToLatex(block.rows, math, block.caption?.sentences.join(' ')) },

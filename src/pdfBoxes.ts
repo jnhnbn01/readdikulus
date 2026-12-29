@@ -11,6 +11,8 @@ import { readPdfSelection } from './pdfLink'
 import { fitText, MAX_WIDTH, pulled, resized, roundRect, TEXT_SIZE, textSizeAfter } from './textBox'
 
 export type BoxKind = 'text' | 'image'
+/** `cut`: a part of a page is held over the paper, as a screenshot is taken. Nothing is saved. */
+export type PdfTool = MarkTool | 'cut'
 type Viewport = {
   width: number
   height: number
@@ -35,7 +37,7 @@ const NEW = 'new-box'
 /** Pressed and let go within this many pixels, it was a click. */
 const STILL = 4
 
-const isPen = (tool: MarkTool | null): tool is 'highlight' | 'underline' => tool === 'highlight' || tool === 'underline'
+const isPen = (tool: PdfTool | null): tool is 'highlight' | 'underline' => tool === 'highlight' || tool === 'underline'
 const isBox = (a: Annotation) => a.annotationType === 'text' || a.annotationType === 'image'
 const named = (a: Annotation, id: string | null) => !!id && (a.id === id || a.localId === id)
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi))
@@ -56,8 +58,11 @@ export function usePdfBoxes(o: {
   onCreate: (input: CreateAnnotationInput) => Promise<Annotation | undefined>
   onUpdate: (id: string, patch: UpdateAnnotationInput) => Promise<void> | void
   onDelete: (id: string) => Promise<void> | void
+  onCut: (pageIndex: number, rect: Rect) => void
+  /** Two views of one paper have the same tool in hand. */
+  shared?: { tool: PdfTool | null; set: (tool: PdfTool | null) => void }
 }) {
-  const [tool, setToolState] = useState<MarkTool | null>(null)
+  const [tool, setToolState] = useState<PdfTool | null>(null)
   const toolRef = useRef(tool)
   toolRef.current = tool
   const now = useRef(o)
@@ -334,7 +339,7 @@ export function usePdfBoxes(o: {
   )
 
   const setTool = useCallback(
-    (kind: MarkTool | null) => {
+    (kind: PdfTool | null) => {
       finish()
       now.current.closeCard()
       select(null)
@@ -348,6 +353,16 @@ export function usePdfBoxes(o: {
     on?.toggle('placing', !!tool)
     on?.toggle('marking', isPen(tool))
   }, [tool, o.ready])
+
+  const { shared } = o
+  useEffect(() => {
+    if (shared && shared.tool !== toolRef.current) setTool(shared.tool)
+    // Only when the other view changed it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared?.tool, !!shared])
+  useEffect(() => {
+    if (now.current.shared && now.current.shared.tool !== tool) now.current.shared.set(tool)
+  }, [tool])
 
   // ---- The pointer ----
   useEffect(() => {
@@ -445,7 +460,7 @@ export function usePdfBoxes(o: {
         const g = now.current.layer(pageIndex, true, 'draft')
         const sketch = document.createElement('div')
         sketch.className = `rd-sketch ${kind}`
-        sketch.style.setProperty('--c', lastColor(kind))
+        if (kind !== 'cut') sketch.style.setProperty('--c', lastColor(kind))
         let x1 = x0
         let y1 = y0
         follow(
@@ -462,11 +477,12 @@ export function usePdfBoxes(o: {
             if (!toolRef.current) return
             swallow.current = true
             const vp = v.viewport
-            if (kind === 'image') {
+            if (kind === 'image' || kind === 'cut') {
               const rect = roundRect(corners(vp, x0, y0, x1, y1))
               // Too small to be meant.
               if (!moved || rect[2] - rect[0] < MIN_AREA || rect[3] - rect[1] < MIN_AREA) return
               setToolState(null)
+              if (kind === 'cut') return now.current.onCut(pageIndex, rect)
               void create(make('image', { pageIndex, rects: [rect] })).then(made => {
                 if (!made) return
                 select(made.id)

@@ -108,7 +108,7 @@ export function CommandPalette({
       { id: 'graph', label: t('Citation lineage graph'), sub: t('Explore library citation connections') },
       { id: 'quick-open', label: t('Quick open: tabs and papers'), sub: shortcutFor('quickOpen') },
       { id: 'go-symbol', label: t('Go to section, figure, table or equation'), sub: shortcutFor('goToSymbol') },
-      { id: 'guide', label: t('Reading guide'), sub: t('Key sentences, evidence and symbols') },
+      { id: 'guide', label: t('Auto Highlight'), sub: t('Key sentences, evidence and symbols') },
       { id: 'code', label: t('Paper and code'), sub: t('The lines that carry out each equation') },
       { id: 'zen', label: t('Toggle focus mode'), sub: shortcutFor('toggleZen') },
       { id: 'bottom-panel', label: t('Toggle bottom panel (problems, tasks, activity)'), sub: shortcutFor('toggleBottomPanel') },

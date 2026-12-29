@@ -17,6 +17,13 @@ readdikulus/
 │   │                           # The main area, one paper or two side by side, the panel beside it and its dock
 │   ├── Reader.tsx              # Side-by-side original/translation reader, hover sync, citation jumps
 │   ├── PdfViewer.tsx           # PDF view (pdf.js): selection, links, block tools, sentence linking
+│   │                           # Also Anchor View: a held and a free viewer of one paper (see useSplitView)
+│   ├── printSize.ts / marginNotes.ts
+│   │                           # Zoom at the printed size; memos of annotations beside the pages
+│   ├── FloatingPieces.tsx / floatPieces.ts
+│   │                           # Figures, tables, equations and cut-out areas held over the paper
+│   ├── NoteWindow.tsx / noteWindows.ts
+│   │                           # A note in a window of its own, and what the windows tell each other
 │   ├── TranslationPanel.tsx    # Translation beside the PDF, linked sentence by sentence
 │   ├── Assistant.tsx           # Selection popup, quick gloss, summary, dock ⇄ chat-bar morph
 │   ├── Zotero.tsx              # Collections tree, library list, item editor, trash, settings
@@ -46,7 +53,7 @@ readdikulus/
 │   │   ├── pdf.rs / layout.rs  # PDF structure parser: character positions first, PDFKit as fallback
 │   │   ├── pdfkit.rs / pdfkit_macos.m
 │   │   │                       # Apple PDFKit + CoreGraphics extraction, page rendering
-│   │   ├── guide.rs            # Reading guide: key sentences, evidence, symbols
+│   │   ├── guide.rs            # Auto Highlight: key sentences, evidence, symbols
 │   │   ├── codelink.rs         # Links the paper's method and settings to lines of its GitHub repository
 │   │   ├── coderepo.rs         # Downloads a repository and reads it: files, functions, settings, search
 │   │   ├── refcard.rs          # Card of a cited paper (OpenAlex)

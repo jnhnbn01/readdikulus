@@ -22,7 +22,7 @@ const ROLES: { id: RoleOrMain; name: string; sub: string; icon: GlyphName }[] = 
   { id: '', name: 'Default', sub: 'Used for everything without a model of its own.', icon: 'cards' },
   { id: 'ask', name: 'Questions', sub: 'The AI chat, notes made from answers, and explanations of selected text.', icon: 'spark' },
   { id: 'translate', name: 'Translation', sub: 'Paper translation and the glossary.', icon: 'translate' },
-  { id: 'guide', name: 'Guide and roadmap', sub: 'The reading guide, roadmaps and summaries.', icon: 'guide' },
+  { id: 'guide', name: 'Auto Highlight and roadmap', sub: 'Auto Highlight, roadmaps and summaries.', icon: 'guide' },
   { id: 'code', name: 'Code', sub: "Finding a paper's code and linking it to the text.", icon: 'code' },
   { id: 'research', name: 'Research', sub: 'The AI finder, comparisons and surveys.', icon: 'search' },
 ]

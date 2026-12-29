@@ -692,7 +692,7 @@ export const api = {
   zoteroMergeDuplicates: (primaryKey: string, trashKeys: string[], patch: ZoteroUpdateItemInput) =>
     invoke<ZoteroItem>('zotero_merge_duplicates', { primaryKey, trashKeys, patch }),
   zoteroAddExistingDoc: (docId: string, collections: string[]) =>
-    invoke<{ meta: Meta; item: ZoteroItem }>('zotero_add_existing_doc', { docId, collections }),
+    invoke<{ meta: Meta; /** Null when Zotero couldn't be asked for it. */ item: ZoteroItem | null }>('zotero_add_existing_doc', { docId, collections }),
   zoteroBatchModify: (input: ZoteroBatchModifyInput) =>
     invoke<ZoteroItem[]>('zotero_batch_modify', {
       input: {
@@ -861,6 +861,10 @@ export const api = {
   settingsBackupImport: (json: string) =>
     invoke<Record<string, unknown>>('settings_backup_import', { json }),
   diagnosticsReport: () => invoke<string>('diagnostics_report'),
+  openNoteWindow: (docId: string, noteId: string | null, title: string) => invoke<void>('open_note_window', { docId, noteId, title }),
+  focusWindow: () => invoke<void>('focus_window'),
+  /** Points per inch of this window's screen; null when it isn't known. */
+  screenPpi: () => invoke<number | null>('screen_ppi'),
   setWindowAppearance: (dark: boolean) => invoke<void>('set_window_appearance', { dark }),
   // Agent Prompt Harnesses (per-language Markdown files revised via connected AI agent)
   promptsList: (lang: Lang) => invoke<PromptDoc[]>('prompts_list', { lang }),

@@ -2868,7 +2868,7 @@ pub fn add_existing_doc_to_zotero(
     store: &Store,
     doc_id: &str,
     collections: &[String],
-) -> Result<(Added, ZoteroItem), String> {
+) -> Result<Added, String> {
     let doc = library.doc(doc_id)?;
     let arxiv_id = doc_id
         .strip_prefix("arxiv-")
@@ -2885,18 +2885,13 @@ pub fn add_existing_doc_to_zotero(
     if library.move_paper(doc_id, &added.meta.id) {
         added.moved.push(doc_id.to_string());
     }
-    let items = list_all_items(store, true)?;
-    let key = added
-        .meta
-        .id
-        .strip_prefix("zotero-")
-        .unwrap_or("")
-        .to_ascii_uppercase();
-    let item = items
-        .into_iter()
-        .find(|it| it.key.eq_ignore_ascii_case(&key))
-        .ok_or_else(|| "Saved to Zotero, but couldn't reload the Zotero item".to_string())?;
-    Ok((added, item))
+    Ok(added)
+}
+
+/// The Zotero item of a paper just added, as the library lists it. `None` when Zotero can't be asked now.
+pub fn item_of(store: &Store, doc_id: &str) -> Option<ZoteroItem> {
+    let key = doc_id.strip_prefix("zotero-")?;
+    list_all_items(store, true).ok()?.into_iter().find(|it| it.key.eq_ignore_ascii_case(key))
 }
 
 /// Resolves the original PDF file path on disk for `doc_id`, fetching & caching it from local
@@ -7789,6 +7784,8 @@ one <strong>bold</strong>
 
         assert!(library.move_paper(&doc.id, PAPER));
         assert!(library.meta(&doc.id).is_none() && library.annotations(&doc.id).is_empty());
+        // A note still being written under the old ID is saved with the paper.
+        assert_eq!((library.current_id(&doc.id).as_str(), library.current_id(PAPER).as_str()), (PAPER, PAPER));
         assert!(library.meta(PAPER).unwrap().read);
         assert_eq!(library.translations(PAPER, Mode::Plain, Lang::Ko)[&1], ["특징을 모은다."]);
         assert_eq!(read_notes(&library, PAPER)[0].markdown, "my note");

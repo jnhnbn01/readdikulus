@@ -71,6 +71,7 @@ export function SideBar({
   dialogs,
   zotero,
   marks,
+  besidePages,
 }: {
   notices: NoticesState
   library: PapersState
@@ -80,6 +81,8 @@ export function SideBar({
   dialogs: DialogsState
   zotero: ZoteroLibraryState
   marks: AnnotationsState
+  /** A PDF is on screen, beside whose pages memos can be shown. */
+  besidePages: boolean
 }) {
   const { annSyncError, annSyncNotice, annSyncing } = notices
   const { refreshList, setPapers, setRecentIds } = library
@@ -116,6 +119,7 @@ export function SideBar({
               <AnnotationsPanel
                 docId={doc.id}
                 tab={sideTab === 'info' ? 'info' : 'annotations'}
+                besidePages={besidePages}
                 annotations={annotations}
                 docTitle={doc.title}
                 docSource={doc.source}
@@ -150,11 +154,8 @@ export function SideBar({
                   setZoteroRefresh(n => n + 1)
                 }}
                 onSaveDocToZotero={async cols => {
-                  const res = await api.zoteroAddExistingDoc(doc.id, cols)
-                  setAllZoteroItems(prev => {
-                    const has = prev.some(it => it.key === res.item.key)
-                    return has ? prev.map(it => (it.key === res.item.key ? res.item : it)) : [res.item, ...prev]
-                  })
+                  const { item } = await api.zoteroAddExistingDoc(doc.id, cols)
+                  if (item) setAllZoteroItems(prev => (prev.some(it => it.key === item.key) ? prev.map(it => (it.key === item.key ? item : it)) : [item, ...prev]))
                   await refreshList()
                   setZoteroRefresh(n => n + 1)
                 }}

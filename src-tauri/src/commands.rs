@@ -1555,7 +1555,7 @@ pub async fn zotero_merge_duplicates(
 #[serde(rename_all = "camelCase")]
 pub struct ZoteroSavedDoc {
     pub meta: Meta,
-    pub item: zotero::ZoteroItem,
+    pub item: Option<zotero::ZoteroItem>,
 }
 
 #[tauri::command]
@@ -1567,9 +1567,10 @@ pub async fn zotero_add_existing_doc(
 ) -> Result<ZoteroSavedDoc, String> {
     let state = state.inner().clone();
     blocking(move || {
-        let (added, item) =
-            zotero::add_existing_doc_to_zotero(&state.library, &state.zotero, &doc_id, &collections)?;
+        let added = zotero::add_existing_doc_to_zotero(&state.library, &state.zotero, &doc_id, &collections)?;
+        // At once: the opened copy is gone, and asking Zotero for its items can take long or fail.
         paper_moved(&app, &state, &added);
+        let item = zotero::item_of(&state.zotero, &added.meta.id);
         Ok(ZoteroSavedDoc { meta: added.meta, item })
     })
     .await
@@ -2108,14 +2109,14 @@ pub async fn paper_notes_list(
     doc_id: String,
 ) -> Result<Vec<zotero::PaperNote>, String> {
     let state = state.inner().clone();
-    blocking(move || Ok(zotero::load_local_notes(&state.library, &doc_id))).await
+    blocking(move || Ok(zotero::load_local_notes(&state.library, &state.library.current_id(&doc_id)))).await
 }
 
 /// Brings the paper's notes and Zotero's together.
 #[tauri::command]
 pub async fn paper_notes_sync(state: State<'_, Arc<AppState>>, doc_id: String) -> Result<zotero::NotesSync, String> {
     let state = state.inner().clone();
-    blocking(move || zotero::sync_paper_notes(&state.library, &state.zotero, &doc_id)).await
+    blocking(move || zotero::sync_paper_notes(&state.library, &state.zotero, &state.library.current_id(&doc_id))).await
 }
 
 #[tauri::command]
@@ -2128,7 +2129,7 @@ pub async fn paper_note_save(
 ) -> Result<zotero::PaperNote, String> {
     let state = state.inner().clone();
     blocking(move || {
-        zotero::save_paper_note(&state.library, &doc_id, note_id.as_deref(), &markdown, was.as_deref())
+        zotero::save_paper_note(&state.library, &state.library.current_id(&doc_id), note_id.as_deref(), &markdown, was.as_deref())
     })
     .await
 }
@@ -2616,6 +2617,28 @@ pub fn set_window_appearance(window: tauri::WebviewWindow, dark: bool) {
     }
 }
 
+/// Points per inch of the screen the window is on, for showing a page at the size it is printed. Not async, so that
+/// it runs on the main thread, where AppKit has to be asked.
+#[tauri::command]
+pub fn screen_ppi(window: tauri::WebviewWindow) -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::glass::screen_ppi(&window)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// Brings the calling window to the front.
+#[tauri::command]
+pub fn focus_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    let _ = window.unminimize();
+    window.set_focus().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn prompts_list(lang: Lang) -> Result<Vec<prompts::PromptDoc>, String> {
     blocking(move || Ok(prompts::list(lang))).await
@@ -2923,6 +2946,31 @@ pub async fn open_paper_window(app: tauri::AppHandle, doc_id: String, title: Str
         .title(if title.trim().is_empty() { "Readdikulus" } else { title.trim() })
         .inner_size(1120.0, 840.0)
         .min_inner_size(820.0, 560.0)
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .transparent(true)
+        .initialization_script(&init)
+        .build()
+        .map_err(|e| format!("Couldn't open a new window: {e}"))?;
+    crate::glass::apply_window_glass(&win);
+    Ok(())
+}
+
+/// Opens a note of a paper in a window of its own; without `note_id`, a new one.
+#[tauri::command]
+pub async fn open_note_window(app: tauri::AppHandle, doc_id: String, note_id: Option<String>, title: String) -> Result<(), String> {
+    use std::sync::atomic::AtomicUsize;
+    use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+    static SEQ: AtomicUsize = AtomicUsize::new(1);
+    let label = format!("paper-note-{}", SEQ.fetch_add(1, Ordering::Relaxed));
+    let init = format!(
+        "window.__READDIKULUS_NOTE__ = {};",
+        serde_json::json!({ "docId": doc_id, "noteId": note_id, "title": title })
+    );
+    let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+        .title(if title.trim().is_empty() { "Readdikulus" } else { title.trim() })
+        .inner_size(520.0, 640.0)
+        .min_inner_size(320.0, 260.0)
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
         .transparent(true)

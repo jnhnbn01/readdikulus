@@ -435,7 +435,7 @@ function GeneralSettingsPane({
         <div className="settings-row">
           <div className="settings-row-info">
             <b>{t('Sidebars')}</b>
-            <span>{t('The left sidebar, and the translation, AI, guide and code on the right.')}</span>
+            <span>{t('The left sidebar, and the translation, AI, Auto Highlight and code on the right.')}</span>
           </div>
           <SizeStepper label={t('Sidebars')} area="side" value={look.sideFont} min={APPEARANCE.sideFont.min} max={APPEARANCE.sideFont.max} onChange={sideFont => setAppearance({ sideFont })} />
         </div>

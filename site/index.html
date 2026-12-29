@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Readdikulus · 논문, 이제 무섭지 않게</title>
-<meta name="description" content="AI 연구자를 위한 macOS 논문 리서치 IDE. PDF 옆에서 문장 단위로 읽는 번역, 논문 수식과 GitHub 코드 연결, Reading Guide, 저절로 저장되는 노트, Zotero 양방향 동기화, Citation lineage graph와 AI Ranking까지.">
+<meta name="description" content="AI 연구자를 위한 macOS 논문 리서치 IDE. PDF 옆에서 문장 단위로 읽는 번역, 논문 수식과 GitHub 코드 연결, Auto Highlight, 저절로 저장되는 노트, Zotero 양방향 동기화, Citation lineage graph와 AI Ranking까지.">
 <link rel="icon" href="assets/icon.png?v=be615049">
 <link rel="stylesheet" href="style.css?v=c1a41550">
 </head>
@@ -16,7 +16,7 @@
     <a class="brand" href="#top" aria-label="Readdikulus">
       <img src="assets/icon.png?v=be615049" alt="" width="28" height="28">
       <span>Readdikulus</span>
-      <span class="ver-badge">v1.4.4.2</span>
+      <span class="ver-badge">v1.5</span>
     </a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#demo"><span class="ko">체험하기</span><span class="en">Try it</span></a>
@@ -115,7 +115,7 @@
         <button type="button" class="pin-card" data-pin="3" role="tab" aria-selected="false">
           <span class="pin-num">4</span>
           <div>
-            <strong><span class="ko">Translation · AI · Guide · Code · Note</span><span class="en">Translation, AI, Guide, Code &amp; Note</span></strong>
+            <strong><span class="ko">Translation · AI · Auto Highlight · Code · Note</span><span class="en">Translation, AI, Auto Highlight, Code &amp; Note</span></strong>
             <p><span class="ko">오른쪽 사이드바 탭 다섯 개. 창의 절반 가까이 넓힐 수 있고, 번역 문장을 가리키면 PDF의 짝이 표시돼요.</span><span class="en">Five tabs in the right sidebar, as wide as nearly half the window. Point at a translated sentence to mark its pair in the PDF.</span></p>
           </div>
         </button>
@@ -276,7 +276,7 @@
       </button>
       <button type="button" class="tour-tab" data-tour="guide" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h10M4 16h7M15 17l2 2 4-5"/></svg>
-        <span class="ko">Reading Guide</span><span class="en">Reading Guide</span>
+        <span class="ko">Auto Highlight</span><span class="en">Auto Highlight</span>
       </button>
       <button type="button" class="tour-tab" data-tour="note" role="tab" aria-selected="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>
@@ -377,8 +377,8 @@
       <!-- Panel 3: guide -->
       <article class="tour-panel" data-tour-panel="guide" hidden>
         <div class="tour-media">
-          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/guide.jpg?v=ca3718de" data-lightbox-ko="Reading Guide 예시 — 문제, 핵심 아이디어, 방법, 결과, 한계 문장을 본문에 색으로 표시" data-lightbox-en="Reading Guide example — problem, idea, method, result and limitation marked in the text">
-            <img src="assets/screens/guide.jpg?v=ca3718de" width="1360" height="880" loading="lazy" alt="Readdikulus Reading Guide listing the key sentences of Attention Is All You Need, marked by colour in the text">
+          <button type="button" class="tour-img-btn" data-lightbox-src="assets/screens/guide.jpg?v=ca3718de" data-lightbox-ko="Auto Highlight 예시 — 문제, 핵심 아이디어, 방법, 결과, 한계 문장을 본문에 색으로 표시" data-lightbox-en="Auto Highlight example — problem, idea, method, result and limitation marked in the text">
+            <img src="assets/screens/guide.jpg?v=ca3718de" width="1360" height="880" loading="lazy" alt="Readdikulus Auto Highlight listing the key sentences of Attention Is All You Need, marked by colour in the text">
             <span class="zoom-pill"><span class="ko">클릭해 크게 보기</span><span class="en">Click to zoom</span></span>
           </button>
         </div>
@@ -387,7 +387,7 @@
             <span class="tour-tag"><span class="ko">문제 · 아이디어 · 방법 · 결과 · 한계</span><span class="en">Problem · Idea · Method · Result · Limit</span></span>
             <span class="tour-tag soft"><span class="ko">PDF와 본문에 함께 표시</span><span class="en">Marked in the PDF and the text</span></span>
           </div>
-          <h3><span class="ko">논문을 떠받치는 문장부터 읽어요.</span><span class="en">Start with the sentences that carry the paper.</span></h3>
+          <h3><span class="ko">논문의 핵심 문장부터 읽어요.</span><span class="en">Start with the key sentences of the paper.</span></h3>
           <p class="tour-desc">
             <span class="ko">AI가 논문 전체를 한 번 읽고 핵심 문장을 골라 본문에 색으로 표시합니다. 요약만 읽는 대신 저자가 쓴 문장으로 바로 가요.</span><span class="en">The AI reads the whole paper once and marks its key sentences in colour, so you go to the authors’ own words instead of only a summary.</span>
           </p>
@@ -777,7 +777,7 @@
           <a href="#f-find"><span class="ko">논문 찾기</span><span class="en">Find papers</span></a>
           <a href="#f-read"><span class="ko">읽기와 번역</span><span class="en">Read &amp; translate</span></a>
           <a href="#f-notes"><span class="ko">표시와 노트</span><span class="en">Marks &amp; notes</span></a>
-          <a href="#f-ai"><span class="ko">AI와 Reading Guide</span><span class="en">AI &amp; Reading Guide</span></a>
+          <a href="#f-ai"><span class="ko">AI와 Auto Highlight</span><span class="en">AI &amp; Auto Highlight</span></a>
           <a href="#f-code"><span class="ko">논문과 코드</span><span class="en">Paper &amp; code</span></a>
           <a href="#f-library"><span class="ko">라이브러리와 탐색</span><span class="en">Library &amp; discovery</span></a>
           <a href="#f-work"><span class="ko">작업 환경과 설정</span><span class="en">Workspace &amp; settings</span></a>
@@ -818,11 +818,11 @@
             </dl>
           </section>
           <section class="all-group" id="f-ai" aria-labelledby="h-ai">
-            <h3 id="h-ai"><span class="ko">AI와 Reading Guide</span><span class="en">AI &amp; Reading Guide</span></h3>
+            <h3 id="h-ai"><span class="ko">AI와 Auto Highlight</span><span class="en">AI &amp; Auto Highlight</span></h3>
             <dl class="all-list">
               <div class="all-item"><dt><span class="ko">무엇이든 골라 묻기</span><span class="en">Ask about anything you select</span></dt><dd><span class="ko">문장, 그림, 표, 수식을 골라 묻거나 설명을 받아요. 앞선 대화와 내 노트도 참고해요.</span><span class="en">Ask about or explain a passage, figure, table or equation. It also reads the conversation so far and your notes.</span></dd></div>
               <div class="all-item"><dt><span class="ko">근거가 붙는 답</span><span class="en">Answers with sources</span></dt><dd><span class="ko">답에 붙은 [§3.2]나 [Eq. 4]를 누르면 논문의 그 자리로 가요. 답은 짧은 노트로 남길 수 있어요.</span><span class="en">Click [§3.2] or [Eq. 4] in an answer to go there. Keep an answer as a short note.</span></dd></div>
-              <div class="all-item"><dt><span class="ko">Reading Guide</span><span class="en">Reading Guide</span></dt><dd><span class="ko">문제, 아이디어, 방법, 결과, 한계 문장을 색으로 표시하고, 결과의 근거와 기호·약어의 뜻도 모아 줘요.</span><span class="en">Marks the problem, idea, method, result and limitation, with the evidence for results and a list of symbols and abbreviations.</span></dd></div>
+              <div class="all-item"><dt><span class="ko">Auto Highlight</span><span class="en">Auto Highlight</span></dt><dd><span class="ko">문제, 아이디어, 방법, 결과, 한계 문장을 색으로 표시하고, 결과의 근거와 기호·약어의 뜻도 모아 줘요.</span><span class="en">Marks the problem, idea, method, result and limitation, with the evidence for results and a list of symbols and abbreviations.</span></dd></div>
               <div class="all-item"><dt><span class="ko">요약과 논문 비교</span><span class="en">Summaries and comparison</span></dt><dd><span class="ko">논문 한 편을 요약하거나, 2~6편을 골라 문제, 방법, 결과를 비교해요.</span><span class="en">Summarise one paper, or pick 2 to 6 and compare their problem, method and results.</span></dd></div>
               <div class="all-item"><dt><span class="ko">Library Q&amp;A</span><span class="en">Library Q&amp;A</span></dt><dd><span class="ko">라이브러리 전체에 묻고, 번호 붙은 출처를 눌러 그 논문을 열어요.</span><span class="en">Ask your whole library and open the papers behind the numbered sources.</span></dd></div>
             </dl>
@@ -906,7 +906,7 @@
     <div class="model-card">
       <p class="kicker"><span class="ko">유연한 AI 연결</span><span class="en">Bring Your Own AI</span></p>
       <h2><span class="ko">쓰던 AI 그대로.</span><span class="en">Use the AI you already have.</span></h2>
-      <p><span class="ko">이미 로그인한 Claude Code, Codex, Antigravity CLI를 추가 결제 없이 그대로 쓰거나, API 키 또는 로컬 Ollama를 연결하세요. 질문, 번역, Guide, 코드, 리서치마다 모델과 reasoning effort를 따로 정하고, 사용 한도에 걸리면 예비 모델이 이어받아요.</span><span class="en">Plug into the Claude Code, Codex, or Antigravity CLI you are already signed in to, or connect an API key or local Ollama. Give questions, translation, guides, code and research their own model and reasoning effort, with backups that take over at a usage limit.</span></p>
+      <p><span class="ko">이미 로그인한 Claude Code, Codex, Antigravity CLI를 추가 결제 없이 그대로 쓰거나, API 키 또는 로컬 Ollama를 연결하세요. 질문, 번역, Auto Highlight, 코드, 리서치마다 모델과 reasoning effort를 따로 정하고, 사용 한도에 걸리면 예비 모델이 이어받아요.</span><span class="en">Plug into the Claude Code, Codex, or Antigravity CLI you are already signed in to, or connect an API key or local Ollama. Give questions, translation, guides, code and research their own model and reasoning effort, with backups that take over at a usage limit.</span></p>
       <div class="chip-groups">
         <div class="chip-row">
           <span class="chip-label">CLI</span>

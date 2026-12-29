@@ -124,3 +124,19 @@ void openpaper_set_macos_appearance(void *ns_window_ptr, int is_dark) {
         win.appearance = [NSAppearance appearanceNamed:(is_dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
     });
 }
+
+/// Points per inch of the screen the window is on, or 0 when the screen doesn't say how large it is.
+/// Called on the main thread.
+double openpaper_screen_ppi(void *ns_window) {
+    NSWindow *win = (__bridge NSWindow *)ns_window;
+    NSScreen *screen = win.screen ?: NSScreen.mainScreen;
+    NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+    if (!number) return 0;
+    CGDirectDisplayID display = (CGDirectDisplayID)number.unsignedIntValue;
+    CGFloat mm = CGDisplayScreenSize(display).width;
+    // A turned screen gives its size as if it stood upright.
+    double turn = CGDisplayRotation(display);
+    if (turn == 90 || turn == 270) mm = CGDisplayScreenSize(display).height;
+    if (mm < 50) return 0;
+    return screen.frame.size.width / (mm / 25.4);
+}

@@ -28,7 +28,7 @@ const KIND_LABEL: Record<string, string> = {
   search: 'AI search',
   library: 'Library Q&A',
   equation: 'Equation',
-  guide: 'Reading guide',
+  guide: 'Auto Highlight',
   note: 'Answer to note',
   code: 'Paper and code',
   other: 'Other',

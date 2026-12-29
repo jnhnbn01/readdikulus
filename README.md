@@ -18,9 +18,10 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
   - Floating macOS Liquid Glass bottom dock with a compact icon switcher (PDF, Body, Roadmap), `EN | <target language> | ⇆` columns plus a one-click **Easy** toggle (also per side in split view), one-click model retranslation (`↻`), paper summary, and an AI Q&A bar the dock morphs into.
   - Robust imports: arXiv LaTeXML HTML with retries and PDF fallback, and a PDF reader that rebuilds columns, headings, figures, tables and equations from character positions, with PDFKit as fallback.
   - The original PDF as the main view (pdf.js), linked sentence by sentence to the translation in the right sidebar, with highlights, right-click sticky notes, link previews, two PDFs side by side, figure/table/equation copying and Preview.app handoff.
+  - Closer to paper: Anchor View (the place being read held on the left, the same paper free on the right), figures, tables, equations or any cut-out area as floating popups, memos in the page margins, zoom at the printed size, and notes in windows of their own.
   - Numbered clickable citations (`[1]`, `[12, 15]`, normalizing raw BibTeX citekeys) that jump smoothly to the bottom References section with a 1-second accent highlight.
   - KaTeX math rendering with automatic sanitization of LaTeXML / `xcolor` / `pgfsys` color macros.
-- **Paper and Code, Reading Guide, Reference Cards**
+- **Paper and Code, Auto Highlight, Reference Cards**
   - Links each equation and step of the method to the lines of the paper's GitHub or Hugging Face repository that carry it out (the app finds the repository itself, and asks before linking one from a web search), shows what the code calls each symbol, compares the reported settings with the ones in the code, and points out where the two differ. The whole repository can be browsed and searched in the app, and any sentence or equation can be looked up in it. The repository is downloaded and read, never run.
   - Marks the key sentences by role in the PDF and the text, with the table or figure behind each, and explains the paper's symbols and abbreviations.
   - Hovering a citation shows the cited paper's title, venue, citations and abstract. The text of that bibliography entry is looked up in OpenAlex.
@@ -30,7 +31,7 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
 - **Research Workspace**
   - Status bar, outline explorer, quick open (`⌘P`) and go-to-symbol (`⌘⇧O`), focus mode, layout presets, bottom panel (Problems / Tasks / AI activity), reading board, preview & pinned tabs, tear-off windows, and an opt-in Library Q&A.
 - **Flexible LLM Backends**
-  - Unified CLI providers (`Claude CLI`, `Codex CLI`, `Antigravity CLI`) with independent **Model** and **Reasoning Effort** selection, separately for questions, translation, guides, code and research if you like, plus direct API support (Gemini, Anthropic, OpenAI, OpenRouter, DeepSeek, Ollama, custom OpenAI-compatible endpoints) and automatic backup failover.
+  - Unified CLI providers (`Claude CLI`, `Codex CLI`, `Antigravity CLI`) with independent **Model** and **Reasoning Effort** selection, separately for questions, translation, Auto Highlight, code and research if you like, plus direct API support (Gemini, Anthropic, OpenAI, OpenRouter, DeepSeek, Ollama, custom OpenAI-compatible endpoints) and automatic backup failover.
 - **macOS Native Polish & Cache Management**
   - Native behind-window `NSVisualEffectView` Liquid Glass translucency, multi-tab workspace (`⌘T`, `⌘W`, `⌘1–9`, `⌘,` for Settings, `⌘+`/`⌘−`/`⌘0` zoom), bottom-right floating translation progress dock, and unified Settings dialog with per-category disk/cache management (including figure cache clearing with automatic background restoration).
 

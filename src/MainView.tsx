@@ -150,10 +150,8 @@ export function MainView({
                 openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '', inNewTab)
               }
               onAddToZotero={async id => {
-                const res = await api.zoteroAddExistingDoc(id, [])
-                setAllZoteroItems(prev =>
-                  prev.some(it => it.key === res.item.key) ? prev : [res.item, ...prev]
-                )
+                const { item } = await api.zoteroAddExistingDoc(id, [])
+                if (item) setAllZoteroItems(prev => (prev.some(it => it.key === item.key) ? prev : [item, ...prev]))
                 await refreshList()
                 setZoteroRefresh(n => n + 1)
               }}

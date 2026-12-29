@@ -23,9 +23,9 @@ import type { TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 
 const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code', note: 'file' }
-const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Guide', code: 'Code', note: 'Note' }
+const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Auto Highlight', code: 'Code', note: 'Note' }
 
-/** The panel to the right of the paper: translation, AI chat, guide, code and note. */
+/** The panel to the right of the paper: translation, AI chat, Auto Highlight, code and note. */
 export function RightPanel({
   notices,
   tabs,

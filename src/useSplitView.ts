@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CompareRequestPaper } from './api'
 import { defaultView } from './defaultView'
+import type { AnchorLink, Place } from './PdfViewer'
+import type { PdfTool } from './pdfBoxes'
 import { loadPdfViewer } from './loadPdfViewer'
 import { handoff } from './position'
 import { dragSplit, stored } from './resize'
@@ -46,6 +48,27 @@ export function useSplitView({
   /** One paper's PDF is on screen. */
   const inPdf = view === 'doc' && !!doc && !inSplit && paperView === 'pdf'
   pdfShown.current = inPdf
+  // Anchor View: the paper's PDF twice, held where it was being read on the left and free on the right.
+  const [anchorId, setAnchorId] = useState<string | null>(null)
+  const anchorLink = useRef<AnchorLink>({ place: null, leap: null, here: null }).current
+  const [anchorTool, setAnchorTool] = useState<PdfTool | null>(null)
+  const anchored = inPdf && !!anchorId && anchorId === doc?.id
+  useEffect(() => {
+    if (anchorId && !anchored) setAnchorId(null)
+  }, [anchorId, anchored])
+  const startAnchor = useCallback(() => {
+    setAnchorTool(null)
+    setAnchorId(doc?.id ?? null)
+  }, [doc?.id])
+  /** One view again: at the place that was held, or where the free side is now. */
+  const endAnchor = useCallback(
+    (at: 'held' | 'free') => {
+      const there: Place | null = at === 'free' ? (anchorLink.here?.() ?? null) : null
+      if (there) anchorLink.place = there
+      setAnchorId(null)
+    },
+    [anchorLink]
+  )
   const scheduleSyncRef = useRef<(docId: string) => void>(() => {})
   const onSecondaryAnnotationEdit = useCallback((id: string) => scheduleSyncRef.current(id), [])
   const secondary = useSecondaryPaper(inSplit, doc?.id ?? null, tab.splitDocId ?? null, setSplitDocId, papers, lang, onSecondaryAnnotationEdit)
@@ -107,9 +130,9 @@ export function useSplitView({
   }
 
   return {
-    inPdf, inSplit, pdfPane, pdfShown, resizeSplitCenter, scheduleSyncRef, secondary, secondaryCreate,
-    secondaryRef, setSplitColsL, setSplitPct, setSplitPdf, splitColsL, splitCompareContext, splitHasPdf, splitPct,
-    splitPdf, splitStageRef, textPane, toggleSplit,
+    anchorLink, anchorTool, anchored, endAnchor, inPdf, inSplit, pdfPane, pdfShown, resizeSplitCenter, scheduleSyncRef, secondary, secondaryCreate,
+    secondaryRef, setAnchorTool, setSplitColsL, setSplitPct, setSplitPdf, splitColsL, splitCompareContext, splitHasPdf, splitPct,
+    splitPdf, splitStageRef, startAnchor, textPane, toggleSplit,
   }
 }
 export type SplitViewState = ReturnType<typeof useSplitView>

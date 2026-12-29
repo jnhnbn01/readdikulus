@@ -4,7 +4,8 @@
 
 import type { AnnotationPosition, TextAnchor } from './api'
 
-export type LinkSource = 'pdf' | 'panel'
+/** `scroll`: the page moved under a pointer that stayed where it was. The sentence is marked, but nothing goes to it. */
+export type LinkSource = 'pdf' | 'panel' | 'scroll'
 type Listener = (key: string, from: LinkSource) => void
 
 function channel() {

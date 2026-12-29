@@ -54,7 +54,7 @@ function glider(el: HTMLElement) {
 
 /**
  * The translation beside the PDF. Pointing at a sentence marks it on the page and the other way round;
- * clicking one brings the other into view, and the panel follows the page as it scrolls.
+ * clicking one brings the other into view. Scrolling the page leaves the panel where it is.
  */
 export function TranslationPanel({
   doc,
@@ -92,7 +92,6 @@ export function TranslationPanel({
   useT()
   const pictures = useSyncExternalStore(pdfPictures.subscribe, pdfPictures.get)
   const box = useRef<HTMLDivElement>(null)
-  const pointerIn = useRef(false)
   const empty = translated === 0 && !running
 
   // ---- Drawing the paper part by part ----
@@ -172,11 +171,11 @@ export function TranslationPanel({
       glide.to(() => (s.isConnected ? s.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * share : 0))
     }
     const offHover = hoverLink.on((key, from) => {
-      if (from !== 'pdf') return
+      if (from === 'panel') return
       marked?.classList.remove('s-hover')
       marked = find(key)
       marked?.classList.add('s-hover')
-      if (marked) reveal(marked, 0.3, true)
+      if (marked && from === 'pdf') reveal(marked, 0.3, true)
     })
     const offGoto = gotoLink.on((key, from) => {
       const s = from === 'pdf' ? find(key) : null
@@ -187,21 +186,32 @@ export function TranslationPanel({
       s.classList.add('bm-flash')
       window.setTimeout(() => s.classList.remove('bm-flash'), 1100)
     })
+    // Opened beside a PDF that is already part-way through: it starts at the same place, and then moves only when it
+    // is scrolled itself or a sentence is pointed at.
+    let placed = false
+    const place = (key: string) => {
+      const s = placed ? null : find(key)
+      if (!s) return
+      placed = true
+      reveal(s, 0.04, false)
+    }
+    place(viewLink.last)
+    // Empty when the PDF is loaded; what follows is where it opens.
     const offView = viewLink.on(key => {
-      // While the pointer is over the panel, it is being read: leave it where it is.
-      const s = pointerIn.current ? null : find(key)
-      if (s) reveal(s, 0.04, false)
+      if (key) place(key)
+      else placed = false
     })
-    // Opened beside a PDF that is already part-way through.
-    const now = find(viewLink.last)
-    if (now) reveal(now, 0.04, false)
+    const own = () => {
+      placed = true
+      glide.stop()
+    }
     // The reader's own scrolling comes first.
-    el.addEventListener('wheel', glide.stop, { passive: true })
-    el.addEventListener('pointerdown', glide.stop)
+    el.addEventListener('wheel', own, { passive: true })
+    el.addEventListener('pointerdown', own)
     return () => {
       glide.stop()
-      el.removeEventListener('wheel', glide.stop)
-      el.removeEventListener('pointerdown', glide.stop)
+      el.removeEventListener('wheel', own)
+      el.removeEventListener('pointerdown', own)
       marked?.classList.remove('s-hover')
       offHover()
       offGoto()
@@ -222,13 +232,7 @@ export function TranslationPanel({
           <div
             ref={box}
             className="tr-panel-scroll split-scroll-pane"
-            onPointerEnter={() => {
-              pointerIn.current = true
-            }}
-            onPointerLeave={() => {
-              pointerIn.current = false
-              hoverLink.emit('', 'panel')
-            }}
+            onPointerLeave={() => hoverLink.emit('', 'panel')}
             onClickCapture={e => {
               const link = (e.target as HTMLElement).closest<HTMLElement>('.cite-link[data-ref], .int-link[data-block]')
               if (!link) return

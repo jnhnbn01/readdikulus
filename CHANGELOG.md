@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5
+- **Anchor View**: a new button in the dock holds the place you are reading on the left, marked and locked, and leaves the right side free to look around the same paper. Links clicked on the left open on the right. "Back to where I was reading" closes it at the held place; the X stays at the place on the right.
+- **Floating Popups**: cut any part of a page with the new dock tool, or press the new button on a figure, table or equation, and it stays over the paper while you read on. Popups can be moved and resized, and lead back to their place.
+- **Memos beside the Pages**: a button in the Annotation sidebar shows the memos of your annotations in the margins of the PDF. It is off until you turn it on. Where there is no room, a memo is a small mark.
+- **Notes in Their Own Window**: a note can be opened in a separate window, from its card or while it is being written.
+- **Printed Size**: 1:1 beside the zoom shows the page as large as it is on paper, on whichever screen the window is.
+- **Page Control**: the page number and zoom are now at the top left of the PDF, clear of the translation progress, and take less room.
+- **Auto Highlight**: this is the new name of the paper guide. It works as before.
+- **Annotation Sidebar**: the filter and buttons are in the first row at any width, the colors below them.
+- **Fixed, Adding to Zotero**: while Zotero's list was being fetched after a paper was added, or when that failed, its open tab could turn blank and say the paper couldn't be found. The tab now goes on with the Zotero copy at once, and a tab left behind by this finds its paper again.
+- **Fixed, Translation beside the PDF**: scrolling the PDF also scrolled the translation, which got in the way of pointing at a sentence. The translation now moves only when you scroll it or point at a sentence in the PDF.
+
 ## 1.4.4.2
 - **Fixed, Formulas in Papers Read from a PDF**: a symbol that the PDF draws as a picture, like the π of π₁, was lost, and its subscript was stuck to the word before ("introduce₁"), which then stayed out of the translation. Such symbols are now read, and a subscript or superscript set apart from a word no longer sticks to it.
 - **Footnotes, Fractions, Spaces**: citation and footnote numbers after a word (games¹⁹) are no longer part of a formula, small fractions in a line are shown as fractions, and p(a | s) stays one formula. Greek letters from Unicode's math alphabets are drawn in the formula font.

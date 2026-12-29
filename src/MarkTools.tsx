@@ -4,7 +4,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t, useT } from './i18n'
+import { Glyph } from './Glyph'
 import { BLACK, colorsFor, keepColor, useLastColor, type MarkTool } from './markColors'
+import type { PdfTool } from './pdfBoxes'
 
 const TOOLS: MarkTool[] = ['highlight', 'underline', 'text', 'image']
 const DRAWN: Record<MarkTool, ReactNode> = {
@@ -26,7 +28,11 @@ function beside(kind: MarkTool, el: HTMLElement): Shown {
   return { kind, el, x: Math.min(Math.max(r.left + r.width / 2, 120), window.innerWidth - 120), y: below ? r.bottom : r.top, below }
 }
 
-export function MarkTools({ tools = TOOLS, tool, setTool }: { tools?: MarkTool[]; tool: MarkTool | null; setTool: (kind: MarkTool | null) => void }) {
+export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool: (kind: MarkTool | null) => void } | { tools?: undefined; tool: PdfTool | null; setTool: (kind: PdfTool | null) => void }) {
+  const { tools = TOOLS, tool } = p
+  const setTool = p.setTool as (kind: MarkTool | null) => void
+  /** On the pages of a PDF, where a part of them can be cut out too. */
+  const cut = p.tools ? null : p.setTool
   useT()
   const [shown, setShown] = useState<Shown | null>(null)
   const timer = useRef(0)
@@ -79,6 +85,22 @@ export function MarkTools({ tools = TOOLS, tool, setTool }: { tools?: MarkTool[]
           }}
         />
       ))}
+      {cut && (
+        <button
+          type="button"
+          data-tool="cut"
+          className={`dock-btn dock-icon-btn${tool === 'cut' ? ' active' : ''}`}
+          aria-pressed={tool === 'cut'}
+          title={t('Hold a part of the page over the paper')}
+          aria-label={t('Hold a part of the page over the paper')}
+          onClick={() => {
+            hide()
+            cut(tool === 'cut' ? null : 'cut')
+          }}
+        >
+          <Glyph name="cutOut" size={16} />
+        </button>
+      )}
       {shown &&
         createPortal(
           <div

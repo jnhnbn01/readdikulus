@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { errorText, type PaperNote } from './api'
+import { api, errorText, type PaperNote } from './api'
 import { APPEARANCE, setAppearance, useAppearance } from './appearance'
 import { Glyph } from './Glyph'
 import { t, useT } from './i18n'
@@ -10,6 +10,7 @@ import { insertBlock } from './markdownLines'
 import { noteDrafts } from './noteDrafts'
 import { withoutPictures } from './notePictures'
 import { openNoteTarget } from './noteTarget'
+import { noteWindows, useNoteWindows } from './noteWindows'
 import { SizeStepper } from './SizeStepper'
 
 type SaveNote = (noteId: string | null, markdown: string, docId: string, was: string | null) => Promise<PaperNote>
@@ -142,6 +143,7 @@ export function NotesPanel({
   onOrganize,
   onCopy,
   onExport,
+  alone,
 }: {
   docId: string
   docTitle: string
@@ -158,8 +160,12 @@ export function NotesPanel({
   onOrganize?: () => void
   onCopy: () => Promise<void> | void
   onExport: () => void
+  /** In a window of its own: only this note, `null` for a new one. `onId` tells which one it is, once it is saved. */
+  alone?: { noteId: string | null; loaded: boolean; onId: (id: string | null) => void }
 }) {
   useT()
+  useNoteWindows()
+  const [windowError, setWindowError] = useState<string | null>(null)
   const [, redraw] = useState(0)
   const [sizing, setSizing] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -191,6 +197,8 @@ export function NotesPanel({
     return true
   }
   const show = async (n: PaperNote | null) => {
+    const elsewhere = n && !alone && noteWindows.of(docId, n.id)
+    if (elsewhere) return noteWindows.focus(elsewhere)
     if (opened.has(docId) && !(await save())) return
     opened.set(docId, openNote(docId, n, onSave, refresh))
     refresh()
@@ -200,6 +208,24 @@ export function NotesPanel({
     if (!(await save())) return
     opened.delete(docId)
     refresh()
+  }
+  /** Moves a note to a window of its own; it is written there and no longer here. */
+  const toWindow = async (id: string | null) => {
+    setWindowError(null)
+    const elsewhere = id && noteWindows.of(docId, id)
+    if (elsewhere) return noteWindows.focus(elsewhere)
+    const mine = opened.get(docId)
+    if (mine && (mine.id === 'new' ? id === null : mine.id === id)) {
+      if (!(await save())) return
+      if (mine.id !== 'new') id = mine.id
+      opened.delete(docId)
+      refresh()
+    }
+    try {
+      await api.openNoteWindow(docId, id, docTitle)
+    } catch (e) {
+      setWindowError(errorText(e))
+    }
   }
   const size = useCallback(
     (big: boolean) => {
@@ -217,6 +243,20 @@ export function NotesPanel({
     if (opened.get(docId)?.id !== n.id) void show(n)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showNote, notes, onNoteShown])
+
+  // In its own window the note is open from the start.
+  const started = useRef(false)
+  useEffect(() => {
+    if (!alone?.loaded || started.current) return
+    const n = notes.find(n => n.id === alone.noteId)
+    if (alone.noteId && !n) return
+    started.current = true
+    void show(n ?? null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alone?.loaded, notes])
+  const openId = o && o.id !== 'new' ? o.id : null
+  const onId = alone?.onId
+  useEffect(() => onId?.(openId), [onId, openId])
 
   const shown = !!o
   useEffect(() => {
@@ -279,10 +319,10 @@ export function NotesPanel({
     const body = (
       <>
         <div className="note-bar">
-          {!big && (
+          {!big && !alone && (
             <button type="button" className="ico" onClick={() => void close()} title={t('Back to the notes')} aria-label={t('Back to the notes')}><Glyph name="back" /></button>
           )}
-          <span className="note-bar-name">{big ? docTitle : o.id === 'new' ? t('New note') : (notes.find(n => n.id === o.id)?.dateModified?.slice(0, 10) ?? '')}</span>
+          <span className="note-bar-name" title={alone ? docTitle : undefined}>{big || alone ? docTitle : o.id === 'new' ? t('New note') : (notes.find(n => n.id === o.id)?.dateModified?.slice(0, 10) ?? '')}</span>
           {(o.id !== 'new' || dirty) && (
             <span className="note-saved" role="status" title={dirty ? t('Saving…') : stateName(state)}>
               <span className={`ann-state ${dirty ? 'pending-update' : state}`} aria-hidden="true" />
@@ -297,11 +337,18 @@ export function NotesPanel({
               <SizeStepper label={t('Text size of the note')} area={big ? 'bigNote' : 'note'} value={noteFont} min={APPEARANCE.noteFont.min} max={APPEARANCE.noteFont.max} onChange={noteFont => setAppearance({ noteFont })} />
             )}
           </span>
-          <button type="button" className="ico" onClick={() => size(!big)} title={big ? t('Back to the sidebar') : t('Write in a large view')} aria-label={big ? t('Back to the sidebar') : t('Write in a large view')}>
-            <Glyph name={big ? 'shrink' : 'fit'} />
-          </button>
+          {!alone && (
+            <>
+              <button type="button" className="ico" onClick={() => void toWindow(o.id === 'new' ? null : o.id)} title={t('Open in its own window')} aria-label={t('Open in its own window')}>
+                <Glyph name="window" />
+              </button>
+              <button type="button" className="ico" onClick={() => size(!big)} title={big ? t('Back to the sidebar') : t('Write in a large view')} aria-label={big ? t('Back to the sidebar') : t('Write in a large view')}>
+                <Glyph name={big ? 'shrink' : 'fit'} />
+              </button>
+            </>
+          )}
         </div>
-        {(o.failed ?? error) && <div className="ann-error" role="alert">{o.failed ?? error}</div>}
+        {(o.failed ?? windowError ?? error) && <div className="ann-error" role="alert">{o.failed ?? windowError ?? error}</div>}
         <div className="note-page">
           <LiveMarkdown
             key={`${o.key}:${big}`}
@@ -324,6 +371,8 @@ export function NotesPanel({
       document.body
     )
   }
+
+  if (alone) return <section className="notes-panel" aria-label="Note">{alone.loaded && alone.noteId && !notes.some(n => n.id === alone.noteId) && <div className="ann-empty">{t('This note is no longer there.')}</div>}</section>
 
   return (
     <section className="notes-panel" aria-label="Note">
@@ -352,12 +401,13 @@ export function NotesPanel({
           </button>
         </div>
       </div>
-      {error && <div className="ann-error" role="alert">{error}</div>}
+      {(windowError ?? error) && <div className="ann-error" role="alert">{windowError ?? error}</div>}
       <div className="ann-list note-list">
         {notes.map(n => {
           const { title, rest } = brief(n.markdown)
+          const away = !!noteWindows.of(docId, n.id)
           return (
-            <article key={n.id} className="note-card" data-note={n.id} onClick={() => void show(n)}>
+            <article key={n.id} className={`note-card${away ? ' away' : ''}`} data-note={n.id} onClick={() => void show(n)}>
               <button type="button" className="note-card-title">{title || t('Empty note')}</button>
               {rest && <p className="note-card-rest">{rest}</p>}
               <div className="note-card-head">
@@ -365,10 +415,23 @@ export function NotesPanel({
                   className={`ann-state ${n.syncState}`}
                   title={stateName(n.syncState)}
                 />
-                <span className="note-card-meta">{n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}</span>
+                <span className="note-card-meta">{away ? t('Open in another window') : n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}</span>
+                <button
+                  type="button"
+                  className="ann-card-icon-btn"
+                  onClick={e => {
+                    e.stopPropagation()
+                    void toWindow(n.id)
+                  }}
+                  title={away ? t('Show its window') : t('Open in its own window')}
+                  aria-label={away ? t('Show its window') : t('Open in its own window')}
+                >
+                  <Glyph name="window" size={13} />
+                </button>
                 <button
                   type="button"
                   className="ann-card-icon-btn danger"
+                  disabled={away}
                   onClick={e => {
                     e.stopPropagation()
                     void onDelete(n.id)
@@ -387,3 +450,6 @@ export function NotesPanel({
     </section>
   )
 }
+
+/** Closing the window: what is written is saved first. */
+export const storeOpenNotes = () => Promise.all([...opened.values()].map(store))

@@ -98,7 +98,8 @@ fn main() {
                     .find(|w| w.is_focused().unwrap_or(false));
                 match focused {
                     Some(w) => {
-                        let _ = w.emit("menu", id);
+                        // `emit` would reach every window, whichever one it is called on.
+                        let _ = app.emit_to(w.label(), "menu", id);
                     }
                     None => {
                         let _ = app.emit_to("main", "menu", id);
@@ -154,6 +155,9 @@ fn main() {
             openpaper::commands::usage_summary,
             openpaper::commands::usage_clear,
             openpaper::commands::open_paper_window,
+            openpaper::commands::open_note_window,
+            openpaper::commands::focus_window,
+            openpaper::commands::screen_ppi,
             openpaper::commands::translation_active,
             openpaper::commands::translation_cancel,
             openpaper::commands::update_check,

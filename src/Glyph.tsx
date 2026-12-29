@@ -49,6 +49,13 @@ const DRAWN = {
   guide: <path d="M2.6 3.4h10.8M2.6 6.7h10.8M2.6 10h5.6M2.6 13.2h3.4M10.2 11.7l1.5 1.5 2.4-3" />,
   spark: <path d="M8 2.2c.5 3.4 2.4 5.3 5.8 5.8-3.4.5-5.3 2.4-5.8 5.8-.5-3.4-2.4-5.3-5.8-5.8 3.4-.5 5.3-2.4 5.8-5.8Z" />,
   search: <><circle cx="7" cy="7" r="4.4" /><path d="m10.4 10.4 3 3" /></>,
+  target: <><circle cx="8" cy="8" r="4.2" /><path d="M8 1.9v2.7M8 11.4v2.7M1.9 8h2.7M11.4 8h2.7" /></>,
+  pin: <path d="M6 2.6h4l-.5 4.2 2 2.2h-7l2-2.2zM8 9v4.6" />,
+  cutOut: <><path d="M2.4 5.6V4.2a1.8 1.8 0 0 1 1.8-1.8h1.4M10.4 2.4h1.4a1.8 1.8 0 0 1 1.8 1.8v1.4M2.4 10.4v1.4a1.8 1.8 0 0 0 1.8 1.8h1.4" /><rect x="7.4" y="8" width="6.2" height="5.6" rx="1.3" fill="currentColor" stroke="none" /></>,
+  float: <><rect x="2" y="3" width="12" height="10" rx="1.8" /><rect x="7.4" y="7.6" width="4.6" height="3.4" rx=".8" fill="currentColor" stroke="none" /></>,
+  window: <><rect x="2.4" y="3" width="11.2" height="10" rx="1.8" /><path d="M2.4 6h11.2M4.6 4.55h.01M6.4 4.55h.01" /></>,
+  anchorView: <><rect x="2.2" y="3" width="11.6" height="10" rx="1.8" /><path d="M3.9 3H8v10H3.9A1.7 1.7 0 0 1 2.2 11.3V4.7A1.7 1.7 0 0 1 3.9 3z" fill="currentColor" fillOpacity=".85" /><path d="M9.7 6.7 10.9 5.5l1.2 1.2M9.7 9.3l1.2 1.2 1.2-1.2" /></>,
+  marginNote: <><rect x="5.2" y="2.6" width="5.6" height="10.8" rx="1.1" /><path d="M7 5.4h2M7 7.6h2" /><path d="M2 5.6h1.4M2 7.8h1.4M12.6 8.4H14M12.6 10.6H14" strokeWidth="1.8" /></>,
   globe: <><circle cx="8" cy="8" r="5.8" /><path d="M2.2 8h11.6M8 2.2c3.2 3.6 3.2 8 0 11.6-3.2-3.6-3.2-8 0-11.6Z" /></>,
 } satisfies Record<string, ReactNode>
 export type GlyphName = keyof typeof DRAWN

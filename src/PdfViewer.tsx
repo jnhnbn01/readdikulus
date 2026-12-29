@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { EventBus, PDFViewer as PdfJsViewer } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
@@ -38,9 +38,14 @@ import {
   type Region,
 } from './pdfGeometry'
 import { loadPdfjs } from './pdfjs'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { inTauri } from './appWindow'
+import { floatPieces } from './floatPieces'
+import { memoWidth, stack, widthBeside } from './marginNotes'
+import { printScale, readScreen } from './printSize'
 import { alignLetters, lettersReach } from './pdfLetters'
 import { acquirePdf } from './pdfOpen'
-import { usePdfBoxes } from './pdfBoxes'
+import { usePdfBoxes, type PdfTool } from './pdfBoxes'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, takeHandoff } from './position'
@@ -60,7 +65,14 @@ type PageView = {
   }
 }
 type Engine = { measured: Promise<void>; pdf: PDFDocumentProxy; view: PdfJsViewer; bus: EventBus; pages: PageBox[]; labels: string[] | null }
-type Place = { pageIndex: number; y: number }
+export type Place = { pageIndex: number; y: number }
+/** A place to go to, and what to light up there. */
+type Leap = { pageIndex: number; rect: Rect; how: 'top' | 'center'; marks?: PdfPageRects[] }
+/**
+ * Anchor View: the same paper twice, one side held where it was being read and the other free to move. What the two
+ * tell each other goes through this. `leap` and `here` are the free side's.
+ */
+export type AnchorLink = { place: Place | null; leap: ((to: Leap) => void) | null; here: (() => Place | null) | null }
 /** Something under the pointer that leads elsewhere in the paper. */
 type RefHit = { id: string; label: string; rect: DOMRect; target: LinkTarget; dest?: { pageIndex: number; x: number | null; y: number | null } }
 
@@ -68,6 +80,13 @@ const SCALE_KEY = 'readdikulus.pdfScale'
 const SPREAD_KEY = 'readdikulus.pdfSpread'
 /** Two pages at once have a size of their own. */
 const scaleKey = (spread: boolean) => (spread ? `${SCALE_KEY}.spread` : SCALE_KEY)
+/** The zoom that was chosen: a fit, the size of the printed page, or a scale. */
+type Zoom = 'auto' | 'page-width' | 'print' | (string & {})
+const isFit = (z: Zoom) => z === 'auto' || z === 'page-width'
+const keptZoom = (spread: boolean): Zoom => {
+  const v = localStorage.getItem(scaleKey(spread)) ?? ''
+  return isFit(v) || v === 'print' || Number(v) > 0 ? v : 'auto'
+}
 const placeKey = (id: string) => `readdikulus.pdfpos.${id}`
 /** Finding a paper's sentences in its PDF takes up to half a second, so it is kept while the paper is loaded. */
 const indexCache = new WeakMap<Doc, PdfIndex>()
@@ -105,6 +124,8 @@ const DRAFT = 'draft-note'
 const NOTE_SIZE = 22
 const NOTE =
   '<svg viewBox="0 0 22 22" aria-hidden="true"><path d="M2.5 1h17A1.5 1.5 0 0 1 21 2.5V14l-7 7H2.5A1.5 1.5 0 0 1 1 19.5v-17A1.5 1.5 0 0 1 2.5 1Z" fill="currentColor"/><path d="M21 14l-7 7v-5.5a1.5 1.5 0 0 1 1.5-1.5Z" fill="#000" fill-opacity=".26"/><path d="M5 6.5h12M5 10.5h8.5" stroke="#000" stroke-opacity=".5" stroke-width="1.5" stroke-linecap="round"/></svg>'
+const MEMO =
+  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.500h10v7H7.500L5 13v-2.500H3zM5.500 6h5M5.500 8.200h3"/></svg>'
 const PIN =
   '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h8a.75.75 0 0 1 .75.75v10.75L8 10.6l-4.75 3.15V3a.75.75 0 0 1 .75-.75Z"/></svg>'
 
@@ -171,6 +192,11 @@ export function PdfViewer({
   linked,
   controls,
   split = false,
+  margins = false,
+  held = false,
+  roaming = false,
+  anchor,
+  sharedTool,
   reloadKey,
   onJumped,
   onProgress,
@@ -194,6 +220,15 @@ export function PdfViewer({
   controls: HTMLElement | null
   /** One of two papers side by side. */
   split?: boolean
+  /** The memos on the annotations are shown beside the pages. */
+  margins?: boolean
+  /** Anchor View: this side stays where it is; what it leads to is shown on the other side. */
+  held?: boolean
+  /** Anchor View: the free side. Where it goes isn't where the paper was left. */
+  roaming?: boolean
+  anchor?: AnchorLink
+  /** The marking tool in hand, when both sides of Anchor View are to have the same one. */
+  sharedTool?: { tool: PdfTool | null; set: (tool: PdfTool | null) => void }
   reloadKey: number
   onJumped: () => void
   onProgress: (ratio: number) => void
@@ -224,6 +259,18 @@ export function PdfViewer({
   /** Two pages side by side; two papers side by side leave no room for it. */
   const [spread, setSpread] = useState(() => !split && localStorage.getItem(SPREAD_KEY) === '1')
   const spreadRef = useRef(spread)
+  const zoomed = useRef<Zoom>('auto')
+  /** The zoom as state, for the button that shows whether the printed size is on. */
+  const [zoomShown, setZoomShown] = useState<Zoom>('auto')
+  /** The scale is being set by `applyZoom`, not by a pinch or a key. */
+  const setting = useRef(false)
+  const heldRef = useRef(held)
+  heldRef.current = held
+  /** How the held side looked before it had only half the room. */
+  const before = useRef<{ zoom: Zoom; spread: boolean; place: Place | null } | null>(null)
+  const roomy = margins && !split && !held
+  const roomyRef = useRef(roomy)
+  roomyRef.current = roomy
   const [finding, setFinding] = useState(false)
   const [findFocus, setFindFocus] = useState(0)
   const [annPop, setAnnPop] = useState<AnnPop | null>(null)
@@ -437,6 +484,16 @@ export function PdfViewer({
     },
     [draw, layer, pageView]
   )
+  /** Holds a part of a page over the paper. */
+  const cutOut = useRef(async (_pageIndex: number, _rect: Rect) => {})
+  cutOut.current = async (pageIndex, rect) => {
+    const pdf = engine.current?.pdf
+    const near = toScreen(pageIndex, rect)
+    if (!pdf || !near) return
+    const picture = (await cropPage(pdf, pageIndex, rect, 3)).toDataURL('image/png')
+    const label = t('Page {n}', { n: engine.current?.labels?.[pageIndex] || pageIndex + 1 })
+    floatPieces.add({ docId: doc.id, label, pictures: [picture], paper: true, from: `area:${pageIndex}:${rect.map(v => Math.round(v * 10) / 10).join(',')}` }, near)
+  }
   const boxes = usePdfBoxes({
     docId: doc.id,
     ready,
@@ -455,6 +512,8 @@ export function PdfViewer({
     onCreate: input => onCreateAnnotation(input, doc.id),
     onUpdate: (id, patch) => onUpdateAnnotation(id, patch, doc.id),
     onDelete: onDeleteAnnotation,
+    onCut: (pageIndex, rect) => void cutOut.current(pageIndex, rect),
+    shared: sharedTool,
   })
   const boxTool = useRef(boxes.tool)
   boxTool.current = boxes.tool
@@ -535,6 +594,97 @@ export function PdfViewer({
     },
     [bookmarkedKeys, doc, draw, index, layer, marks, pageView]
   )
+  // ---- Memos beside the pages ----
+  /** Long memos that were opened. */
+  const unfolded = useRef(new Set<string>())
+  const paintMemos = useCallback(
+    (pageIndex: number) => {
+      const g = layer(pageIndex, true, 'memo')
+      const v = pageView(pageIndex)
+      const box = container.current
+      if (!g || !v || !box) return
+      g.textContent = ''
+      if (!margins) return
+      const page = v.div.getBoundingClientRect()
+      const view = box.getBoundingClientRect()
+      const fits = box.scrollWidth <= box.clientWidth + 1
+      const { width, height } = v.viewport
+      const two = spreadRef.current
+      const all: { ann: Annotation; side: 'left' | 'right'; x: number; y: number }[] = []
+      for (const { ann, spans } of placedRef.current) {
+        const first = spans[0]
+        // The words of a text box are on the page already.
+        if (!ann.comment.trim() || ann.annotationType === 'text' || first?.pageIndex !== pageIndex || !first.rects.length) continue
+        const boxed = first.rects.map(r => boxIn(v.viewport, r))
+        const x0 = Math.min(...boxed.map(r => r[0]))
+        const x1 = Math.max(...boxed.map(r => r[2]))
+        // Of two pages side by side each has only its outer margin.
+        const side = two ? (pageIndex % 2 ? 'right' : 'left') : (x0 + x1) / 2 < width / 2 ? 'left' : 'right'
+        all.push({ ann, side, x: side === 'left' ? x0 : x1, y: Math.min(...boxed.map(r => r[1])) })
+      }
+      for (const side of ['left', 'right'] as const) {
+        const room = !fits ? 0 : side === 'left' ? page.left - view.left : view.left + box.clientWidth - page.right
+        const wide = split || heldRef.current ? 0 : memoWidth(room, side === 'right')
+        // Without room for its words a memo is a small mark at the page's edge. A sticky note is one already.
+        const mine = all.filter(m => m.side === side && (wide || m.ann.annotationType !== 'note')).sort((a, b) => a.y - b.y)
+        const cards = mine.map(({ ann }) => {
+          const id = ann.localId ?? ann.id
+          const memo = document.createElement('div')
+          memo.className = `memo ${side}${wide ? '' : ' small'}`
+          memo.style.setProperty('--c', ann.color)
+          const card = document.createElement('div')
+          card.className = 'memo-card'
+          card.dataset.memo = ann.id
+          const text = document.createElement('button')
+          text.type = 'button'
+          text.className = 'memo-text'
+          text.title = wide ? t('Edit the memo') : ann.comment.trim()
+          if (wide) {
+            card.style.width = `${wide}px`
+            text.textContent = ann.comment.trim()
+          } else {
+            text.setAttribute('aria-label', ann.comment.trim())
+            text.innerHTML = MEMO
+          }
+          card.append(text)
+          memo.append(card)
+          g.append(memo)
+          if (wide) {
+            const open = unfolded.current.has(id)
+            if (!open) text.classList.add('folded')
+            if (open || text.scrollHeight > text.clientHeight + 2) {
+              const more = document.createElement('button')
+              more.type = 'button'
+              more.className = 'memo-more'
+              more.dataset.more = id
+              more.textContent = open ? t('Show less') : t('Show more')
+              card.append(more)
+            }
+          }
+          return { memo, card }
+        })
+        const heights = cards.map(c => c.card.offsetHeight)
+        const tops = stack(mine.map((m, i) => ({ at: m.y - (wide ? 7 : 0), height: heights[i]! })), height, wide ? 8 : 3)
+        cards.forEach(({ memo, card }, i) => {
+          const top = tops[i]!
+          card.style.top = `${top}px`
+          if (!wide) return
+          // From the passage to the page's edge, and on to the memo.
+          const { x, y } = mine[i]!
+          const edge = side === 'left' ? 0 : width
+          const to = side === 'left' ? -13 : width + 13
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+          svg.setAttribute('class', 'memo-line')
+          svg.setAttribute('aria-hidden', 'true')
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+          line.setAttribute('d', `M${x} ${y + 7}H${edge}L${to} ${top + 15}`)
+          svg.append(line)
+          memo.prepend(svg)
+        })
+      }
+    },
+    [layer, margins, pageView, split]
+  )
   /** The marked sentence, kept so a page drawn later shows it too. */
   const hovered = useRef('')
   const hoverLayers = useRef<HTMLElement[]>([])
@@ -576,8 +726,14 @@ export function PdfViewer({
     },
     [paintFlash]
   )
-  const painters = useRef({ paintAids, paintAnnotations, paintBoxes, paintPins, paintFlash })
-  painters.current = { paintAids, paintAnnotations, paintBoxes, paintPins, paintFlash }
+  const painters = useRef({ paintAids, paintAnnotations, paintBoxes, paintMemos, paintPins, paintFlash })
+  painters.current = { paintAids, paintAnnotations, paintBoxes, paintMemos, paintPins, paintFlash }
+  const paintAllMemos = useCallback(() => {
+    for (let i = 0; i < (engine.current?.pages.length ?? 0); i++) painters.current.paintMemos(i)
+  }, [])
+  useEffect(() => {
+    if (ready) paintAllMemos()
+  }, [ready, placed, paintMemos, paintAllMemos])
   useEffect(() => {
     for (let i = 0; i < (ready?.pages.length ?? 0); i++) paintAnnotations(i)
   }, [ready, placed, paintAnnotations])
@@ -614,23 +770,31 @@ export function PdfViewer({
     },
     [toScreen]
   )
+  /** Puts a line of the paper at the top of the view, at once. */
+  const putAt = useCallback(
+    (place: Place) => {
+      const el = container.current
+      const at = toScreen(place.pageIndex, [0, place.y, 1, place.y])
+      if (el && at) el.scrollTo({ top: el.scrollTop + at.top - el.getBoundingClientRect().top, behavior: 'auto' })
+    },
+    [toScreen]
+  )
   const returnBack = useCallback(() => {
     const last = back[back.length - 1]
     if (!last) return
     setBack(back.slice(0, -1))
-    const el = container.current
-    const at = toScreen(last.pageIndex, [0, last.y, 1, last.y])
-    if (el && at) el.scrollTo({ top: el.scrollTop + at.top - el.getBoundingClientRect().top, behavior: 'auto' })
-  }, [back, toScreen])
+    putAt(last)
+  }, [back, putAt])
   /** Goes to a place and remembers this one for the Back button. */
   const leap = useCallback(
     (pageIndex: number, rect: Rect, how: 'top' | 'center', marks?: PdfPageRects[]) => {
+      if (heldRef.current) return anchor?.leap?.({ pageIndex, rect, how, marks })
       const from = here()
       if (from) setBack(prev => [...prev.slice(-19), from])
       scrollTo(pageIndex, rect, how)
       if (marks) flash(marks)
     },
-    [flash, here, scrollTo]
+    [anchor, flash, here, scrollTo]
   )
   const spotOf = useCallback((target: LinkTarget): { pageIndex: number; rect: Rect; spans: PdfPageRects[] } | null => {
     const idx = indexRef.current
@@ -689,6 +853,36 @@ export function PdfViewer({
   )
   const followRef = useRef(follow)
   followRef.current = follow
+
+  // ---- Zoom ----
+  const applyZoom = useCallback(
+    (to: Zoom) => {
+      const view = engine.current?.view
+      const box = container.current
+      if (!view || !box) return
+      zoomed.current = to
+      setZoomShown(to)
+      setting.current = true
+      try {
+        if (to === 'print') view.currentScale = printScale()
+        else if (!isFit(to)) view.currentScale = Number(to)
+        else {
+          const page = roomyRef.current ? (view.getPageView(view.currentPageNumber - 1) as { width: number; height: number; scale: number } | undefined) : undefined
+          const pages = page && page.width <= page.height ? (page.width / page.scale) * (spreadRef.current ? 2 : 1) : 0
+          const fit = pages ? box.clientWidth / pages : 0
+          const alone = to === 'auto' ? Math.min(1.25, fit) : fit
+          const beside = pages ? widthBeside(box.clientWidth, alone * pages) / pages : 0
+          // The memos take their room from the pages, up to a point.
+          if (beside < alone - 0.001) view.currentScale = beside
+          else view.currentScaleValue = to
+        }
+      } finally {
+        setting.current = false
+      }
+      if (!split && !before.current) localStorage.setItem(scaleKey(spreadRef.current), to)
+    },
+    [split]
+  )
 
   // ---- Loading ----
   const reloaded = useRef(reloadKey)
@@ -749,23 +943,30 @@ export function PdfViewer({
         engine.current = made
         bus.on('pagesinit', () => {
           if (dead) return
-          // A column in split view is too narrow for the size kept for a whole window.
           if (spreadRef.current) view.spreadMode = SPREAD_ODD
-          view.currentScaleValue = split ? 'page-width' : (localStorage.getItem(scaleKey(spreadRef.current)) ?? 'auto')
+          // A column in split view is too narrow for the size kept for a whole window.
+          applyZoom(split || heldRef.current ? 'page-width' : keptZoom(spreadRef.current))
           setReady(made)
         })
         bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
         bus.on('scalechanging', (e: { scale: number; presetValue?: string }) => {
           setScale(e.scale)
-          if (!split) localStorage.setItem(scaleKey(spreadRef.current), e.presetValue ?? e.scale.toFixed(3))
+          if (!setting.current && !e.presetValue) {
+            // Pinched, or changed by a key.
+            zoomed.current = e.scale.toFixed(3)
+            setZoomShown(zoomed.current)
+            if (!split && !before.current) localStorage.setItem(scaleKey(spreadRef.current), zoomed.current)
+          }
           setTools(null)
           setAnnPop(null)
+          for (let i = 0; i < made.pages.length; i++) painters.current.paintMemos(i)
         })
         const drawn = (e: { pageNumber: number }) => {
           painters.current.paintAids(e.pageNumber - 1)
           painters.current.paintAnnotations(e.pageNumber - 1)
           painters.current.paintBoxes(e.pageNumber - 1)
           painters.current.paintPins(e.pageNumber - 1)
+          painters.current.paintMemos(e.pageNumber - 1)
           painters.current.paintFlash(e.pageNumber - 1)
         }
         bus.on('pagerender', drawn)
@@ -777,11 +978,11 @@ export function PdfViewer({
         })
         view.setDocument(pdf)
         links.setDocument(pdf, null)
-        const before = destroy
+        const release = destroy
         destroy = () => {
           view.setDocument(null as unknown as PDFDocumentProxy)
           links.setDocument(null, null)
-          before()
+          release()
         }
       } catch (e) {
         if (dead) return
@@ -833,7 +1034,7 @@ export function PdfViewer({
       restored.current = ready
       settled.current = false
     } else if (settled.current) return
-    if (jumpTo) {
+    if (jumpTo || roaming) {
       settled.current = true
       return
     }
@@ -863,13 +1064,20 @@ export function PdfViewer({
       scrollTo(spot[0].pageIndex, spot[0].rects[0]!, bm ? 'center' : 'top', false)
       if (bm) flash(spot)
     }
-  }, [ready, index, doc.id, jumpTo, flash, scrollTo, toScreen])
+  }, [ready, index, doc.id, jumpTo, roaming, flash, scrollTo, toScreen])
 
   // Jumps asked for elsewhere: an annotation, `sentence:12:0`, `block:34` or `ref:Table 2`.
   useEffect(() => {
     if (!jumpTo || !ready) return
     const [kind, ...rest] = jumpTo.id.split(':')
     const arg = rest.join(':')
+    // A part of a page: `area:3:72,400,300,520`.
+    if (kind === 'area') {
+      const pageIndex = Number(rest[0])
+      const rect = (rest[1] ?? '').split(',').map(Number)
+      if (ready.pages[pageIndex] && rect.length === 4 && rect.every(Number.isFinite)) leap(pageIndex, rect as Rect, 'center', [{ pageIndex, rects: [rect as Rect] }])
+      return onJumped()
+    }
     const known = kind === 'block' || kind === 'sentence' || kind === 'ref'
     // Annotations carry their own place; everything else waits for the sentences.
     const ann = known ? null : placed.find(p => p.ann.id === jumpTo.id || p.ann.localId === jumpTo.id)
@@ -910,7 +1118,7 @@ export function PdfViewer({
       const max = el.scrollHeight - el.clientHeight
       const ratio = max > 40 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0
       if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio.toFixed(4)})`
-      if (max > 40) live.current.onProgress(ratio)
+      if (max > 40 && !roaming) live.current.onProgress(ratio)
     }
     const settle = () => {
       slow = 0
@@ -930,7 +1138,7 @@ export function PdfViewer({
         }
         if (performance.now() > quietUntil.current) viewLink.emit(key, 'pdf')
       }
-      if (!settled.current || (idx === null && !key)) return
+      if (roaming || !settled.current || (idx === null && !key)) return
       const top = el.scrollTop < 24
       localStorage.setItem(placeKey(doc.id), JSON.stringify({ ...at, s: top ? null : key }))
       if (top) localStorage.removeItem(posKey(doc.id))
@@ -950,8 +1158,11 @@ export function PdfViewer({
     const ro = new ResizeObserver(() => {
       window.clearTimeout(fit)
       fit = window.setTimeout(() => {
-        const v = ready.view.currentScaleValue
-        if (engine.current === ready && (v === 'auto' || v === 'page-width')) ready.view.currentScaleValue = v
+        if (engine.current !== ready) return
+        if (isFit(zoomed.current)) applyZoom(zoomed.current)
+        const place = heldRef.current ? before.current?.place : null
+        if (place) putAt(place)
+        paintAllMemos()
       }, 80)
     })
     ro.observe(el)
@@ -962,14 +1173,16 @@ export function PdfViewer({
       el.removeEventListener('scroll', onScroll)
       ro.disconnect()
     }
-  }, [ready, index, doc.id, here])
+  }, [ready, index, doc.id, here, roaming, applyZoom, putAt, paintAllMemos])
 
   // Two PDFs can be side by side: the one last pointed at takes the keys.
-  const inUse = useCallback(() => !pdfInUse.view?.isConnected || pdfInUse.view === container.current, [])
+  const inUse = useCallback(() => !heldRef.current && (!pdfInUse.view?.isConnected || pdfInUse.view === container.current), [])
   useEffect(() => {
     const el = stage.current
     if (!el) return
-    const use = () => (pdfInUse.view = container.current)
+    const use = () => {
+      if (!heldRef.current) pdfInUse.view = container.current
+    }
     if (!pdfInUse.view?.isConnected) use()
     el.addEventListener('pointerenter', use)
     el.addEventListener('pointerdown', use)
@@ -979,21 +1192,54 @@ export function PdfViewer({
     }
   }, [ready])
 
-  // ---- Zoom ----
-  const zoom = useCallback((step: -1 | 0 | 1) => {
-    const view = engine.current?.view
-    if (!view) return
-    if (step === 0) view.currentScaleValue = 'auto'
-    else view.updateScale({ steps: step, drawingDelay: 250 })
-  }, [])
+  const zoom = useCallback(
+    (step: -1 | 0 | 1) => {
+      if (step === 0) applyZoom('auto')
+      else engine.current?.view.updateScale({ steps: step, drawingDelay: 250 })
+    },
+    [applyZoom]
+  )
+  // The memos want room beside the pages, or give it back.
+  useEffect(() => {
+    if (ready && !heldRef.current && isFit(zoomed.current)) applyZoom(zoomed.current)
+    paintAllMemos()
+  }, [ready, margins, applyZoom, paintAllMemos])
+  // The printed size depends on the screen, and the window can be moved to another one.
+  useEffect(() => {
+    let gone = false
+    let timer = 0
+    let off: (() => void) | undefined
+    const look = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        void readScreen().then(changed => {
+          if (changed && !gone && zoomed.current === 'print') applyZoom('print')
+        })
+      }, 250)
+    }
+    look()
+    window.addEventListener('focus', look)
+    if (inTauri)
+      void getCurrentWindow()
+        .onMoved(look)
+        .then(stop => (gone ? stop() : (off = stop)))
+        .catch(() => {})
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', look)
+      off?.()
+    }
+  }, [applyZoom])
   useEffect(() => {
     const el = container.current
     if (!ready || !el) return
     const onKey = (e: Event) => {
       if (inUse()) zoom((e as CustomEvent<-1 | 0 | 1>).detail)
     }
-    const by = (factor: number, e: { clientX: number; clientY: number }) =>
-      ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin: [e.clientX, e.clientY] })
+    const by = (factor: number, e: { clientX: number; clientY: number }) => {
+      if (!heldRef.current) ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin: [e.clientX, e.clientY] })
+    }
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return
       e.preventDefault()
@@ -1043,12 +1289,73 @@ export function PdfViewer({
     setAnnPop(null)
     previews.close()
     view.spreadMode = on ? SPREAD_ODD : SPREAD_NONE
-    view.currentScaleValue = localStorage.getItem(scaleKey(on)) ?? 'auto'
+    applyZoom(keptZoom(on))
     // Still at the line that was at the top.
     const to = at && toScreen(at.pageIndex, [0, at.y, 1, at.y])
     if (to) box.scrollTop += to.top - box.getBoundingClientRect().top
     single.current = on && at ? { made, top: box.scrollTop, at } : null
-  }, [here, toScreen])
+    paintAllMemos()
+  }, [here, toScreen, applyZoom, paintAllMemos])
+
+  // ---- Anchor View ----
+  // Held: one page at a time as wide as its half, at the line it was at. Let go, it looks as it did before.
+  const wasHeld = useRef(false)
+  useLayoutEffect(() => {
+    const made = engine.current
+    const el = container.current
+    el?.classList.toggle('held', held)
+    if (held === wasHeld.current) return
+    wasHeld.current = held
+    if (!made || !el) {
+      if (held || !before.current) return
+      // Let go while no pages are there: the next ones are shown as they were before.
+      spreadRef.current = before.current.spread
+      setSpread(before.current.spread)
+      before.current = null
+      return
+    }
+    setTools(null)
+    setAnnPop(null)
+    previews.close()
+    const look = (zoom: Zoom, two: boolean) => {
+      spreadRef.current = two
+      setSpread(two)
+      made.view.spreadMode = two ? SPREAD_ODD : SPREAD_NONE
+      applyZoom(zoom)
+    }
+    if (held) {
+      // The pages still have their size from before, so the line at the top is still the one that was there.
+      const place = here()
+      before.current = { zoom: zoomed.current, spread: spreadRef.current, place }
+      if (anchor) anchor.place = place
+      if (pdfInUse.view === el) pdfInUse.view = null
+      look('page-width', false)
+      if (place) putAt(place)
+    } else {
+      const { zoom = 'auto', spread: two = false, place: from = null } = before.current ?? {}
+      before.current = null
+      look(zoom, two)
+      const to = anchor?.place ?? from
+      if (to) putAt(to)
+      // The free side was kept: the way back to where this one was held.
+      if (from && to && to !== from) setBack(prev => [...prev.slice(-19), from])
+      // The outline and the translation follow this side again.
+      el.dispatchEvent(new Event('scroll'))
+    }
+    paintAllMemos()
+  }, [held, anchor, applyZoom, here, paintAllMemos, previews, putAt])
+  // Free: starts where the other side is held, and goes where that one leads.
+  useEffect(() => {
+    if (!roaming || !ready || !anchor) return
+    if (anchor.place) putAt(anchor.place)
+    const mine = (to: Leap) => leap(to.pageIndex, to.rect, to.how, to.marks)
+    anchor.leap = mine
+    anchor.here = here
+    return () => {
+      if (anchor.leap === mine) anchor.leap = null
+      if (anchor.here === here) anchor.here = null
+    }
+  }, [roaming, ready, anchor, here, leap, putAt])
 
   // ---- What is under the pointer ----
   const linkData = useRef(new Map<number, Promise<Map<string, { dest?: unknown; url?: string }>>>())
@@ -1187,13 +1494,18 @@ export function PdfViewer({
     let raf = 0
     let last: MouseEvent | null = null
     let pointing: HTMLElement | null = null
-    const setSentence = (key: string) => {
-      if (pointed.current === key) return
+    let scrolled = 0
+    /** The sentence came under the pointer by scrolling: the translation hasn't been brought to it. */
+    let unasked = false
+    const setSentence = (key: string, meant = true) => {
+      if (pointed.current === key && !(meant && unasked)) return
       pointed.current = key
+      unasked = !meant && !!key
       if (!live.current.linked) return
       paintHover(key)
-      hoverLink.emit(key, 'pdf')
+      hoverLink.emit(key, meant ? 'pdf' : 'scroll')
     }
+    const onScrolled = () => (scrolled = performance.now())
     const under = (e: MouseEvent) => {
       const at = pointAt(e.clientX, e.clientY, e.target as HTMLElement)
       const idx = indexRef.current
@@ -1234,11 +1546,13 @@ export function PdfViewer({
       })
     }
     const onMove = (e: MouseEvent) => {
+      // After scrolling the browser tells of the pointer again, though it is where it was.
+      const still = performance.now() - scrolled < 200 || (!!last && last.clientX === e.clientX && last.clientY === e.clientY)
       last = e
       // The sentence at once, so it is marked in the very next frame; links and tools after it.
       if (!(e.buttons & 1) && !boxTool.current) {
         const { idx, passage } = under(e)
-        setSentence(passage && idx!.sentenceKeys.has(passage) ? passage : '')
+        setSentence(passage && idx!.sentenceKeys.has(passage) ? passage : '', !still)
       }
       if (!raf) raf = requestAnimationFrame(look)
     }
@@ -1255,6 +1569,14 @@ export function PdfViewer({
       const target = e.target as HTMLElement
       const pin = target.closest<HTMLElement>('[data-pin]')
       if (pin) return live.current.toggleBookmark(pin.dataset.pin!)
+      const memo = target.closest<HTMLElement>('[data-memo]')
+      if (memo) {
+        const more = target.closest<HTMLElement>('[data-more]')?.dataset.more
+        if (!more) return setAnnPop(annPopAt([memo.dataset.memo!], memo.getBoundingClientRect()))
+        if (!unfolded.current.delete(more)) unfolded.current.add(more)
+        const page = memo.closest<HTMLElement>('.page')
+        return painters.current.paintMemos(Number(page?.dataset.pageNumber) - 1)
+      }
       const code = target.closest<HTMLElement>('[data-code]')
       if (code) return openCode(docRef.current.id, live.current.lang, code.dataset.code!)
       if (target.closest('.linkAnnotation')) return
@@ -1281,6 +1603,7 @@ export function PdfViewer({
       if (key && live.current.linked && !boxTool.current) gotoLink.emit(key, 'pdf')
     }
     const onDouble = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('[data-memo]')) return
       const at = pointAt(e.clientX, e.clientY, e.target)
       const mark = at && annsAt(at.pageIndex, at.x, at.y)[0]
       if (!mark) return
@@ -1292,7 +1615,7 @@ export function PdfViewer({
     const onMenu = (e: MouseEvent) => {
       if (!window.getSelection()?.isCollapsed) return
       const at = pointAt(e.clientX, e.clientY, e.target)
-      if (!at) return
+      if (!at || (e.target as HTMLElement).closest('[data-memo]')) return
       e.preventDefault()
       previews.close()
       const note = annsAt(at.pageIndex, at.x, at.y).find(m => placedRef.current.some(p => p.ann.id === m.id && p.ann.annotationType === 'note'))
@@ -1326,6 +1649,7 @@ export function PdfViewer({
     }
     el.addEventListener('contextmenu', onMenu)
     el.addEventListener('mousemove', onMove)
+    el.addEventListener('scroll', onScrolled, { passive: true })
     el.addEventListener('mouseleave', onLeave)
     el.addEventListener('mousedown', onDown)
     el.addEventListener('click', onClick)
@@ -1334,6 +1658,7 @@ export function PdfViewer({
       cancelAnimationFrame(raf)
       el.removeEventListener('contextmenu', onMenu)
       el.removeEventListener('mousemove', onMove)
+      el.removeEventListener('scroll', onScrolled)
       el.removeEventListener('mouseleave', onLeave)
       el.removeEventListener('mousedown', onDown)
       el.removeEventListener('click', onClick)
@@ -1478,7 +1803,7 @@ export function PdfViewer({
     }
     const onBookmark = (e: Event) => {
       // Sent from the selected text, which in split view may be the other paper's.
-      if (split && !container.current?.contains(e.target as Node)) return
+      if ((split || heldRef.current) && !container.current?.contains(e.target as Node)) return
       const k = (e as CustomEvent<string>).detail
       if (k) toggleBookmark(k)
     }
@@ -1518,7 +1843,8 @@ export function PdfViewer({
             picture,
             () => enlarge(region.blocks[0]!, picture),
             { docId: doc.id, indices: region.blocks },
-            webFigures(doc)?.get(region.blocks[0]!)
+            webFigures(doc)?.get(region.blocks[0]!),
+            at
           )}
         />
       </div>
@@ -1538,11 +1864,18 @@ export function PdfViewer({
     <div className="pdf-viewer">
       {ready &&
         controls &&
+        !held &&
         createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} />, controls)}
 
       <div className="pdf-stage" ref={stage}>
         <div ref={progressBar} className="pdf-progress" aria-hidden="true" />
-        {ready && (
+        {held && (
+          <div className="pdf-hud pdf-held" role="status">
+            <Glyph name="pin" size={13} />
+            {t('Held here')}
+          </div>
+        )}
+        {ready && !held && (
           <div className="pdf-hud">
             <span className="pdf-pages">
               <input
@@ -1562,14 +1895,26 @@ export function PdfViewer({
             </span>
             <span className="pdf-hud-sep" aria-hidden="true" />
             <span className="pdf-zoom" role="group" aria-label={t('Zoom')}>
-              <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
-                −
-              </button>
-              <button type="button" className="pdf-zoom-value" onClick={() => (ready.view.currentScaleValue = 'page-width')} title={t('Fit width')}>
+              <button type="button" className="pdf-zoom-value" onClick={() => applyZoom('page-width')} title={t('Fit width')}>
                 {Math.round(scale * 100)}%
               </button>
-              <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
-                +
+              <span className="pdf-zoom-steps">
+                <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
+                  <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 4.5 5 1.5l3 3" /></svg>
+                </button>
+                <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
+                  <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 1.5 5 4.5l3-3" /></svg>
+                </button>
+              </span>
+              <button
+                type="button"
+                className={`pdf-print${zoomShown === 'print' ? ' on' : ''}`}
+                aria-pressed={zoomShown === 'print'}
+                onClick={() => applyZoom(zoomShown === 'print' ? 'auto' : 'print')}
+                title={t('As large as the printed page')}
+                aria-label={t('As large as the printed page')}
+              >
+                1:1
               </button>
             </span>
             {!split && (
@@ -1604,8 +1949,8 @@ export function PdfViewer({
           </div>
         )}
         {ready && finding && <PdfFind bus={ready.bus} focus={findFocus} onClose={() => setFinding(false)} />}
-        {back.length > 0 && (
-          <div className="jump-back-bar">
+        {back.length > 0 && !held && (
+          <div className={`jump-back-bar${roaming ? ' roaming' : ''}`}>
             <button type="button" className="jump-back-btn" onClick={returnBack} title={t('Return to previous position ({shortcut})', { shortcut: shortcut('[') })}>
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9.5 3.5 5 8l4.5 4.5" />
@@ -1618,7 +1963,7 @@ export function PdfViewer({
       </div>
 
       {ready && <GlossaryTerms key={`${doc.id}:${reloadKey}`} root={container} docId={doc.id} lang={lang} layoutKey={ready} scope=".textLayer" />}
-      {ready && index && !split && (
+      {ready && index && !split && !held && (
         <EdgeToc
           rootRef={container}
           docId={doc.id}

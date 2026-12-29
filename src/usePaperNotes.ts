@@ -2,12 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type PaperNote, api, errorText } from './api'
 import { t } from './i18n'
 import { noteDrafts } from './noteDrafts'
+import { noteWindows } from './noteWindows'
 import { syncSoon } from './offlineQueue'
 import type { NoticesState } from './useNotices'
-import type { PaperState } from './usePaper'
 
 /** The notes on the paper: saved here as they are written, then sent to Zotero. */
-export function usePaperNotes({ notices, paper }: { notices: NoticesState; paper: PaperState }) {
+export function usePaperNotes({
+  notices,
+  paper,
+}: {
+  notices: Pick<NoticesState, 'flashAnnUndo' | 'setAnnSyncError'>
+  paper: { loadedRef: { readonly current: { id: string } | null } }
+}) {
   const { flashAnnUndo, setAnnSyncError } = notices
   const { loadedRef } = paper
 
@@ -30,6 +36,7 @@ export function usePaperNotes({ notices, paper }: { notices: NoticesState; paper
       try {
         const done = await api.paperNotesSync(docId)
         await showNotes(docId)
+        noteDrafts.tellOthers(docId)
         if (done.waiting) syncSoon()
         if (done.keptBoth) flashAnnUndo(t('A note was also changed in Zotero. Both versions are kept.'))
       } catch {
@@ -56,14 +63,22 @@ export function usePaperNotes({ notices, paper }: { notices: NoticesState; paper
   // What was being written when the app was closed or stopped, and notes changed in another window.
   useEffect(() => {
     const show = (docId: string) => loadedRef.current?.id === docId && void showNotes(docId).catch(() => {})
-    void noteDrafts.recover().then(ids =>
-      ids.forEach(id => {
-        noteEdits.current++
-        show(id)
-        sendNotes(id)
-      })
-    )
-    return noteDrafts.onOtherWindow(show)
+    const recover = () =>
+      void noteDrafts.recover().then(ids =>
+        ids.forEach(id => {
+          noteEdits.current++
+          show(id)
+          sendNotes(id)
+        })
+      )
+    recover()
+    const off = noteDrafts.onOtherWindow(show)
+    // A note's window that was closed right after a key may have left what was typed last.
+    const offGone = noteWindows.onGone(() => window.setTimeout(recover, 400))
+    return () => {
+      off()
+      offGone()
+    }
   }, [showNotes, sendNotes])
 
   /** Saves on this Mac; Zotero gets it a little later. Rejects when it could not be saved. `was`: the text that was edited. */

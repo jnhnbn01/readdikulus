@@ -80,6 +80,11 @@
 .ann-ide-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; flex: none; min-height: 28px; height: auto; padding: 0 8px 0 10px; border: 0; background: none; }
 .ann-filter-select { height: 26px; margin-left: -5px; padding: 0 4px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); color: var(--text-2); outline: none; }
 .ann-filter-select:hover { background: var(--hover); }
+/* Always two rows: what is listed and the buttons, then the colors. */
+.ann-panel .ann-ide-bar { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 4px; padding-bottom: 4px; }
+.ann-panel .ann-filter-select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.ann-panel .ann-ide-bar-right { justify-self: end; }
+.ann-panel .ann-color-dots { grid-column: 1 / -1; gap: 6px; }
 .ann-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding: 2px 14px 32px 8px; }
 .ann-card { position: relative; padding: 9px 0 10px 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
 .ann-card::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--ann-color, #ffd400); }
@@ -172,3 +177,14 @@
 .rm-actions .zotero-add-hit { height: 28px; padding: 0 4px; font-size: var(--fs-2); color: var(--text-2); }
 .rm-actions .zotero-add-hit:hover:not(:disabled) { color: var(--text); }
 .rm-actions .zotero-add-hit.done { opacity: 1; color: var(--ok); }
+
+/* ---- A note in a window of its own ---- */
+.note-card.away { background: none; }
+.note-card.away .note-card-meta { color: var(--accent); }
+.note-card.away .ann-card-icon-btn:not(:disabled) { opacity: 1; }
+.note-window { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
+.note-window-bar { flex: none; height: 12px; }
+:root.mac .note-window-bar { height: 34px; }
+:root.mac .note-window .note-bar { position: absolute; top: 3px; left: 80px; right: 0; z-index: 2; pointer-events: none; }
+:root.mac .note-window .note-bar > :is(button, .note-size, .note-saved) { pointer-events: auto; }
+.note-window .live-md { max-width: 720px; margin: 0 auto; padding: 10px 24px 30vh; }

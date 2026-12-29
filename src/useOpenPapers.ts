@@ -1,3 +1,4 @@
+import { floatPieces } from './floatPieces'
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, errorText, isUnread } from './api'
@@ -109,6 +110,7 @@ export function useOpenPapers({
   const moved = useRef<(from: string[], to: Meta) => void>(() => {})
   moved.current = (from, to) => {
     for (const id of from) movePaperState(id, to.id)
+    floatPieces.follow(from, to.id)
     const follow = (id: string) => (from.includes(id) ? to.id : id)
     setTabState(prev => ({
       ...prev,
@@ -122,7 +124,9 @@ export function useOpenPapers({
       })),
     }))
     setRecentIds(prev => [...new Set(prev.map(follow))])
-    if (loadedRef.current && from.includes(loadedRef.current.id)) void open(to.id, false, mode, true)
+    // Also when the tab's paper was still opening, or couldn't be because its copy was gone already.
+    const shown = tabsRef.current.find(x => x.id === activeTab.current)?.docId
+    if (shown && from.includes(shown)) void open(to.id, false, loadedRef.current?.id === shown ? mode : undefined, true)
     void refreshList()
   }
   useEffect(() => {

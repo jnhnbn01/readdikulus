@@ -1,8 +1,11 @@
-import { Suspense } from 'react'
+import { Suspense, type ComponentProps } from 'react'
+import { Glyph } from './Glyph'
+import { CloseIcon } from './Icons'
 import { Reader } from './Reader'
 import { SplitStage } from './SplitStage'
 import { t } from './i18n'
 import { PdfViewer } from './lazyViews'
+import { useMarginNotes } from './marginNotes'
 import { isUnread } from './api'
 import type { AnnotationsState } from './useAnnotations'
 import type { ArxivJobsState } from './useArxivJobs'
@@ -59,12 +62,36 @@ export function PaperStage({
   const { lang, langName } = language
   const { clearJump, doc, docResources, jumpTo, mode, onReaderProgress, pdfReload, setActiveBlock, status, tr } = paper
   const { cols, swapped, tocDepth, toggleSwap, zoom } = textLook
-  const { inSplit } = split
+  const { anchorLink, anchorTool, anchored, endAnchor, inSplit, resizeSplitCenter, setAnchorTool, setSplitPct, splitPct, splitStageRef } = split
+  const margins = useMarginNotes()
   const { pdfControls, trSide } = sides
   const { annotations, createAnnotation, deleteAnnotation, openAnnotation, updateAnnotation } = marks
   const { readingText, retryTranslationUnit } = loader
   const { showRoadmap } = survey
   if (!doc) return null
+  const pdf: Omit<ComponentProps<typeof PdfViewer>, 'jumpTo' | 'linked'> = {
+    doc,
+    tr,
+    lang,
+    annotations,
+    tocDepth,
+    margins,
+    controls: pdfControls,
+    anchor: anchorLink,
+    sharedTool: anchored ? { tool: anchorTool, set: setAnchorTool } : undefined,
+    reloadKey: pdfReload,
+    onJumped: clearJump,
+    onProgress: onReaderProgress,
+    onActiveBlock: setActiveBlock,
+    onOpenAnnotationSidebar: openAnnotation,
+    onCreateAnnotation: (input, id) => createAnnotation(input, false, false, id),
+    onUpdateAnnotation: updateAnnotation,
+    onDeleteAnnotation: deleteAnnotation,
+    onUnavailable: () => {
+      if (!askedForPdf.current.has(doc.id)) setNoPdf(prev => new Set(prev).add(doc.id))
+    },
+    onReadText: () => setPaperView('reader'),
+  }
 
   return inSplit ? (
     <SplitStage
@@ -101,30 +128,42 @@ export function PaperStage({
       <div />
     )
   ) : paperView === 'pdf' ? (
-    <Suspense fallback={null}>
-    <PdfViewer
-      doc={doc}
-      tr={tr}
-      lang={lang}
-      annotations={annotations}
-      tocDepth={tocDepth}
-      jumpTo={jumpTo}
-      linked={trSide}
-      controls={pdfControls}
-      reloadKey={pdfReload}
-      onJumped={clearJump}
-      onProgress={onReaderProgress}
-      onActiveBlock={setActiveBlock}
-      onOpenAnnotationSidebar={openAnnotation}
-      onCreateAnnotation={(input, id) => createAnnotation(input, false, false, id)}
-      onUpdateAnnotation={updateAnnotation}
-      onDeleteAnnotation={deleteAnnotation}
-      onUnavailable={() => {
-        if (!askedForPdf.current.has(doc.id)) setNoPdf(prev => new Set(prev).add(doc.id))
-      }}
-      onReadText={() => setPaperView('reader')}
-    />
-    </Suspense>
+    // The viewer that was there stays, whether it is alone or held: it must not load again.
+    <div className={`anchor-stage${anchored ? ' on' : ''}`} ref={anchored ? splitStageRef : undefined} style={{ '--split-pct': `${splitPct}%` } as React.CSSProperties}>
+      <div className="anchor-pane split-left-col">
+        <Suspense fallback={null}>
+          <PdfViewer {...pdf} held={anchored} jumpTo={anchored ? null : jumpTo} linked={!anchored && trSide} />
+        </Suspense>
+      </div>
+      {anchored && (
+        <>
+          <div
+            className="split-center-handle"
+            role="separator"
+            aria-orientation="vertical"
+            onPointerDown={resizeSplitCenter}
+            onDoubleClick={() => {
+              localStorage.setItem('readdikulus.splitPct', '50')
+              setSplitPct(50)
+            }}
+          />
+          <div className="anchor-pane split-right-col">
+            <Suspense fallback={null}>
+              <PdfViewer {...pdf} split roaming jumpTo={jumpTo} linked={trSide} />
+            </Suspense>
+          </div>
+          <div className="jump-back-bar anchor-bar">
+            <button type="button" className="jump-back-btn" onClick={() => endAnchor('held')} title={t('Close Anchor View and go on at the place held on the left')}>
+              <Glyph name="pin" size={14} />
+              {t('Back to where I was reading')}
+            </button>
+            <button type="button" className="jump-back-btn anchor-stay" onClick={() => endAnchor('free')} title={t('Close Anchor View and stay at the place on the right')} aria-label={t('Close Anchor View and stay at the place on the right')}>
+              <CloseIcon size={12} />
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   ) : isUnread(doc) && readingText.has(doc.id) ? (
     <div className="split-empty-state" role="status">{t('Reading the paper…')}</div>
   ) : (

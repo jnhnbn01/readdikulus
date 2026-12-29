@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Doc, type Mode, type Status, api, errorText, isOldPdfReading, isUnread, wantsPictures } from './api'
+import { type Doc, type Mode, type Status, api, arxivIdOf, errorText, isOldPdfReading, isUnread, wantsPictures } from './api'
 import { warmPaperPdf } from './loadPdfViewer'
+import { movePaperState } from './moveReading'
 import type { AnnotationsState } from './useAnnotations'
 import type { LanguageState } from './useLanguage'
 import type { NoticesState } from './useNotices'
@@ -277,11 +278,22 @@ export function usePaperLoader({
           .catch(() => {})
       }
     } catch (e) {
+      if (seq !== openSeq.current) return
+      // Added to Zotero while this tab didn't hear of it: the paper goes on as its Zotero copy.
+      const arxivId = arxivIdOf(id)
+      const item = arxivId && itemsRef.current.find(it => it.arxivId?.replace(/v\d+$/, '') === arxivId)
+      const copy = item ? `zotero-${item.key.toLowerCase()}` : null
+      if (copy && (await api.get(copy).catch(() => null)) && seq === openSeq.current) {
+        movePaperState(id, copy)
+        return void openRef.current(copy, startTranslation, want, stay)
+      }
       if (seq === openSeq.current) setError(errorText(e))
     } finally {
       if (seq === openSeq.current) opening.current = null
     }
   }, [patchTab, readText])
+  const openRef = useRef(open)
+  openRef.current = open
 
   // A new target language reloads the paper in it: the one still opening if any (it would otherwise be
   // dropped or finish in the old language), else the loaded one, in place so search and AI views stay put.

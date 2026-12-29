@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { noteWindows } from './noteWindows'
 
 /** The note that is open beside the paper, for its figures, tables and equations to be put into. */
 export type NoteTarget = {
@@ -6,6 +7,9 @@ export type NoteTarget = {
   insert: (markdown: string) => boolean
 }
 let open: NoteTarget | null = null
+let paper: string | null = null
+/** With no note open here, one of the same paper in a window of its own takes them. */
+const remote: NoteTarget = { insert: markdown => !!paper && noteWindows.insert(paper, markdown) }
 const listeners = new Set<() => void>()
 const set = (next: NoteTarget | null) => {
   if (next === open) return
@@ -19,11 +23,18 @@ export function openNoteTarget(target: NoteTarget): () => void {
     if (open === target) set(null)
   }
 }
+/** The paper that is being read in this window. */
+export function setNotePaper(docId: string | null) {
+  paper = docId
+  for (const f of listeners) f()
+}
+export const noteTarget = () => open ?? (paper && noteWindows.has(paper) ? remote : null)
 export const useNoteTarget = () =>
-  useSyncExternalStore(
-    f => {
-      listeners.add(f)
-      return () => listeners.delete(f)
-    },
-    () => open
-  )
+  useSyncExternalStore(f => {
+    listeners.add(f)
+    const off = noteWindows.watch(f)
+    return () => {
+      listeners.delete(f)
+      off()
+    }
+  }, noteTarget)

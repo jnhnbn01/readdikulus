@@ -7,6 +7,7 @@ import { CheckIcon, CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { TagInput } from './TagInput'
 import { inline } from './render'
+import { showMarginNotes, useMarginNotes } from './marginNotes'
 import { colorsFor, ZOTERO_COLORS } from './markColors'
 
 /** Primary 5 quick-pick colors shown in the floating selection bar. */
@@ -627,6 +628,7 @@ function NewNoteForm({ draft, onCancel, onAdd }: { draft: React.RefObject<string
 export function AnnotationsPanel({
   docId,
   tab,
+  besidePages,
   annotations,
   docTitle = '',
   docSource = '',
@@ -651,6 +653,8 @@ export function AnnotationsPanel({
 }: {
   docId?: string
   tab: 'annotations' | 'info'
+  /** The paper is shown as its PDF, so memos can be put beside its pages. */
+  besidePages: boolean
   annotations: Annotation[]
   docTitle?: string
   docSource?: string
@@ -677,6 +681,7 @@ export function AnnotationsPanel({
   const [filter, setFilter] = useState<Filter>('all')
   const [colorFilter, setColorFilter] = useState<string | null>(null)
   const [addingNote, setAddingNote] = useState(false)
+  const margins = useMarginNotes()
   const newNoteDraft = useRef('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [copiedMd, setCopiedMd] = useState(false)
@@ -782,20 +787,19 @@ export function AnnotationsPanel({
             <option value="note">{t('Notes')}</option>
             <option value="other">{t('Ink')}</option>
           </select>
-          <div className="ann-color-dots" role="group" aria-label={t('Filter by color')}>
-            {QUICK_COLORS.map(c => (
-              <button
-                key={c.hex}
-                type="button"
-                className={`ann-swatch${colorFilter === c.hex ? ' on' : ''}`}
-                style={{ background: c.hex }}
-                title={t(c.name)}
-                aria-label={t(c.name)}
-                onClick={() => setColorFilter(prev => (prev === c.hex ? null : c.hex))}
-              />
-            ))}
-          </div>
           <div className="ann-ide-bar-right">
+            {besidePages && (
+              <button
+                type="button"
+                className={`ann-card-icon-btn${margins ? ' on' : ''}`}
+                aria-pressed={margins}
+                aria-label={t('Memos in the margins')}
+                title={margins ? t('Hide the memos beside the pages') : t('Show the memos of annotations beside the pages')}
+                onClick={() => showMarginNotes(!margins)}
+              >
+                <Glyph name="marginNote" size={15} />
+              </button>
+            )}
             {zoteroLink && (
               <button
                 type="button"
@@ -853,6 +857,19 @@ export function AnnotationsPanel({
                 <DownloadSvg />
               </button>
             )}
+          </div>
+          <div className="ann-color-dots" role="group" aria-label={t('Filter by color')}>
+            {QUICK_COLORS.map(c => (
+              <button
+                key={c.hex}
+                type="button"
+                className={`ann-swatch${colorFilter === c.hex ? ' on' : ''}`}
+                style={{ background: c.hex }}
+                title={t(c.name)}
+                aria-label={t(c.name)}
+                onClick={() => setColorFilter(prev => (prev === c.hex ? null : c.hex))}
+              />
+            ))}
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { askForCode, CODE_ICON, useHasCode } from './aids'
 import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, errorText, isWebReading, type Block, type Doc } from './api'
 import { copyText } from './clipboard'
+import { floatPieces, stillOf } from './floatPieces'
 import { Glyph } from './Glyph'
 import { CheckIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -169,6 +170,38 @@ function NoteAdd({ make }: { make: () => Promise<string> }) {
   )
 }
 
+/** A block to be held over the paper. `pictures`: null to hold it as it stands in the text. `near`: where it is, if not around the button. */
+type Hold = { docId: string; index: number; label: string; pictures: (() => Promise<string[]>) | null; paper?: boolean; near?: DOMRect }
+
+/** Holds the block over the paper, so that it stays in sight while the paper is read on. */
+function HoldButton({ docId, index, label, pictures, paper, near }: Hold) {
+  const [state, setState] = useState<'busy' | { why: string } | null>(null)
+  const hold = async (button: HTMLElement) => {
+    const host = button.closest('.block-copyable')
+    const at = near ?? (host ?? button).getBoundingClientRect()
+    const html = pictures || !host ? undefined : stillOf(host)
+    setState('busy')
+    try {
+      const drawn = (await pictures?.()) ?? []
+      setState(null)
+      if (drawn.length || html) floatPieces.add({ docId, label, pictures: drawn, html, paper, from: `block:${index}` }, at)
+    } catch (e) {
+      setState({ why: errorText(e) })
+    }
+  }
+  const failed = state && typeof state === 'object' ? state.why : null
+  const name = t('Hold it over the paper')
+  return (
+    <button type="button" className={`block-icon block-hold${state === 'busy' ? ' busy' : ''}${failed ? ' failed' : ''}`} disabled={state === 'busy'} onClick={e => void hold(e.currentTarget)} title={failed ?? name} aria-label={name}>
+      <Glyph name="float" size={14} />
+    </button>
+  )
+}
+const holdLabel = (block: Block) => nameOf(block) || (block.kind === 'equation' ? t('Equation') : block.kind === 'table' ? t('Table') : t('Figure'))
+/** For the text view, which has a figure's pictures and shows the rest as text. */
+export const holdBlock = (docId: string | null, index: number, block: Block): Hold | undefined =>
+  docId === null ? undefined : { docId, index, label: holdLabel(block), pictures: block.kind === 'figure' && block.images.length ? async () => block.images : null }
+
 /** "Figure 2" or "Table 3", as its caption starts. */
 const nameOf = (block: Block) =>
   block.kind === 'figure' || block.kind === 'table'
@@ -249,7 +282,7 @@ export function OptionIcon({ icon }: { icon: 'image' | 'enlarge' }) {
  * Small control shown on hover over an equation, table or figure: copy it in a format, and
  * (with `ask`) have the AI explain it. `code`: the equation's block, to be found in the paper's repository.
  */
-export function BlockCopy({ options, title, ask, code, note, icons = false }: { options: CopyOption[]; title: string; /** It as Markdown, for the open note. */ note?: () => Promise<string>; ask?: { label: string; run: () => void }; /** Beside a PDF: icons in place of words where one says it. */ icons?: boolean; code?: { docId: string; index: number } | null }) {
+export function BlockCopy({ options, title, ask, code, note, hold, icons = false }: { hold?: Hold; options: CopyOption[]; title: string; /** It as Markdown, for the open note. */ note?: () => Promise<string>; ask?: { label: string; run: () => void }; /** Beside a PDF: icons in place of words where one says it. */ icons?: boolean; code?: { docId: string; index: number } | null }) {
   useT()
   const logo = useAskLogo()
   const [done, setDone] = useState<string | null>(null)
@@ -309,6 +342,7 @@ export function BlockCopy({ options, title, ask, code, note, icons = false }: { 
         </>
       )}
       {code && <FindCode {...code} />}
+      {hold && <HoldButton {...hold} />}
       {note && <NoteAdd make={note} />}
     </div>
   )
@@ -425,7 +459,8 @@ export function blockTools(
   picture: ((scale: number) => Promise<HTMLCanvasElement>) | null,
   enlarge: () => Promise<void>,
   from: { docId: string; indices: number[] } | null,
-  pieces: string[] = []
+  pieces: string[] = [],
+  near?: DOMRect
 ): Parameters<typeof BlockCopy>[0] {
   const first = blocks[0]!
   const whole = pieces.length === 1 ? pieces[0]! : null
@@ -461,6 +496,16 @@ export function blockTools(
         },
       })
   }
+  const held: Hold | undefined = from
+    ? {
+        docId: from.docId,
+        index: from.indices[0]!,
+        label: holdLabel(first),
+        near,
+        paper: !whole && !!picture,
+        pictures: whole ? async () => [whole] : picture ? async () => [(await picture(3)).toDataURL('image/png')] : (holdBlock(from.docId, from.indices[0]!, first)?.pictures ?? null),
+      }
+    : undefined
   const note = () =>
     blockForNote(blocks, math, from, async () => {
       if (whole) {
@@ -476,6 +521,7 @@ export function blockTools(
   if (first.kind === 'equation')
     return {
       note,
+      hold: held,
       title: t('Copy equation'),
       icons: true,
       options,
@@ -493,6 +539,7 @@ export function blockTools(
   if (first.kind === 'table')
     return {
       note,
+      hold: held,
       title: t('Copy table'),
       icons: true,
       options,
@@ -510,6 +557,7 @@ export function blockTools(
     }
   return {
     note,
+    hold: held,
     title: t('Figure'),
     icons: true,
     options,

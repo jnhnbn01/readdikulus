@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from './api'
 import { copyText } from './clipboard'
+import { stillOf } from './floatPieces'
 import { t, useT } from './i18n'
 import { openReference, useRefCard, useZoteroIds } from './refCards'
 import type { ReferenceIndex } from './references'
@@ -114,15 +115,7 @@ export function HoverPreview({ root, refIndex }: { root: React.RefObject<HTMLDiv
         }
         const target = el.querySelector<HTMLElement>(`[data-block-index="${CSS.escape(link.dataset.block ?? '')}"]`)
         if (!target) return
-        const clone = target.cloneNode(true) as HTMLElement
-        // The preview is a picture of the target, not a second working copy of it.
-        clone.querySelectorAll('button, .block-copy, input, textarea, [data-ann-id]').forEach(n => {
-          if (n instanceof HTMLElement && n.matches('[data-ann-id]')) n.removeAttribute('data-ann-id')
-          else n.remove()
-        })
-        clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'))
-        clone.removeAttribute('data-block-index')
-        setShown({ kind: 'block', html: clone.outerHTML, label: link.textContent ?? '', rect })
+        setShown({ kind: 'block', html: stillOf(target), label: link.textContent ?? '', rect })
       })
     }
     const out = (e: PointerEvent) => {

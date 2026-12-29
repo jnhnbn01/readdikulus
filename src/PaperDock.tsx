@@ -3,6 +3,7 @@ import { BibtexIcon, BilingualIcon, PaperViewIcon, RefreshIcon, SplitPaneIcon } 
 import { DockAssistantBar, DockAssistantChat } from './Assistant'
 import { DockScroll } from './DockScroll'
 import { CompareIcon, TranslateIcon } from './Icons'
+import { Glyph } from './Glyph'
 import { StartMenu } from './StartMenu'
 import { t } from './i18n'
 import { Logo } from './logos'
@@ -31,7 +32,7 @@ import { DockCiteMenu, DockRefreshMenu } from './DockMenus'
 const DOCK_VIEWS = ['pdf', 'reader', 'roadmap'] as const
 
 /** The dock's full width with a margin; over a narrower paper its controls move closer. */
-const DOCK_ROOM = 480
+const DOCK_ROOM = 540
 
 /** The dock under the paper: how it is shown, its tools, and the chat it turns into. */
 export function PaperDock({
@@ -76,7 +77,7 @@ export function PaperDock({
   const { langCode } = language
   const { doc, mode, otherHas, remaining, setJumpTo, status, translated } = paper
   const { cols, setCols } = textLook
-  const { inPdf, inSplit, pdfPane, secondary, setSplitColsL, setSplitPdf, splitColsL, splitHasPdf, splitPdf, toggleSplit } = split
+  const { anchored, endAnchor, inPdf, inSplit, pdfPane, secondary, setSplitColsL, setSplitPdf, splitColsL, splitHasPdf, splitPdf, startAnchor, toggleSplit } = split
   const { assistant } = assist
   const { openSideChat, paneTools, paneToolsR, paperW, rightPanelsW, setPdfControls, toggleTranslationSide, trSide } = sides
   const { activeLogo } = models
@@ -382,6 +383,16 @@ export function PaperDock({
                 onClick={toggleTranslationSide}
               >
                 <TranslateIcon size={16} />
+              </button>
+              <button
+                type="button"
+                className={`dock-btn dock-icon-btn${anchored ? ' active' : ''}`}
+                aria-pressed={anchored}
+                aria-label="Anchor View"
+                title={anchored ? t('Close Anchor View and go on at the place held on the left') : t('Anchor View: hold this place and look around the paper beside it')}
+                onClick={() => (anchored ? endAnchor('held') : startAnchor())}
+              >
+                <Glyph name="anchorView" size={16} />
               </button>
             </>
           ) : inReader ? (
