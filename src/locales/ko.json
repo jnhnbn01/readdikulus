@@ -1619,5 +1619,13 @@
   "Keep on top": "항상 위에 두기",
   "Couldn't read what was saved before": "전에 저장한 내용을 읽지 못했어요",
   "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "다른 Zotero 계정에서 한 변경 {n}개가 대기 중이에요. 그 계정을 다시 연결하면 전송돼요.",
-  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "이 논문은 다른 Zotero 계정의 라이브러리에 있어요. 변경 내용은 그 계정을 다시 연결할 때까지 기다려요"
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "이 논문은 다른 Zotero 계정의 라이브러리에 있어요. 변경 내용은 그 계정을 다시 연결할 때까지 기다려요",
+  "{n} on screen": "{n}개 띄움",
+  "Fold all": "모두 접기",
+  "Show all": "모두 띄우기",
+  "Show the popup": "팝업 띄우기",
+  "Fold the popup": "팝업 접기",
+  "Bring the popup to the front": "팝업을 앞으로",
+  "Remove from the list": "목록에서 빼기",
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "이 논문 위에 띄운 그림, 표, 수식, 페이지 영역이 여기에 모여요. 팝업을 닫아도 목록에는 남아요."
 }

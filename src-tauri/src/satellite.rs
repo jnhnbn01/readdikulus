@@ -1,6 +1,7 @@
 //! Windows that belong to a paper: a piece of it held in sight, or one of its notes. Each was opened from a
 //! window that has the paper in a tab, and closes when that tab, or that window, does. Pieces are there only while
 //! their paper is the one shown: they are remembered with it, and stand where they were when it is shown again.
+//! One that is closed is folded: it stays in the paper's list of popups until it is taken off there.
 
 use crate::library::Library;
 use serde_json::Value;
@@ -31,16 +32,43 @@ struct Satellite {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Kept {
+    /// When it was made. No two of a paper have the same.
+    #[serde(default)]
+    id: u64,
+    /// Its place in the list: a small number once the reader put the list in order, and until then its `id`, so
+    /// that a new one comes last.
+    #[serde(default)]
+    rank: u64,
     piece: Value,
     /// On the screens, in points.
     place: Place,
     on_top: bool,
+    /// In the list only, not on screen.
+    #[serde(default)]
+    folded: bool,
+}
+
+impl Kept {
+    /// Whether it is the same figure, or the same part of a page, as `piece`.
+    fn is(&self, piece: &Value) -> bool {
+        let same = |key: &str| self.piece[key] == piece[key];
+        same("block") && if piece["block"].is_null() { same("spot") } else { same("label") }
+    }
+}
+
+/// A new piece's id.
+fn new_id() -> u64 {
+    static LAST: Mutex<u64> = Mutex::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() as u64);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    *last = now.max(*last + 1);
+    *last
 }
 
 #[derive(Default)]
 struct Windows {
     all: Vec<Satellite>,
-    /// Pieces of papers that are not shown.
+    /// Pieces of papers that are not shown, and folded ones.
     asleep: Vec<(String, Kept)>,
     /// Papers whose remembered pieces were read from disk.
     read: HashSet<String>,
@@ -55,10 +83,44 @@ static TURN: Mutex<()> = Mutex::new(());
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
 impl Windows {
-    /// Everything remembered with a paper: its pieces on screen, then those put away.
+    /// Everything remembered with a paper, in the order of its list.
     fn of(&self, doc_id: &str) -> Vec<Kept> {
         let shown = self.all.iter().filter(|s| s.doc_id == doc_id).filter_map(|s| s.kept.clone());
-        shown.chain(self.asleep.iter().filter(|(id, _)| id == doc_id).map(|(_, k)| k.clone())).collect()
+        let mut all: Vec<Kept> = shown.chain(self.asleep.iter().filter(|(id, _)| id == doc_id).map(|(_, k)| k.clone())).collect();
+        all.sort_by_key(|k| (k.rank, k.id));
+        all
+    }
+
+    /// Takes the piece on screen that `is` it out of the list of windows. Returns its window and paper with it.
+    fn take_shown(&mut self, is: impl Fn(&Satellite, &Kept) -> bool) -> Option<(Satellite, Kept)> {
+        let i = self.all.iter().position(|s| s.kept.as_ref().is_some_and(|k| is(s, k)))?;
+        let mut s = self.all.remove(i);
+        let kept = s.kept.take()?;
+        Some((s, kept))
+    }
+
+    /// Takes a piece out of those that are not on screen.
+    fn take_asleep(&mut self, doc_id: &str, is: impl Fn(&Kept) -> bool) -> Option<Kept> {
+        let i = self.asleep.iter().position(|(id, k)| id == doc_id && is(k))?;
+        Some(self.asleep.remove(i).1)
+    }
+
+    /// Puts the list of a paper in the order of `ids`.
+    fn sort(&mut self, doc_id: &str, ids: &[u64]) {
+        let shown = self.all.iter_mut().filter(|s| s.doc_id == doc_id).filter_map(|s| s.kept.as_mut());
+        let asleep = self.asleep.iter_mut().filter(|(id, _)| id == doc_id).map(|(_, k)| k);
+        for k in shown.chain(asleep) {
+            if let Some(at) = ids.iter().position(|id| *id == k.id) {
+                k.rank = at as u64 + 1;
+            }
+        }
+    }
+
+    /// The piece stays in its paper's list, and leaves the screen.
+    fn fold(&mut self, is: impl Fn(&Satellite, &Kept) -> bool) -> Option<Satellite> {
+        let (s, kept) = self.take_shown(is)?;
+        self.asleep.push((s.doc_id.clone(), Kept { folded: true, ..kept }));
+        Some(s)
     }
 
     /// Puts away the pieces of `owner` whose paper it doesn't show. Returns their windows and papers.
@@ -80,7 +142,7 @@ impl Windows {
     }
 
     fn wake(&mut self, doc_id: &str) -> Vec<Kept> {
-        let (up, rest) = std::mem::take(&mut self.asleep).into_iter().partition(|(id, _)| id == doc_id);
+        let (up, rest) = std::mem::take(&mut self.asleep).into_iter().partition(|(id, k)| id == doc_id && !k.folded);
         self.asleep = rest;
         let up: Vec<(String, Kept)> = up;
         up.into_iter().map(|(_, k)| k).collect()
@@ -198,7 +260,20 @@ fn show_piece(app: &tauri::AppHandle, owner: &str, doc_id: &str, mut kept: Kept,
     }
 }
 
-/// Opens a new piece of `doc_id`. `at`: where, within `owner`.
+/// Brings a piece's window before the others.
+fn to_front(app: &tauri::AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn label_of(doc_id: &str, is: impl Fn(&Kept) -> bool) -> Option<String> {
+    with(|w| w.all.iter().find(|s| s.doc_id == doc_id && s.kept.as_ref().is_some_and(&is)).map(|s| s.label.clone()))
+}
+
+/// Opens a piece of `doc_id`; one that is there already comes to the front, and a folded one is used again.
+/// `at`: where, within `owner`.
 pub fn open_piece(owner: &WebviewWindow, library: &Library, doc_id: &str, piece: Value, at: Place) -> Result<(), String> {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let doc_id = &library.current_id(doc_id);
@@ -208,8 +283,13 @@ pub fn open_piece(owner: &WebviewWindow, library: &Library, doc_id: &str, piece:
         let screen = screen_of(&owner.current_monitor().ok()??);
         Some(fit(Place { x: from.x + at.x, y: from.y + at.y, ..at }, screen, 0.85))
     })();
-    show_piece(owner.app_handle(), owner.label(), doc_id, Kept { piece, place: place.unwrap_or(at), on_top: true }, false)?;
-    remember(library, doc_id);
+    if let Some(label) = label_of(doc_id, |k| k.is(&piece)) {
+        to_front(owner.app_handle(), &label);
+        return Ok(());
+    }
+    let (id, rank) = with(|w| w.take_asleep(doc_id, |k| k.is(&piece))).map_or_else(|| [new_id(); 2].into(), |k| (k.id, k.rank));
+    show_piece(owner.app_handle(), owner.label(), doc_id, Kept { id, rank, piece, place: place.unwrap_or(at), on_top: true, folded: false }, false)?;
+    changed(owner.app_handle(), library, doc_id);
     Ok(())
 }
 
@@ -224,6 +304,12 @@ fn remember(library: &Library, doc_id: &str) {
     }
 }
 
+/// The list of a paper's popups is another: it is written down, and shown anew.
+fn changed(app: &tauri::AppHandle, library: &Library, doc_id: &str) {
+    remember(library, doc_id);
+    let _ = app.emit("pieces-changed", doc_id);
+}
+
 fn read_kept(library: &Library, doc_id: &str) {
     if with(|w| w.read.contains(doc_id)) {
         return;
@@ -231,7 +317,12 @@ fn read_kept(library: &Library, doc_id: &str) {
     let saved: Vec<Kept> = library.popups(doc_id).into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
     with(|w| {
         if w.read.insert(doc_id.into()) {
-            w.asleep.extend(saved.into_iter().map(|k| (doc_id.to_string(), k)));
+            // Those of an earlier version have no id.
+            let named = |k: Kept| {
+                let id = if k.id == 0 { new_id() } else { k.id };
+                Kept { id, rank: if k.rank == 0 { id } else { k.rank }, ..k }
+            };
+            w.asleep.extend(saved.into_iter().map(|k| (doc_id.to_string(), named(k))));
         }
     });
 }
@@ -240,19 +331,93 @@ fn read_kept(library: &Library, doc_id: &str) {
 fn wake(app: &tauri::AppHandle, library: &Library, owner: &str, doc_id: &str) {
     read_kept(library, doc_id);
     let up = with(|w| w.wake(doc_id));
+    let _ = bring_back(app, owner, doc_id, up);
+}
+
+/// Shows pieces again where they stood.
+fn bring_back(app: &tauri::AppHandle, owner: &str, doc_id: &str, up: Vec<Kept>) -> Result<(), String> {
     if up.is_empty() {
-        return;
+        return Ok(());
     }
     let screens: Vec<Place> = app.available_monitors().unwrap_or_default().iter().map(screen_of).collect();
     let here = app.get_webview_window(owner).and_then(|w| w.current_monitor().ok().flatten()).map(|m| screen_of(&m));
+    let mut done = Ok(());
     for mut kept in up {
         if let Some(here) = here.or(screens.first().copied()) {
             kept.place = back_on(kept.place, &screens, here);
         }
-        if show_piece(app, owner, doc_id, kept.clone(), true).is_err() {
+        if let Err(e) = show_piece(app, owner, doc_id, Kept { folded: false, ..kept.clone() }, true) {
             with(|w| w.asleep.push((doc_id.into(), kept)));
+            done = Err(e);
         }
     }
+    done
+}
+
+/// A popup as its paper's list shows it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    id: u64,
+    piece: Value,
+    folded: bool,
+}
+
+/// The popups of a paper, on screen and folded.
+pub fn list(library: &Library, doc_id: &str) -> Vec<Listed> {
+    let doc_id = &library.current_id(doc_id);
+    read_kept(library, doc_id);
+    with(|w| w.of(doc_id)).into_iter().map(|k| Listed { id: k.id, piece: k.piece, folded: k.folded }).collect()
+}
+
+/// Puts the list of a paper's popups in the order of `ids`.
+pub fn sort_listed(app: &tauri::AppHandle, library: &Library, doc_id: &str, ids: &[u64]) {
+    let doc_id = &library.current_id(doc_id);
+    read_kept(library, doc_id);
+    with(|w| w.sort(doc_id, ids));
+    changed(app, library, doc_id);
+}
+
+/// What can be done to a popup from the list.
+#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum To {
+    Show,
+    Fold,
+    /// Takes it off the list.
+    Forget,
+}
+
+/// Changes popups of a paper that `owner` shows.
+pub fn change_listed(owner: &WebviewWindow, library: &Library, doc_id: &str, ids: &[u64], to: To) -> Result<(), String> {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let app = owner.app_handle();
+    let doc_id = &library.current_id(doc_id);
+    read_kept(library, doc_id);
+    let mut done = Ok(());
+    for id in ids {
+        let is = |s: &Satellite, k: &Kept| s.doc_id == *doc_id && k.id == *id;
+        let gone = match to {
+            To::Show => {
+                if let Some(label) = label_of(doc_id, |k| k.id == *id) {
+                    to_front(app, &label);
+                } else if let Some(kept) = with(|w| w.take_asleep(doc_id, |k| k.id == *id)) {
+                    done = done.and(bring_back(app, owner.label(), doc_id, vec![kept]));
+                }
+                None
+            }
+            To::Fold => with(|w| w.fold(is)),
+            To::Forget => with(|w| {
+                w.take_asleep(doc_id, |k| k.id == *id);
+                w.take_shown(is).map(|(s, _)| s)
+            }),
+        };
+        if let Some(w) = gone.and_then(|s| app.get_webview_window(&s.label)) {
+            let _ = w.destroy();
+        }
+    }
+    changed(app, library, doc_id);
+    done
 }
 
 /// `open`: the papers `owner` has in its tabs now; `shown`: those on screen.
@@ -313,15 +478,11 @@ pub fn rested(app: &tauri::AppHandle, library: &std::sync::Arc<crate::AppState>,
     std::thread::spawn(move || remember(&state.library, &doc_id));
 }
 
-/// Its window was closed by the reader, so the piece is forgotten.
-pub fn closed(state: &std::sync::Arc<crate::AppState>, label: &str) {
-    let doc_id = with(|w| {
-        let i = w.all.iter().position(|s| s.label == label && s.kind == Kind::Piece)?;
-        Some(w.all.remove(i).doc_id)
-    });
-    if let Some(doc_id) = doc_id {
-        let state = state.clone();
-        std::thread::spawn(move || remember(&state.library, &doc_id));
+/// Its window was closed by the reader: the piece is folded.
+pub fn closed(app: &tauri::AppHandle, state: &std::sync::Arc<crate::AppState>, label: &str) {
+    if let Some(s) = with(|w| w.fold(|s, _| s.label == label)) {
+        let (app, state) = (app.clone(), state.clone());
+        std::thread::spawn(move || changed(&app, &state.library, &s.doc_id));
     }
 }
 
@@ -417,7 +578,8 @@ mod tests {
     }
 
     fn kept(label: &str) -> Kept {
-        Kept { piece: serde_json::json!({ "label": label }), place: Place { x: 1.0, y: 2.0, width: 300.0, height: 200.0 }, on_top: true }
+        let id = label.bytes().map(u64::from).sum();
+        Kept { id, rank: id, piece: serde_json::json!({ "label": label }), place: Place { x: 1.0, y: 2.0, width: 300.0, height: 200.0 }, on_top: true, folded: false }
     }
     fn satellite(label: &str, owner: &str, doc: &str, piece: bool) -> Satellite {
         Satellite { label: label.into(), kind: if piece { Kind::Piece } else { Kind::Note }, owner: owner.into(), doc_id: doc.into(), kept: piece.then(|| kept(label)) }
@@ -437,6 +599,37 @@ mod tests {
     }
 
     #[test]
+    fn a_folded_piece_stays_in_the_list_but_not_on_screen() {
+        let mut w = Windows { all: vec![satellite("b", "main", "one", true), satellite("a", "main", "one", true)], ..Default::default() };
+        let order = |w: &Windows| w.of("one").iter().map(|k| (k.piece["label"].as_str().unwrap().to_string(), k.folded)).collect::<Vec<_>>();
+        assert_eq!(w.fold(|s, _| s.label == "a").unwrap().label, "a");
+        assert!(w.fold(|s, _| s.label == "a").is_none());
+        assert_eq!(order(&w), [("a".to_string(), true), ("b".to_string(), false)], "each keeps its place in the list");
+        // The reader's order holds for both, and one that is added comes after them.
+        w.sort("one", &[kept("b").id, kept("a").id]);
+        w.all.push(satellite("0", "main", "one", true));
+        assert_eq!(order(&w), [("b".to_string(), false), ("a".to_string(), true), ("0".to_string(), false)]);
+        w.all.pop();
+        // Another paper is shown, then this one again: only the one that was on screen comes back.
+        w.put_away("main", &[]);
+        assert_eq!(w.wake("one"), [Kept { rank: 1, ..kept("b") }]);
+        assert_eq!(w.take_asleep("one", |k| k.id == kept("a").id), Some(Kept { folded: true, rank: 2, ..kept("a") }));
+        assert!(w.of("one").is_empty());
+    }
+
+    #[test]
+    fn a_figure_held_twice_is_one_piece() {
+        let with = |piece: Value| Kept { piece, ..kept("x") };
+        let figure = with(serde_json::json!({ "docId": "one", "label": "Figure 3", "block": 12, "spot": { "pageIndex": 1, "rect": [1, 2, 3, 4] } }));
+        assert!(figure.is(&serde_json::json!({ "docId": "two", "label": "Figure 3", "block": 12 })));
+        assert!(!figure.is(&serde_json::json!({ "label": "Figure 3", "block": 13 })));
+        let area = with(serde_json::json!({ "label": "Page 2", "spot": { "pageIndex": 1, "rect": [1, 2, 3, 4] } }));
+        assert!(area.is(&area.piece) && !area.is(&figure.piece) && !figure.is(&area.piece));
+        assert!(!area.is(&serde_json::json!({ "label": "Page 2", "spot": { "pageIndex": 1, "rect": [1, 2, 3, 5] } })));
+        assert!(new_id() < new_id());
+    }
+
+    #[test]
     fn notes_stay_as_long_as_their_paper_has_a_tab() {
         let mut w = Windows { all: vec![satellite("n", "main", "one", false)], ..Default::default() };
         assert!(w.put_away("main", &[]).is_empty());
@@ -449,6 +642,10 @@ mod tests {
         let k = kept("Figure 3");
         let v = serde_json::to_value(&k).unwrap();
         assert_eq!(v["onTop"], true);
-        assert_eq!(serde_json::from_value::<Kept>(v).unwrap(), k);
+        assert_eq!(serde_json::from_value::<Kept>(v.clone()).unwrap(), k);
+        // As 1.5.2 wrote it.
+        let mut old = v;
+        old.as_object_mut().unwrap().retain(|key, _| key != "id" && key != "rank" && key != "folded");
+        assert_eq!(serde_json::from_value::<Kept>(old).unwrap(), Kept { id: 0, rank: 0, ..k });
     }
 }

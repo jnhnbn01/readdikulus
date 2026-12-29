@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3
+- **Popup List**: a new tab in the left sidebar lists the popups of the paper, each with a small picture and its caption. Fold a popup and show it again where it stood, fold or show all of them at once, go to its place in the paper, or take it off the list. Drag a popup to change the order.
+- **Closing a Popup Keeps It**: a popup you close stays in the list instead of being forgotten, also after the app is restarted. Holding the same figure again brings its popup back instead of opening a second one.
+
 ## 1.5.2.1
 - **Fixed, Changing the Zotero Account**: changes that were waiting to be sent, made offline for example, went to whichever account was connected next. There a new collection could appear in the wrong library, and edits, deletions and changes to annotations could be lost. They now wait for the account they were made in, and Zotero settings show how many are waiting. If you use one account, nothing changes.
 

@@ -254,6 +254,26 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .ol-sub { font-size: var(--fs-1); line-height: 1.35; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-sub.mono { font-family: var(--mono); }
 
+.pieces-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 6px; font-size: var(--fs-1); color: var(--muted); }
+.piece-row { position: relative; display: flex; align-items: center; border-radius: var(--r-2); }
+.piece-row:hover, .piece-row:focus-within { background: var(--hover); }
+.piece-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; background: none; text-align: left; color: var(--text-2); }
+.piece-thumb { flex: none; display: flex; align-items: center; justify-content: center; width: 68px; height: 48px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-1); color: var(--muted); }
+.piece-thumb.drawn { background: #fff; }
+.piece-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.piece-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.piece-caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-1); line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.piece-row.folded .piece-thumb, .piece-row.folded .ol-label { opacity: .5; }
+/* Over the caption, so that it has the whole width the rest of the time. */
+.ol-list.dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+.ol-list.dragging .piece-row { background: none; }
+.piece-row.moving { opacity: .45; }
+.piece-row:is(.before, .after)::before { content: ''; position: absolute; left: 6px; right: 6px; top: -1px; height: 2px; border-radius: 1px; background: var(--accent); }
+.piece-row.after::before { top: auto; bottom: -1px; }
+.piece-acts { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; gap: 1px; padding: 2px; border-radius: var(--r-2); background: var(--paper); box-shadow: var(--shadow-1); }
+.ol-list:not(.dragging) .piece-row:hover .piece-acts, .ol-list:not(.dragging) .piece-row:focus-within .piece-acts { display: flex; }
+.piece-acts .ico.on { color: var(--accent); }
+
 /* ---- Status bar ---- */
 .status-bar {
   grid-row: 3; grid-column: 1 / -1; position: relative; z-index: 40;

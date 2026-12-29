@@ -1619,5 +1619,13 @@
   "Keep on top": "Garder au premier plan",
   "Couldn't read what was saved before": "Impossible de lire ce qui a été enregistré auparavant",
   "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "{n} modifications faites avec un autre compte Zotero sont en attente. Elles seront envoyées quand ce compte sera reconnecté.",
-  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "Cet article est dans la bibliothèque d’un autre compte Zotero. Les modifications attendent que ce compte soit reconnecté"
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "Cet article est dans la bibliothèque d’un autre compte Zotero. Les modifications attendent que ce compte soit reconnecté",
+  "{n} on screen": "{n} à l’écran",
+  "Fold all": "Tout replier",
+  "Show all": "Tout afficher",
+  "Show the popup": "Afficher la fenêtre",
+  "Fold the popup": "Replier la fenêtre",
+  "Bring the popup to the front": "Mettre la fenêtre au premier plan",
+  "Remove from the list": "Retirer de la liste",
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "Les figures, tableaux, équations et zones de page que vous laissez flotter sur cet article sont listés ici. Une fenêtre fermée reste dans la liste."
 }

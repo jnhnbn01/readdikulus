@@ -3114,6 +3114,42 @@ pub async fn piece_content(
     .await
 }
 
+/// The popups of a paper, on screen and folded.
+#[tauri::command(async)]
+pub fn pieces_list(state: State<'_, Arc<AppState>>, doc_id: String) -> Vec<satellite::Listed> {
+    satellite::list(&state.library, &doc_id)
+}
+
+/// Shows, folds or forgets popups of a paper this window shows.
+#[tauri::command]
+pub async fn pieces_change(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>, doc_id: String, ids: Vec<u64>, to: satellite::To) -> Result<(), String> {
+    satellite::change_listed(&window, &state.library, &doc_id, &ids, to)
+}
+
+/// Puts the list of a paper's popups in the order of `ids`.
+#[tauri::command(async)]
+pub fn pieces_sort(app: tauri::AppHandle, state: State<'_, Arc<AppState>>, doc_id: String, ids: Vec<u64>) {
+    satellite::sort_listed(&app, &state.library, &doc_id, &ids);
+}
+
+/// Small pictures of parts of pages. None for a page that is shown turned.
+#[tauri::command]
+pub async fn piece_thumbs(state: State<'_, Arc<AppState>>, doc_id: String, spots: Vec<PageSpot>) -> Result<Vec<Option<String>>, String> {
+    use base64::Engine;
+    let state = state.inner().clone();
+    blocking(move || {
+        let bytes = zotero::resolve_pdf_bytes_for_doc(&state.library, &state.zotero, &doc_id)?;
+        let pdf = crate::pdfkit::Renderer::new(&bytes);
+        let small = |s: &PageSpot| {
+            let scale = (320. / (s.rect[2] - s.rect[0]).max(1.)).clamp(0.4, 2.);
+            let jpeg = pdf.as_ref()?.crop_at(s.page_index, s.rect, scale, false)?;
+            Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+        };
+        Ok(spots.iter().map(small).collect())
+    })
+    .await
+}
+
 /// From a piece's window: goes to its place in the paper.
 #[tauri::command]
 pub async fn piece_go_to(window: tauri::WebviewWindow, from: String) -> Result<(), String> {

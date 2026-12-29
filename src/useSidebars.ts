@@ -24,7 +24,7 @@ const TR_SIDE_MAX = 4000
 
 const PAPER_BESIDE_MIN_W = 340
 export type RightTab = 'translation' | 'ai' | 'guide' | 'code' | 'note'
-export type SideTab = 'library' | 'outline' | 'notes' | 'info'
+export type SideTab = 'library' | 'outline' | 'notes' | 'pieces' | 'info'
 
 /** The two sidebars: which tab each shows, whether it is open, and its width. */
 export function useSidebars({
@@ -124,7 +124,7 @@ export function useSidebars({
       }
     )
   }
-  // The left sidebar: the library, the paper's outline, its annotations, or its details.
+  // The left sidebar: the library, the paper's outline, its annotations, its popups, or its details.
   const [sideMode, setSideMode] = useState<SideTab>(() => (localStorage.getItem('readdikulus.sideMode') === 'outline' ? 'outline' : 'library'))
   const sideTab: SideTab = view === 'doc' && doc ? sideMode : 'library'
   const showSidebar = view === 'zotero' || view === 'doc'

@@ -152,6 +152,8 @@ export function App() {
         zotero={zotero}
         marks={marks}
         besidePages={split.inPdf || split.pdfPane.left || split.pdfPane.right}
+        lang={language.lang}
+        onGoToPiece={opener.goToPiece}
       />
 
       <div className="main-col">

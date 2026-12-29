@@ -221,6 +221,8 @@ export type ZoteroSettings = {
   webdavUsername: string
 }
 
+export type ListedPiece = { id: number; piece: Piece; folded: boolean }
+
 export type ZoteroConfig = {
   settings: ZoteroSettings
   keyHint: string | null
@@ -875,6 +877,12 @@ export const api = {
   pieceOnTop: (on: boolean) => invoke<void>('piece_on_top', { on }),
   pieceContent: (docId: string, label: string, block: number, spot: Spot | null, lang: Lang) =>
     invoke<{ index: number | null; block: Block | null; picture: string | null; translated: string[]; math: Record<number, string> }>('piece_content', { docId, label, block, spot, lang }),
+  /** The paper's popups: on screen, and folded into the list. */
+  piecesList: (docId: string) => invoke<ListedPiece[]>('pieces_list', { docId }),
+  piecesChange: (docId: string, ids: number[], to: 'show' | 'fold' | 'forget') => invoke<void>('pieces_change', { docId, ids, to }),
+  piecesSort: (docId: string, ids: number[]) => invoke<void>('pieces_sort', { docId, ids }),
+  /** Small pictures of parts of pages. */
+  pieceThumbs: (docId: string, spots: Spot[]) => invoke<(string | null)[]>('piece_thumbs', { docId, spots }),
   pieceGoTo: (from: string) => invoke<void>('piece_go_to', { from }),
   focusWindow: () => invoke<void>('focus_window'),
   /** Points per inch of this window's screen; null when it isn't known. */

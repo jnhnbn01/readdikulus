@@ -1619,5 +1619,13 @@
   "Keep on top": "常に手前に表示",
   "Couldn't read what was saved before": "以前に保存した内容を読み込めませんでした",
   "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "別の Zotero アカウントで行った変更 {n} 件が待機中です。そのアカウントを再接続すると送信されます。",
-  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "この論文は別の Zotero アカウントのライブラリにあります。変更はそのアカウントを再接続するまで待機します"
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "この論文は別の Zotero アカウントのライブラリにあります。変更はそのアカウントを再接続するまで待機します",
+  "{n} on screen": "{n} 件を表示中",
+  "Fold all": "すべてたたむ",
+  "Show all": "すべて表示",
+  "Show the popup": "ポップアップを表示",
+  "Fold the popup": "ポップアップをたたむ",
+  "Bring the popup to the front": "ポップアップを手前に",
+  "Remove from the list": "リストから外す",
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "この論文の上に浮かべた図、表、数式、ページの一部がここに並びます。ポップアップを閉じてもリストには残ります。"
 }

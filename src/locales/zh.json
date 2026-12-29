@@ -1619,5 +1619,13 @@
   "Keep on top": "保持在最前",
   "Couldn't read what was saved before": "无法读取之前保存的内容",
   "{n} changes made with another Zotero account are waiting. They are sent when that account is connected again.": "有 {n} 项在另一个 Zotero 账户中所做的更改正在等待。重新连接该账户后会发送。",
-  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "这篇论文在另一个 Zotero 账户的文库中。更改会等到重新连接该账户后再发送"
+  "This paper is in the library of another Zotero account. Changes wait until that account is connected again": "这篇论文在另一个 Zotero 账户的文库中。更改会等到重新连接该账户后再发送",
+  "{n} on screen": "已显示 {n} 个",
+  "Fold all": "全部收起",
+  "Show all": "全部显示",
+  "Show the popup": "显示浮窗",
+  "Fold the popup": "收起浮窗",
+  "Bring the popup to the front": "将浮窗置于最前",
+  "Remove from the list": "从列表中移除",
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "在这篇论文上显示过的图、表、公式和页面区域会列在这里。关闭浮窗后仍会保留在列表中。"
 }

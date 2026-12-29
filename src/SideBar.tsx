@@ -5,9 +5,10 @@ import type { GlyphName } from './Glyph'
 import { CloseIcon } from './Icons'
 import { OutlinePanel } from './Outline'
 import { PanelTabs } from './PanelTabs'
+import { PiecesPanel } from './PiecesPanel'
 import { ViewBoundary } from './ViewBoundary'
 import { ZoteroCollectionsNav } from './Zotero'
-import { api } from './api'
+import { type Lang, api } from './api'
 import { t } from './i18n'
 import type { AnnotationsState } from './useAnnotations'
 import type { DialogsState } from './useDialogs'
@@ -22,6 +23,7 @@ const SIDE_TABS: { id: SideTab; name: string; icon: GlyphName }[] = [
   { id: 'library', name: 'Library', icon: 'library' },
   { id: 'outline', name: 'Outline', icon: 'outline' },
   { id: 'notes', name: 'Annotation', icon: 'marker' },
+  { id: 'pieces', name: 'Popups', icon: 'float' },
   { id: 'info', name: 'Info', icon: 'info' },
 ]
 
@@ -61,7 +63,7 @@ function LibrarySearch({ search, onSearch }: { search: string; onSearch: (query:
   )
 }
 
-/** The left sidebar: the paper’s annotations, info or outline, or the library’s collections. */
+/** The left sidebar: the paper’s annotations, popups, info or outline, or the library’s collections. */
 export function SideBar({
   notices,
   library,
@@ -72,6 +74,8 @@ export function SideBar({
   zotero,
   marks,
   besidePages,
+  lang,
+  onGoToPiece,
 }: {
   notices: NoticesState
   library: PapersState
@@ -83,6 +87,8 @@ export function SideBar({
   marks: AnnotationsState
   /** A PDF is on screen, beside whose pages memos can be shown. */
   besidePages: boolean
+  lang: Lang
+  onGoToPiece: (docId: string, from: string) => void
 }) {
   const { annSyncError, annSyncNotice, annSyncing } = notices
   const { refreshList, setPapers, setRecentIds } = library
@@ -167,6 +173,8 @@ export function SideBar({
           })()
         ) : view === 'doc' && doc && sideTab === 'outline' ? (
           <OutlinePanel items={outline} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpToBlock} />
+        ) : view === 'doc' && doc && sideTab === 'pieces' ? (
+          <PiecesPanel key={doc.id} docId={doc.id} lang={lang} onGoTo={onGoToPiece} />
         ) : (
         <>
         {zoteroConnected && (

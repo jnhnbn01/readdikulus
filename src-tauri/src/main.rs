@@ -176,6 +176,10 @@ fn main() {
             openpaper::commands::piece_ready,
             openpaper::commands::piece_on_top,
             openpaper::commands::piece_content,
+            openpaper::commands::pieces_list,
+            openpaper::commands::pieces_change,
+            openpaper::commands::pieces_sort,
+            openpaper::commands::piece_thumbs,
             openpaper::commands::focus_window,
             openpaper::commands::screen_ppi,
             openpaper::commands::translation_active,
@@ -307,7 +311,7 @@ fn main() {
                     match event {
                         WindowEvent::Moved(_) | WindowEvent::Resized(_) => satellite::moved(app, &label),
                         WindowEvent::Focused(false) => satellite::rested(app, state.inner(), &label),
-                        WindowEvent::CloseRequested { .. } => satellite::closed(state.inner(), &label),
+                        WindowEvent::CloseRequested { .. } => satellite::closed(app, state.inner(), &label),
                         WindowEvent::Destroyed => satellite::window_gone(app, state.inner(), &label),
                         _ => {}
                     }
