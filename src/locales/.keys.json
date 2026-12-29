@@ -1627,5 +1627,7 @@
   "Fold the popup": "ui",
   "Bring the popup to the front": "ui",
   "Remove from the list": "ui",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "ui"
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "ui",
+  "Years": "ui",
+  "{n} years": "ui"
 }

@@ -1627,5 +1627,7 @@
   "Fold the popup": "팝업 접기",
   "Bring the popup to the front": "팝업을 앞으로",
   "Remove from the list": "목록에서 빼기",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "이 논문 위에 띄운 그림, 표, 수식, 페이지 영역이 여기에 모여요. 팝업을 닫아도 목록에는 남아요."
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "이 논문 위에 띄운 그림, 표, 수식, 페이지 영역이 여기에 모여요. 팝업을 닫아도 목록에는 남아요.",
+  "Years": "연도",
+  "{n} years": "최근 {n}년"
 }

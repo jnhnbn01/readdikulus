@@ -19,6 +19,7 @@ import {
   type RankedPlace,
   type RankingFilter,
 } from './ranking'
+import { YearRange } from './YearRange'
 
 const PAGE = 100
 let kept: RankingData | null = null
@@ -150,7 +151,14 @@ export function RankingView({
     return () => window.removeEventListener('readdikulus-focus-ai', focusAi)
   }, [setAskOpen])
 
-  const years = Array.from({ length: thisYear - FIRST_YEAR + 1 }, (_, i) => thisYear - i)
+  /** Papers of each year at the conferences chosen; a paper is shared among its authors. */
+  const counts = useMemo(() => {
+    const all = Array.from({ length: thisYear - FIRST_YEAR + 1 }, () => 0)
+    for (const [, venue, year, , adjusted] of data?.rows ?? []) {
+      if (filter.venues.includes(venue) && year >= FIRST_YEAR && year <= thisYear) all[year - FIRST_YEAR]! += adjusted
+    }
+    return all
+  }, [data, filter.venues, thisYear])
 
   return (
     <section className="workspace-view hot-view rank-view">
@@ -334,33 +342,7 @@ export function RankingView({
 
               <span className="dock-sep" aria-hidden="true" />
 
-              <span className="dock-select" data-shown={filter.from}>
-                <select
-                  value={filter.from}
-                  onChange={e => change({ from: +e.target.value, to: Math.max(filter.to, +e.target.value) })}
-                  aria-label={t('From year')}
-                  title={t('From year')}
-                >
-                  {years.map(y => (
-                    <option key={y}>{y}</option>
-                  ))}
-                </select>
-              </span>
-              <span className="rank-dash" aria-hidden="true">
-                –
-              </span>
-              <span className="dock-select" data-shown={filter.to}>
-                <select
-                  value={filter.to}
-                  onChange={e => change({ to: +e.target.value, from: Math.min(filter.from, +e.target.value) })}
-                  aria-label={t('To year')}
-                  title={t('To year')}
-                >
-                  {years.map(y => (
-                    <option key={y}>{y}</option>
-                  ))}
-                </select>
-              </span>
+              <YearRange first={FIRST_YEAR} last={thisYear} value={filter} counts={counts} onChange={change} />
 
               <span className="dock-sep" aria-hidden="true" />
 

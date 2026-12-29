@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3.2
+- **Years in AI Ranking**: the first and last year are picked on one slider, over a bar for each year's papers. Drag either end or the span between them, or take the last 3, 5 or 10 years at once.
+- **Collections in the Info Tab**: the list to pick collections from is two and a half times as tall.
+
 ## 1.5.3.1
 - **arXiv and Hot Papers in One Place**: both lists now share one button in the rail and one tab. Switch between them at the start of the dock; what you searched for and picked in each stays as it was.
 - **arXiv Search and Tags in the Dock**: the search field is in the dock, and the tags are behind a button there. Point at it to pick any number of them. The tags you picked are named beside the title.

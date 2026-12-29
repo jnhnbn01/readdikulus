@@ -1627,5 +1627,7 @@
   "Fold the popup": "ポップアップをたたむ",
   "Bring the popup to the front": "ポップアップを手前に",
   "Remove from the list": "リストから外す",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "この論文の上に浮かべた図、表、数式、ページの一部がここに並びます。ポップアップを閉じてもリストには残ります。"
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "この論文の上に浮かべた図、表、数式、ページの一部がここに並びます。ポップアップを閉じてもリストには残ります。",
+  "Years": "年",
+  "{n} years": "直近 {n} 年"
 }

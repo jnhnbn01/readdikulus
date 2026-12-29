@@ -56,6 +56,27 @@
 /* ---- AI ranking ---- */
 .rank-view .hot-page-head .rank-source { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 0; border: 0; background: none; font-size: var(--fs-2); font-weight: 400; color: var(--muted); }
 .rank-view .hot-page-head .rank-source:hover { color: var(--text); }
+/* The years, on one line in a card over the dock: a bar for each above it, the span between two ends on it. */
+.reader-dock .years-btn { font-variant-numeric: tabular-nums; }
+.mark-colors-card.years-card { width: 432px; padding: 11px 16px 10px; border-radius: 16px; -webkit-user-select: none; user-select: none; }
+.years-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.years-head b { font-size: var(--fs-4); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.years-head .arxiv-tags { display: flex; gap: 1px; margin-right: -8px; }
+.years-head .arxiv-tags button { height: 24px; padding: 0 9px; white-space: nowrap; }
+.years-track { position: relative; height: 66px; cursor: pointer; touch-action: none; }
+.years-bars { position: absolute; inset: 0 0 13px; display: flex; align-items: flex-end; }
+.years-bars i { flex: 1; margin: 0 .75px; border-radius: 1.5px 1.5px 0 0; background: var(--line-2); transition: background .14s ease; }
+.years-bars i.on { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.years-line, .years-span { position: absolute; bottom: 8px; height: 4px; border-radius: 2px; }
+.years-line { left: 0; right: 0; background: var(--hover); }
+.years-span { background: var(--accent); }
+.years-span::after { content: ''; position: absolute; inset: -58px 8px -8px; cursor: grab; }
+.years-track.held-both, .years-track.held-both .years-span::after { cursor: grabbing; }
+.years-track:is(.held-from, .held-to), .years-track:is(.held-from, .held-to) .years-span::after { cursor: ew-resize; }
+.years-end { position: absolute; bottom: 2px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1px 4px rgb(0 0 0 / .3); cursor: ew-resize; transition: transform .12s ease; }
+.years-end:hover, .years-end.held { transform: scale(1.15); }
+.years-end:focus-visible { outline: none; box-shadow: 0 0 0 1px rgb(0 0 0 / .1), var(--ring); }
+.years-scale { display: flex; justify-content: space-between; font-size: var(--fs-1); color: var(--muted); font-variant-numeric: tabular-nums; }
 .rank-venues { display: flex; flex-wrap: wrap; gap: 6px 12px; max-width: 880px; margin: 10px auto 4px; }
 .rank-venue-set { display: inline-flex; align-items: center; gap: 2px; }
 .rank-venue-set small { margin-right: 3px; font-size: var(--fs-1); color: var(--muted); }
@@ -89,7 +110,6 @@ button.rank-row:hover .rank-name b, .rank-item.open .rank-name b { color: var(--
 .rank-people .rank-site { margin-top: 8px; }
 .rank-more { display: block; margin: 14px auto 0; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
 .rank-more:hover { background: var(--press); color: var(--text); }
-.rank-dash { color: var(--muted); }
 /* With little room the areas give way first, then the country. */
 @container (max-width: 640px) {
   .rank-row { grid-template-columns: 30px minmax(0, 1fr) 52px 52px; }

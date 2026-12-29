@@ -1627,5 +1627,7 @@
   "Fold the popup": "Replier la fenêtre",
   "Bring the popup to the front": "Mettre la fenêtre au premier plan",
   "Remove from the list": "Retirer de la liste",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "Les figures, tableaux, équations et zones de page que vous laissez flotter sur cet article sont listés ici. Une fenêtre fermée reste dans la liste."
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "Les figures, tableaux, équations et zones de page que vous laissez flotter sur cet article sont listés ici. Une fenêtre fermée reste dans la liste.",
+  "Years": "Années",
+  "{n} years": "{n} ans"
 }

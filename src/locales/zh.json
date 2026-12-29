@@ -1627,5 +1627,7 @@
   "Fold the popup": "收起浮窗",
   "Bring the popup to the front": "将浮窗置于最前",
   "Remove from the list": "从列表中移除",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "在这篇论文上显示过的图、表、公式和页面区域会列在这里。关闭浮窗后仍会保留在列表中。"
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "在这篇论文上显示过的图、表、公式和页面区域会列在这里。关闭浮窗后仍会保留在列表中。",
+  "Years": "年份",
+  "{n} years": "近 {n} 年"
 }

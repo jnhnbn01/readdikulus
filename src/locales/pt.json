@@ -1627,5 +1627,7 @@
   "Fold the popup": "Recolher a janela",
   "Bring the popup to the front": "Trazer a janela para a frente",
   "Remove from the list": "Remover da lista",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "As figuras, tabelas, equações e áreas de página que você deixa flutuando sobre este artigo ficam listadas aqui. Uma janela fechada continua na lista."
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "As figuras, tabelas, equações e áreas de página que você deixa flutuando sobre este artigo ficam listadas aqui. Uma janela fechada continua na lista.",
+  "Years": "Anos",
+  "{n} years": "{n} anos"
 }

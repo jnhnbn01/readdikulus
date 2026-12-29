@@ -103,6 +103,8 @@
 .ann-empty { padding: 48px 20px; text-align: center; font-size: var(--fs-3); line-height: 1.6; color: var(--muted); text-wrap: balance; }
 .ann-composer { display: flex; flex-direction: column; gap: 8px; margin: 4px 12px 8px; padding: 12px; border: 0; border-radius: var(--r-3); background: var(--side); }
 .ann-composer textarea, .ann-edit textarea, .ann-edit input { width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-1); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text); font: inherit; font-size: var(--fs-3); outline: none; }
+/* The Info tab has the height for a long list of collections; the dialogs keep theirs. */
+:is(.ann-info-form, .ann-info-save-zotero) .ze-cols-list { max-height: 375px; }
 .ann-info-readonly { padding: 0; border: 0; border-radius: 0; background: none; font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); word-break: break-word; }
 .ann-pop { position: fixed; z-index: 44; display: flex; flex-direction: column; gap: 9px; width: min(320px, calc(100vw - 24px)); padding: 12px 14px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-3); color: var(--text); animation: ann-pop-in .14s cubic-bezier(.22, 1, .36, 1); }
 .ann-pop-quote { margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--ann-color, var(--accent)); border-radius: 0; background: none; font-family: var(--serif); font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

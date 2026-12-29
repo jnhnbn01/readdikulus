@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { SearchIcon } from './AppIcons'
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
+import { DockPop } from './DockPop'
 import { DockScroll } from './DockScroll'
 import { FeedSwitch } from './FeedSwitch'
 import { Glyph } from './Glyph'
 import { ClockMiniIcon, CloseIcon, ExternalIcon, RefreshMiniIcon } from './Icons'
 import { WorkingLabel, type Working } from './Working'
 import { AI_TAGS, type AiPapers, type Hit, type Lang, api, errorText, looksLikeArxivId, looksLikePaperLink } from './api'
-import { useBesidePop } from './besidePop'
 import { t, uiLang, useT } from './i18n'
 import { Logo, type LogoId } from './logos'
 import type { Feed } from './useTabs'
@@ -59,22 +58,6 @@ function dayLabel(iso: string): string {
 
 /** The tags to choose from, in a card over a button of the dock. None chosen is all of them. */
 function TagPicker({ tags, onTags }: { tags: string[]; onTags: (tags: string[]) => void }) {
-  const { shown, hide, open, enter, leave, stay } = useBesidePop<'tags'>(170)
-  const card = useRef<HTMLDivElement>(null)
-  const byKey = useRef(false)
-  useEffect(() => {
-    if (!shown) return
-    if (byKey.current) card.current?.querySelector('button')?.focus()
-    byKey.current = false
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      hide()
-      shown.el.focus()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [shown, hide])
   const name = tags.length ? `${t('Tags')}: ${tags.join(', ')}` : t('Tags')
   const chip = (key: string, label: string, title: string | undefined, on: boolean, next: string[]) => (
     <button key={key} type="button" className={on ? 'on' : ''} aria-pressed={on} title={title} onClick={() => onTags(next)}>
@@ -82,37 +65,25 @@ function TagPicker({ tags, onTags }: { tags: string[]; onTags: (tags: string[]) 
     </button>
   )
   return (
-    <>
-      <button
-        type="button"
-        className={`dock-btn dock-icon-btn dock-tags-btn${tags.length ? ' picked' : ''}`}
-        aria-haspopup="true"
-        aria-expanded={!!shown}
-        aria-label={name}
-        onPointerEnter={e => e.pointerType !== 'touch' && enter('tags', e.currentTarget)}
-        onPointerLeave={leave}
-        onClick={e => {
-          byKey.current = e.detail === 0
-          open('tags', e.currentTarget)
-        }}
-      >
-        <Glyph name="tag" size={15} />
-        {tags.length > 0 && <span className="dock-badge-count">{tags.length}</span>}
-      </button>
-      {shown &&
-        createPortal(
-          <div className={`mark-colors${shown.below ? ' below' : ''}`} style={{ left: shown.x, top: shown.y }} role="group" aria-label={t('Tags')} onPointerEnter={stay} onPointerLeave={leave} ref={card}>
-            <div className="mark-colors-card arxiv-tags">
-              {chip('all', 'All', undefined, !tags.length, [])}
-              {Object.entries(AI_TAGS).map(([tag, full]) => {
-                const on = tags.includes(tag)
-                return chip(tag, tag, full, on, Object.keys(AI_TAGS).filter(x => (x === tag ? !on : tags.includes(x))))
-              })}
-            </div>
-          </div>,
-          document.body
-        )}
-    </>
+    <DockPop
+      name={name}
+      label={t('Tags')}
+      className={`dock-icon-btn dock-tags-btn${tags.length ? ' picked' : ''}`}
+      cardClass="arxiv-tags"
+      half={170}
+      button={
+        <>
+          <Glyph name="tag" size={15} />
+          {tags.length > 0 && <span className="dock-badge-count">{tags.length}</span>}
+        </>
+      }
+    >
+      {chip('all', 'All', undefined, !tags.length, [])}
+      {Object.entries(AI_TAGS).map(([tag, full]) => {
+        const on = tags.includes(tag)
+        return chip(tag, tag, full, on, Object.keys(AI_TAGS).filter(x => (x === tag ? !on : tags.includes(x))))
+      })}
+    </DockPop>
   )
 }
 

@@ -1627,5 +1627,7 @@
   "Fold the popup": "Pop-up einklappen",
   "Bring the popup to the front": "Pop-up nach vorn holen",
   "Remove from the list": "Aus der Liste entfernen",
-  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "Abbildungen, Tabellen, Formeln und Seitenausschnitte, die du über diesem Paper schweben lässt, stehen hier. Geschlossene Pop-ups bleiben in der Liste."
+  "Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.": "Abbildungen, Tabellen, Formeln und Seitenausschnitte, die du über diesem Paper schweben lässt, stehen hier. Geschlossene Pop-ups bleiben in der Liste.",
+  "Years": "Jahre",
+  "{n} years": "{n} Jahre"
 }
