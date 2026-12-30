@@ -2479,6 +2479,28 @@ fn find_existing_zotero_item(
     None
 }
 
+/// Whether the attachment's file is on WebDAV or in Zotero's storage. An error when that can't be told.
+fn attachment_has_file(user_id: &str, key: &str, settings: &Settings, webdav_pass: Option<&str>, attachment_key: &str) -> Result<bool, String> {
+    if !settings.webdav_url.trim().is_empty() {
+        match webdav_download_pdf(&settings.webdav_url, &settings.webdav_username, webdav_pass.unwrap_or_default(), attachment_key) {
+            Ok(_) => return Ok(true),
+            Err(WebDavDownloadErr::NotFound(_)) => {}
+            Err(WebDavDownloadErr::Auth(e) | WebDavDownloadErr::Other(e)) => return Err(e),
+        }
+    }
+    let r = authed_http()?
+        .get(format!("{}/users/{user_id}/items/{attachment_key}/file", api_base()))
+        .header("Zotero-API-Version", "3")
+        .header("Zotero-API-Key", key)
+        .send()
+        .map_err(|_| "Couldn't reach Zotero".to_string())?;
+    match r.status().as_u16() {
+        200..=399 => Ok(true),
+        404 => Ok(false),
+        code => Err(zotero_error(code, &r.text().unwrap_or_default())),
+    }
+}
+
 /// Ensures `existing` is in all requested `collections` and has its PDF uploaded/cached locally
 /// (reusing its existing attachment key if a previous WebDAV/Cloud upload failed).
 #[allow(clippy::too_many_arguments)]
@@ -2520,7 +2542,8 @@ fn reuse_existing_zotero_item(
     if let Some(bytes) = pdf_bytes {
         if !att_key.is_empty() {
             // Re-populate local Zotero storage and upload if missing on local storage / WebDAV.
-            if !existing.has_local_pdf {
+            // A file that is there is never replaced: it may be another edition, or hold marks.
+            if !existing.has_local_pdf && !attachment_has_file(user_id, key, settings, webdav_pass, &att_key)? {
                 let target_name = existing
                     .attachment_filename
                     .as_deref()
@@ -2949,10 +2972,11 @@ fn fetch_item(store: &Store, item_key: &str) -> Option<ZoteroItem> {
     if !r.status().is_success() {
         return None;
     }
-    let item = parse_zotero_item_fast(&serde_json::from_str(&read_response_text(r)).ok()?, &local_storage_key_set(&settings.local_dir))?;
+    let mut item = parse_zotero_item_fast(&serde_json::from_str(&read_response_text(r)).ok()?, &local_storage_key_set(&settings.local_dir))?;
     let path = store.index_path(&user_id);
     let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<DiskLibraryIndex>(&b).ok());
     if let Some(mut index) = saved.filter(|i| i.format == INDEX_FORMAT) {
+        index.give_files([&mut item], &local_storage_key_set(&settings.local_dir));
         index.items.retain(|it| it.key != item.key);
         index.items.insert(0, item.clone());
         if let Ok(bytes) = serde_json::to_vec(&index) {
@@ -3291,8 +3315,9 @@ pub fn update_item(
     let updated: serde_json::Value =
         serde_json::from_str(&b2).map_err(|_| "Couldn't read the updated Zotero item".to_string())?;
     let local_keys = local_storage_key_set(&settings.local_dir);
-    let parsed = parse_zotero_item_fast(&updated, &local_keys)
+    let mut parsed = parse_zotero_item_fast(&updated, &local_keys)
         .ok_or_else(|| "Couldn't parse the updated Zotero item".to_string())?;
+    give_saved_files(store, &user_id, &settings.local_dir, std::slice::from_mut(&mut parsed));
     upsert_disk_index(store, &user_id, &parsed);
     Ok(parsed)
 }
@@ -3359,6 +3384,70 @@ struct DiskLibraryIndex {
     /// item. Without them they would look new each time.
     #[serde(default)]
     others: HashMap<String, u64>,
+    /// The PDFs of the items, by their own key. Zotero names an item's PDF with the item only while the file is in
+    /// its own storage, so with WebDAV or files kept on this Mac it has to be found here.
+    #[serde(default)]
+    files: HashMap<String, PdfFile>,
+    /// The version of the library `files` was read at, 0 before the first time.
+    #[serde(default)]
+    files_version: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct PdfFile {
+    parent: String,
+    name: String,
+    added: String,
+    /// The file is in Zotero's own storage.
+    cloud: bool,
+}
+
+impl PdfFile {
+    /// `None` for what is no PDF, is only a link, or belongs to no item.
+    fn of(v: &serde_json::Value) -> Option<Self> {
+        let data = &v["data"];
+        let text = |k: &str| data[k].as_str().unwrap_or_default().trim();
+        let name = if text("filename").is_empty() { text("title") } else { text("filename") };
+        let kind = text("contentType");
+        let pdf = kind.eq_ignore_ascii_case("application/pdf") || kind.is_empty() && name.to_ascii_lowercase().ends_with(".pdf");
+        let stored = !matches!(text("linkMode"), "linked_url" | "linked_file");
+        (pdf && stored && !text("parentItem").is_empty() && data["deleted"] != 1 && data["deleted"] != true).then(|| Self {
+            parent: text("parentItem").into(),
+            name: name.into(),
+            added: text("dateAdded").into(),
+            cloud: v["links"]["enclosure"].is_object(),
+        })
+    }
+}
+
+impl DiskLibraryIndex {
+    /// Gives items their PDFs: one that is on this Mac, else the one Zotero names or that was there first.
+    fn give_files<'a>(&self, items: impl IntoIterator<Item = &'a mut ZoteroItem>, local_keys: &HashSet<String>) {
+        let mut of: HashMap<&str, Vec<(&String, &PdfFile)>> = HashMap::new();
+        for (k, f) in &self.files {
+            of.entry(f.parent.as_str()).or_default().push((k, f));
+        }
+        for it in items {
+            let named = it.attachment_key.clone();
+            let best = of.get(it.key.as_str()).and_then(|all| {
+                all.iter().min_by_key(|(k, f)| (!local_keys.contains(*k), named.as_ref() != Some(*k), f.added.as_str(), k.as_str()))
+            });
+            if let Some((k, f)) = best {
+                it.attachment_key = Some((*k).clone());
+                it.attachment_filename = Some(f.name.clone()).filter(|n| !n.is_empty());
+                it.has_cloud_pdf = f.cloud || it.has_cloud_pdf && named.as_ref() == Some(*k);
+            }
+            it.has_local_pdf = it.attachment_key.as_deref().is_some_and(|k| local_keys.contains(k));
+        }
+    }
+}
+
+/// Gives items that were just read from Zotero the PDFs the saved list knows of.
+fn give_saved_files(store: &Store, user_id: &str, local_dir: &str, items: &mut [ZoteroItem]) {
+    let saved = std::fs::read(store.index_path(user_id)).ok().and_then(|b| serde_json::from_slice::<DiskLibraryIndex>(&b).ok());
+    if let Some(index) = saved {
+        index.give_files(items, &local_storage_key_set(local_dir));
+    }
 }
 
 /// How many requests are sent to Zotero at the same time.
@@ -3447,18 +3536,50 @@ impl LibraryReader<'_> {
         })
     }
 
-    /// The items whose files were added or changed since `since`. Zotero doesn't count that as a change of the item.
-    fn with_changed_files(&self, since: u64) -> Result<(u64, HashSet<String>), String> {
+    /// The attachments that were added or changed since `since`, all of them for 0, and the keys of those there are.
+    /// `None` when nothing changed. Zotero doesn't count a new file as a change of its item.
+    fn files_since(&self, since: u64) -> Result<Option<FilesChange>, String> {
+        let known = (since > 0).then_some(since);
         let path = |start: usize| format!("items?itemType=attachment&since={since}&limit=100&start={start}");
-        let first = self.get(&path(0), Some(since))?;
-        if first.unchanged {
-            return Ok((since, HashSet::new()));
+        let (first, there) = std::thread::scope(|s| {
+            let there = s.spawn(|| self.get("items?format=versions&itemType=attachment", known));
+            (self.get(&path(0), known), there.join().unwrap_or_else(|_| Err("Couldn't read Zotero items".into())))
+        });
+        let (first, there) = (first?, there?);
+        if first.unchanged && there.unchanged {
+            return Ok(None);
+        }
+        // Something changed between the two: both are asked anew the next time.
+        if first.unchanged || there.unchanged {
+            return Err("The library changed while it was read".into());
         }
         let rest: Vec<String> = (100..first.total).step_by(100).map(path).collect();
         let mut lists = self.get_all(&rest)?;
         lists.push(first.body);
-        let parents = lists.iter().filter_map(|l| l.as_array()).flatten();
-        Ok((first.version, parents.filter_map(|a| a["data"]["parentItem"].as_str().map(String::from)).collect()))
+        let changed = lists.into_iter().filter_map(|l| match l {
+            serde_json::Value::Array(a) => Some(a),
+            _ => None,
+        });
+        Ok(Some(FilesChange {
+            version: first.version.min(there.version),
+            changed: changed.flatten().collect(),
+            there: versions_of(&there.body)?.into_keys().collect(),
+        }))
+    }
+}
+
+struct FilesChange {
+    version: u64,
+    changed: Vec<serde_json::Value>,
+    there: HashSet<String>,
+}
+
+/// Reads `{"KEY": version}`. An empty list may come as [] instead of {}.
+fn versions_of(body: &serde_json::Value) -> Result<HashMap<String, u64>, String> {
+    match body {
+        serde_json::Value::Object(all) => Ok(all.iter().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect()),
+        serde_json::Value::Array(none) if none.is_empty() => Ok(HashMap::new()),
+        _ => Err("Couldn't read Zotero items".into()),
     }
 }
 
@@ -3475,68 +3596,84 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
     let local_keys = local_storage_key_set(&settings.local_dir);
     let idx_path = store.index_path(&user_id);
 
-    let known = if force_full {
-        None
-    } else {
-        let kept = api_cache().lock().ok().and_then(|c| c.all_items.get(&user_id).cloned());
-        kept.or_else(|| serde_json::from_slice::<DiskLibraryIndex>(&std::fs::read(&idx_path).ok()?).ok())
-            .filter(|i| i.format == INDEX_FORMAT && i.version > 0)
-    };
-    let since = known.as_ref().map(|i| i.version);
-    let (listed, files) = std::thread::scope(|s| {
-        let files = since.map(|v| s.spawn({
-            let zotero = &zotero;
-            move || zotero.with_changed_files(v)
-        }));
-        let listed = zotero.get("items/top?format=versions&itemType=-note", since);
-        (listed, files.map(|f| f.join().unwrap_or_else(|_| Err("Couldn't read Zotero items".into()))))
-    });
-    let listed = listed?;
-    let mut index = known.unwrap_or_default();
-    if !listed.unchanged {
-        let (files_version, refiled) = files.transpose()?.unwrap_or((listed.version, HashSet::new()));
-        // An empty list may come as [] instead of {}.
-        let versions: HashMap<String, u64> = match &listed.body {
-            serde_json::Value::Object(all) => all.iter().filter_map(|(k, v)| Some((k.clone(), v.as_u64()?))).collect(),
-            serde_json::Value::Array(none) if none.is_empty() => HashMap::new(),
-            _ => return Err("Couldn't read Zotero items".into()),
-        };
-        index.items.retain(|it| versions.contains_key(&it.key));
-        index.others.retain(|k, _| versions.contains_key(k));
-        let stale: Vec<&str> = {
-            let mut have: HashMap<&str, u64> = index.items.iter().map(|it| (it.key.as_str(), it.version)).collect();
-            have.extend(index.others.iter().map(|(k, v)| (k.as_str(), *v)));
-            versions
-                .iter()
-                .filter(|(k, v)| valid_zotero_key(k) && (have.get(k.as_str()) != Some(v) || refiled.contains(*k)))
-                .map(|(k, _)| k.as_str())
-                .collect()
-        };
-        let paths: Vec<String> = stale.chunks(50).map(|keys| format!("items?limit=50&itemKey={}", keys.join(","))).collect();
-        let mut fresh = HashMap::new();
-        for v in zotero.get_all(&paths)?.iter().filter_map(|l| l.as_array()).flatten() {
-            let Some(k) = v["key"].as_str() else { continue };
-            match parse_zotero_item_fast(v, &local_keys) {
-                Some(it) => {
-                    index.others.remove(k);
-                    fresh.insert(k.to_string(), it);
-                }
-                None => {
-                    index.others.insert(k.to_string(), v["version"].as_u64().unwrap_or(0));
+    let kept = api_cache().lock().ok().and_then(|c| c.all_items.get(&user_id).cloned());
+    let mut index = kept
+        .or_else(|| serde_json::from_slice::<DiskLibraryIndex>(&std::fs::read(&idx_path).ok()?).ok())
+        .filter(|i| i.format == INDEX_FORMAT && i.version > 0)
+        .unwrap_or_default();
+    if force_full {
+        index = DiskLibraryIndex::default();
+    }
+    let since = (index.version > 0).then_some(index.version);
+    let files_since = index.files_version;
+    let mut changed = false;
+    // The papers and their files are read at the same time.
+    let files = std::thread::scope(|s| {
+        let files = s.spawn(|| zotero.files_since(files_since));
+        let papers = (|| -> Result<(), String> {
+            let listed = zotero.get("items/top?format=versions&itemType=-note", since)?;
+            if listed.unchanged {
+                return Ok(());
+            }
+            let versions = versions_of(&listed.body)?;
+            index.items.retain(|it| versions.contains_key(&it.key));
+            index.others.retain(|k, _| versions.contains_key(k));
+            let stale: Vec<&str> = {
+                let mut have: HashMap<&str, u64> = index.items.iter().map(|it| (it.key.as_str(), it.version)).collect();
+                have.extend(index.others.iter().map(|(k, v)| (k.as_str(), *v)));
+                versions.iter().filter(|(k, v)| valid_zotero_key(k) && have.get(k.as_str()) != Some(v)).map(|(k, _)| k.as_str()).collect()
+            };
+            let paths: Vec<String> = stale.chunks(50).map(|keys| format!("items?limit=50&itemKey={}", keys.join(","))).collect();
+            let mut fresh = HashMap::new();
+            for v in zotero.get_all(&paths)?.iter().filter_map(|l| l.as_array()).flatten() {
+                let Some(k) = v["key"].as_str() else { continue };
+                match parse_zotero_item_fast(v, &local_keys) {
+                    Some(it) => {
+                        index.others.remove(k);
+                        fresh.insert(k.to_string(), it);
+                    }
+                    None => {
+                        index.others.insert(k.to_string(), v["version"].as_u64().unwrap_or(0));
+                    }
                 }
             }
+            index.items.retain(|it| !fresh.contains_key(&it.key) && !index.others.contains_key(&it.key));
+            index.items.extend(fresh.into_values());
+            index.items.sort_by(|a, b| b.date_modified.cmp(&a.date_modified).then_with(|| a.key.cmp(&b.key)));
+            index.format = INDEX_FORMAT;
+            // What changed while it was read is asked for next time.
+            index.version = listed.version;
+            changed = true;
+            Ok(())
+        })();
+        let files = files.join().unwrap_or_else(|_| Err("Couldn't read Zotero items".into()));
+        papers.map(|()| files)
+    })?;
+    // Without the files the papers are still right; the files are asked for again the next time.
+    if let Ok(Some(read)) = files {
+        index.files.retain(|k, _| read.there.contains(k));
+        for v in &read.changed {
+            let Some(k) = v["key"].as_str() else { continue };
+            match PdfFile::of(v) {
+                Some(f) => index.files.insert(k.to_string(), f),
+                None => index.files.remove(k),
+            };
         }
-        index.items.retain(|it| !fresh.contains_key(&it.key) && !index.others.contains_key(&it.key));
-        index.items.extend(fresh.into_values());
-        index.items.sort_by(|a, b| b.date_modified.cmp(&a.date_modified).then_with(|| a.key.cmp(&b.key)));
-        index.format = INDEX_FORMAT;
-        // What changed while it was read is asked for next time.
-        index.version = listed.version.min(files_version);
+        // An item whose PDF was deleted has none, or the next one.
+        for it in index.items.iter_mut().filter(|it| it.item_type != "attachment") {
+            if it.attachment_key.as_ref().is_some_and(|k| !read.there.contains(k)) {
+                it.attachment_key = None;
+                it.attachment_filename = None;
+                it.has_cloud_pdf = false;
+            }
+        }
+        index.files_version = read.version;
+        changed = true;
     }
-    for it in &mut index.items {
-        it.has_local_pdf = it.attachment_key.as_deref().is_some_and(|k| local_keys.contains(k));
-    }
-    if !listed.unchanged && index.version > 0 {
+    let mut items = std::mem::take(&mut index.items);
+    index.give_files(&mut items, &local_keys);
+    index.items = items;
+    if changed && index.version > 0 {
         if let Ok(bytes) = serde_json::to_vec(&index) {
             let _ = write_private(&idx_path, &bytes);
         }
@@ -3719,6 +3856,7 @@ pub fn batch_modify_items(store: &Store, input: BatchModifyInput) -> Result<Vec<
     }
 
     invalidate_api_cache();
+    give_saved_files(store, &user_id, &settings.local_dir, &mut updated_items);
     Ok(updated_items)
 }
 
@@ -7044,6 +7182,10 @@ mod tests {
                     let own = |i: &&Value| i["data"]["parentItem"].is_null() && i["data"]["deleted"] != 1;
                     (200, self.items.iter().filter(own).map(|i| (i["key"].as_str().unwrap().to_string(), i["version"].clone())).collect::<serde_json::Map<_, _>>().into())
                 }
+                "GET" if path.contains("/items?format=versions") => {
+                    let own = |i: &&Value| i["data"]["itemType"] == "attachment" && i["data"]["deleted"] != 1;
+                    (200, self.items.iter().filter(own).map(|i| (i["key"].as_str().unwrap().to_string(), i["version"].clone())).collect::<serde_json::Map<_, _>>().into())
+                }
                 "GET" if path.contains("/items?") => {
                     let since = path.split("since=").nth(1).and_then(|n| n.split('&').next()?.parse().ok()).unwrap_or(0);
                     let keys = path.split("itemKey=").nth(1);
@@ -7275,17 +7417,18 @@ mod tests {
             z.items[3]["version"] = 201.into();
             z.items[4]["data"]["deleted"] = 1.into();
             z.items[4]["version"] = 202.into();
-            z.items[6]["links"]["attachment"] = json!({"href": "https://zotero/items/PDFPDF77", "attachmentType": "application/pdf"});
             z.items.remove(5);
             z.items.push(item(500, 203));
-            z.items.push(json!({"key": "PDFPDF77", "version": 204, "data": {"key": "PDFPDF77", "itemType": "attachment", "contentType": "application/pdf", "parentItem": "PAPER006"}}));
+            z.items.push(json!({"key": "PDFPDF77", "version": 204, "data": {"key": "PDFPDF77", "itemType": "attachment", "contentType": "application/pdf", "filename": "six.pdf", "parentItem": "PAPER006"}}));
         }
         let (list, keys) = read(false);
-        assert_eq!(keys, 3);
+        assert_eq!(keys, 2);
         let by: HashMap<&str, &ZoteroItem> = list.iter().map(|i| (i.key.as_str(), i)).collect();
         assert_eq!(by.len(), 119);
         assert!(by["PAPER003"].title == "Edited" && by.contains_key("PAPER500") && !by.contains_key("PAPER004") && !by.contains_key("PAPER005"));
         assert_eq!(by["PAPER006"].attachment_key.as_deref(), Some("PDFPDF77"));
+
+        assert_eq!(by["PAPER006"].attachment_filename.as_deref(), Some("six.pdf"));
 
         // Started again, it goes on from what was saved, and reading all of it comes to the same.
         api_cache().lock().unwrap().all_items.remove("77");
@@ -7305,6 +7448,30 @@ mod tests {
         assert!(list_all_items(&store, false).is_err());
         fake.lock().unwrap().down = false;
         assert!(read(false).0.iter().any(|i| i.title == "Later"));
+
+        // The one on this Mac goes first; without its PDFs an item has none.
+        let pdf = |key: &str, version: u64| json!({"key": key, "version": version, "data": {"key": key, "itemType": "attachment", "contentType": "application/pdf", "filename": "b.pdf", "parentItem": "PAPER006", "dateAdded": "2027"}});
+        let of = |list: &[ZoteroItem]| list.iter().find(|i| i.key == "PAPER006").map(|i| (i.attachment_key.clone(), i.has_local_pdf)).unwrap();
+        std::fs::create_dir_all(Path::new(&store.settings().local_dir).join("storage/PDFPDF88")).unwrap();
+        invalidate_local_storage_cache();
+        {
+            let mut z = fake.lock().unwrap();
+            z.version = 230;
+            z.items.push(pdf("PDFPDF88", 230));
+        }
+        assert_eq!(of(&read(false).0), (Some("PDFPDF88".into()), true));
+        {
+            let mut z = fake.lock().unwrap();
+            z.version = 240;
+            z.items.retain(|i| i["key"] != "PDFPDF88");
+        }
+        assert_eq!(of(&read(false).0), (Some("PDFPDF77".into()), false));
+        {
+            let mut z = fake.lock().unwrap();
+            z.version = 250;
+            z.items.retain(|i| i["key"] != "PDFPDF77");
+        }
+        assert_eq!(of(&read(false).0), (None, false));
     }
 
     /// A library with one linked paper whose PDF has its words broken apart.

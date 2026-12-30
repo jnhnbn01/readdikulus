@@ -392,6 +392,8 @@ table.img-grid-table td.has-img { padding: 4px; }
 .patch-notes ul { margin: 0; padding: 0 0 0 16px; max-height: 40vh; overflow-y: auto; font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); }
 .patch-notes li + li { margin-top: 4px; }
 .patch-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); opacity: .55; transform-origin: left; animation: patch-timer linear forwards; }
+.update-card p { margin: 0 0 10px; font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); }
+.update-card-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @keyframes patch-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes patch-out { to { opacity: 0; transform: translateY(8px); } }
 @keyframes patch-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }

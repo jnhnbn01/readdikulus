@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, useT } from './i18n'
+import { DETACHED } from './appWindow'
 import { inline } from './render'
+import { installUpdate, useUpdate } from './update'
 
 const SEEN_KEY = 'openpaper.seenVersion'
 const SHOW_FOR = 9000
@@ -99,7 +101,7 @@ export function PatchNotes() {
     return () => window.clearTimeout(timer.current)
   }, [notes, paused, leaving])
 
-  if (!notes) return null
+  if (!notes) return <UpdateCard />
   return (
     <div
       className={`patch-notes${leaving ? ' leaving' : ''}${paused ? ' paused' : ''}`}
@@ -123,6 +125,54 @@ export function PatchNotes() {
       </ul>
       {/* Restarts with each pause, so the bar always shows a full countdown. */}
       {!paused && !leaving && <span className="patch-timer" style={{ animationDuration: `${SHOW_FOR}ms` }} aria-hidden="true" />}
+    </div>
+  )
+}
+
+const LATER_KEY = 'readdikulus.updateLater'
+
+/** A newer version is out: said in the corner of the main window until it is installed or put off. Once put off, the
+ * button at the top goes on showing it, and the card is back with the version after that. */
+function UpdateCard() {
+  useT()
+  const update = useUpdate()
+  const [later, setLater] = useState(() => {
+    try {
+      return localStorage.getItem(LATER_KEY)
+    } catch {
+      return null
+    }
+  })
+  const { phase, version } = update
+  if (DETACHED || !version || version === later || (phase !== 'available' && phase !== 'installing')) return null
+  const putOff = () => {
+    setLater(version)
+    try {
+      localStorage.setItem(LATER_KEY, version)
+    } catch {
+      /* for this launch only */
+    }
+  }
+  return (
+    <div className="patch-notes update-card" role="status" aria-live="polite">
+      <div className="patch-head">
+        <b>{t('Version {version} is out', { version: `v${version}` })}</b>
+      </div>
+      <p>{t('The app closes and opens again as the new version.')}</p>
+      {update.error && <p className="settings-msg err">{update.error}</p>}
+      {phase === 'installing' ? (
+        <div className="update-progress" role="progressbar" aria-label={t('Updating…')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={update.percent}>
+          <span className="tr-dock-bar">
+            <span style={{ width: `${update.percent}%` }} />
+          </span>
+          <small>{update.percent}%</small>
+        </div>
+      ) : (
+        <div className="update-card-actions">
+          <button type="button" className="ui-btn" onClick={putOff}>{t('Not now')}</button>
+          <button type="button" className="ui-btn primary" onClick={() => void installUpdate()}>{t('Update and restart')}</button>
+        </div>
+      )}
     </div>
   )
 }

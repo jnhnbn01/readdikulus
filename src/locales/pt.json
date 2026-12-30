@@ -1228,7 +1228,7 @@
   "Keep the paper canvas bright white even when dark mode is enabled.": "Mantém a área de leitura clara mesmo com o modo escuro ativado.",
   "Help": "Ajuda",
   "About": "Sobre",
-  "AI-native research paper reader & knowledge IDE for macOS": "Leitor de artigos científicos com IA e IDE de conhecimento para macOS",
+  "AI-native research paper reader for macOS": "Leitor de artigos científicos com IA para macOS",
   "Updates": "Atualizações",
   "Current version: v{version}": "Versão atual: v{version}",
   "Developer": "Desenvolvedor",
@@ -1639,5 +1639,6 @@
   "Close “{name}”": "Fechar “{name}”",
   "One page wide": "Uma página de largura",
   "Turn the pages one by one": "Virar as páginas uma a uma",
-  "Scroll through all pages": "Rolar por todas as páginas"
+  "Scroll through all pages": "Rolar por todas as páginas",
+  "Version {version} is out": "A versão {version} está disponível"
 }

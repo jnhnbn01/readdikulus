@@ -1228,7 +1228,7 @@
   "Keep the paper canvas bright white even when dark mode is enabled.": "即使启用深色模式，论文阅读画布也保持明亮白色。",
   "Help": "帮助",
   "About": "关于",
-  "AI-native research paper reader & knowledge IDE for macOS": "面向 macOS 的 AI 学术论文阅读与知识 IDE",
+  "AI-native research paper reader for macOS": "面向 macOS 的 AI 学术论文阅读器",
   "Updates": "更新",
   "Current version: v{version}": "当前版本：v{version}",
   "Developer": "开发者",
@@ -1639,5 +1639,6 @@
   "Close “{name}”": "关闭“{name}”",
   "One page wide": "单页显示",
   "Turn the pages one by one": "逐页翻看",
-  "Scroll through all pages": "连续滚动所有页面"
+  "Scroll through all pages": "连续滚动所有页面",
+  "Version {version} is out": "{version} 版本已发布"
 }

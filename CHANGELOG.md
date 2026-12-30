@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.4.4
+- **A New Version Says So**: when an update is out, a card in the corner of the main window tells you and installs it with one click. "Not now" puts it away until the version after that; the button at the top stays.
+- **Fixed, PDFs Shown as Missing**: papers whose PDF is on WebDAV or only on this Mac were listed without a PDF. They now have their "Local PDF" label and open from that file. The first sync after this update reads the list of files once, which takes a few seconds.
+- **Fixed, a Second PDF in Zotero**: adding a paper that was in Zotero already could attach its PDF once more when the first one was on WebDAV. The file that is there is now used, and never replaced.
+
 ## 1.5.4.3
 - **Faster, Syncing the Zotero Library**: only the papers that changed are read, several requests at a time, instead of asking for the library page by page. Reading a library of about 570 papers for the first time takes about 2 seconds instead of 5, and adding a PDF no longer reads all of it again.
 - **Changes Made in Zotero Come by Themselves**: papers and collections you add, edit or delete in Zotero are fetched when you come back to the window, and every two minutes while it is open. They used to wait for a refresh or a restart.
@@ -273,7 +278,7 @@
 - **Dock & Popup Fixes**: the refresh button's dropdown arrow no longer spins along with it; the first chat bar opened from the reader dock now matches the dock's width, the dock morphs into the chat bar in place instead of swapping, the `Body | Roadmap | Artifact | PDF` switch is a compact icon group with tooltips, and the selection popup keeps the bookmark button inside the bubble.
 
 ## 1.2.4
-- **Research Workspace (IDE-style)**:
+- **Research Workspace**:
   - **Status bar** along the bottom: breadcrumb of the section you're reading (click a crumb to jump to its sibling sections), translation progress, reading status, problem count, Zotero sync and offline queue, the active model with this run's estimated token use, layout presets, focus mode, and the **Library Q&A** switch.
   - **Outline explorer**: a `Library | Outline` switch in the sidebar lists the paper's sections as a collapsible tree plus its figures, tables and equations, follows your scroll position, and jumps on click.
   - **Quick open** (`⌘P`) for open tabs and papers (recent first, with reading status and progress), and **Go to symbol** (`⌘⇧O`, or `@` in quick open) for any section, figure, table or equation in the current paper.
@@ -310,19 +315,19 @@
   - **Hot Papers**: Removed the top bar and moved all controls into a compact floating bottom dock featuring icon-only source filters (All grid, alphaXiv `X`, Hugging Face smiley), `3D | 7D | 30D`, Popular/Recent icons, inline search, icon-only refresh, and a morphing AI chat button (`Summarize trends` + live trending context).
   - **Citation Graph**: Removed the top bar for a 100% full-canvas graph; placed the Zotero collection selector between the grouping dropdown and Cluster toggle in the top-left HUD, moved the Settings gear popover to the right of the repulsion slider, pinned the vertical collapsible domain legend at top-right (with side-by-side paper inspector), and added a compact floating bottom dock (`Force | Timeline`, search, tight zoom pill, Unindexed counter, icon-only sync, and morphing AI chat).
   - **Seamless Same-Width AI Dock Morphing**: Locked exact toolbar pill dimensions across Reader, Hot Papers, and Citation Graph via `ResizeObserver` so clicking the right AI button expands smoothly leftward into the chat bar with zero layout jump.
-- **IDE Craft, Keyboard Ergonomics & Performance Polish**:
+- **Craft, Keyboard Ergonomics & Performance Polish**:
   - Added **drag-to-reorder open tabs** (plus double-click empty tab strip to open a new tab), **`⌘⇧T` Reopen Closed Tab** (15-tab stack), **`⌘L` Focus Floating AI Dock**, **`⌘⇧L` Quick Light/Dark Toggle**, and synced `Shortcuts (⌘/)` & `Command Palette (⌘K)` with all workspace actions.
   - Added a zero-rerender GPU-composited **`4px` lime-green reading progress bar** at the top of the paper reader, debounced workspace session writes (`180ms`), eliminated per-render `Set` allocations and linear translation counts in `App`, fixed the last undefined CSS variable (`--err` → `--danger`), and added global `:focus-visible` keyboard rings + `prefers-reduced-motion` support.
-  - Replaced tiny text carets (`▾`, `▸`) and undersized `+` / `↻` / `×` glyphs across the entire IDE with crisp, consistently sized vector icons, and tightened overall toolbar proportions (`42px` topbar/headers, `28px` uniform controls).
+  - Replaced tiny text carets (`▾`, `▸`) and undersized `+` / `↻` / `×` glyphs across the entire app with crisp, consistently sized vector icons, and tightened overall toolbar proportions (`42px` topbar/headers, `28px` uniform controls).
 
 ## 1.2.1
-- **IDE Activity Rail & Navigation Polish**:
+- **Activity Rail & Navigation Polish**:
   - Made the top Activity Rail workspace icons **drag-and-drop reorderable** with persistent order (`readdikulus.railOrder.v1`), while keeping bottom utility actions fixed (**Add PDF**, **Light/Dark Theme Toggle**, and **Settings** with a precision gear icon).
   - Scoped the Zotero Collections Explorer sidebar exclusively to library, reader, and search views; removed the redundant topbar toggle button and upgraded the Library/Reader rail icon to use the parallel bilingual icon and act purely as a sidebar toggle when already reading a paper (and jump to All Papers from other workspaces).
   - Replaced the Hot Papers rail icon with a crisp flame silhouette and replaced hardcoded `"Ask Claude"` strings across the assistant bars and AI Survey with the active connected AI agent name.
   - Temporarily disabled **Literature Matrix**, **Synthesis Notes**, and **Experiment Lab** (along with their `Settings → Agent prompts` Markdown harnesses) via a single `ENABLE_RESEARCH_WORKSPACES` feature flag in `src/features.ts` to keep the workspace focused (see **Temporarily Disabled** at the bottom).
 - **Reader-Only Light Mode & Settings About Tab**:
-  - Added **`Keep paper reader in light mode`** in `Settings → General` so you can keep the paper reading canvas bright white with crisp figures and highlights while the surrounding IDE chrome stays in dark mode.
+  - Added **`Keep paper reader in light mode`** in `Settings → General` so you can keep the paper reading canvas bright white with crisp figures and highlights while the surrounding chrome stays in dark mode.
   - Added a dedicated **`Settings → About`** tab housing version info, **App updates**, developer profile (**Hyeonbeen Jeon**, clickable email & `jnhnbn01.github.io` link), and **OpenPaper** acknowledgements.
 
 ## 1.2.0
@@ -343,8 +348,8 @@
   - Persisted AI Survey chat history and saved Reading Roadmaps across app restarts.
 
 ## 1.1.5
-- **4-Zone IDE Shell & Chrome-Style Split Tabs**:
-  - Overhauled the app layout into a unified 4-zone macOS IDE shell (**Activity Rail + Explorer Sidebar + Editor Stage + Resizable Inspector**), fixed macOS traffic-light spacing with a full-width top tab strip, and fixed bottom dock z-ordering beneath right panels.
+- **4-Zone Shell & Chrome-Style Split Tabs**:
+  - Overhauled the app layout into a unified 4-zone macOS shell (**Activity Rail + Explorer Sidebar + Editor Stage + Resizable Inspector**), fixed macOS traffic-light spacing with a full-width top tab strip, and fixed bottom dock z-ordering beneath right panels.
   - Upgraded **Split View (`⌘\`)** to store split state per tab as a **Chrome-style halved tab** (`Paper A | Paper B`) with symmetric Left/Right paper selectors, independent scroll containers, a draggable center divider, 3-state cycle (**`Original → Translation → Easy`**), centered split toggle, distinct bilingual/split icons, and hover-edge auto-scrolling on narrow docks.
 
 ## 1.1.3
@@ -353,11 +358,11 @@
   - Added automatic **GitHub / Hugging Face / OpenReview / Project** code & resource badges on papers and instant `shortTitle` library search.
 
 ## 1.1.0
-- **IDE Split Pane (`⌘\`), Workspace Persistence & Initial Citation Graph**:
+- **Split Pane (`⌘\`), Workspace Persistence & Initial Citation Graph**:
   - Added a toggleable secondary Split Pane beside the Reader for **Paper A ↔ Paper B** side-by-side reading (with one-click **Compare with AI**), automatic session persistence (`readdikulus.workspace.v1`) restoring open tabs and views across launches, and the initial **Citation Lineage Graph**.
 
 ## 1.0.7
-- **IDE Docked AI Side Panel**:
+- **Docked AI Side Panel**:
   - Added an **AI** tab directly inside the right sidebar alongside **Highlights**, **Notes**, and **Info** so researchers can chat and jump to citations continuously while scrolling the paper.
 
 ## 1.0.4
@@ -517,5 +522,5 @@
 ## Temporarily Disabled (Parked Features)
 _Implemented in codebase and preserved intact; gated behind `ENABLE_RESEARCH_WORKSPACES = false` in `src/features.ts` (hidden from Activity Rail, Command Palette, and `Settings → Agent prompts`). Flip to `true` to re-enable._
 - **Literature Matrix (`MatrixView.tsx` · `matrix_extract.md`)**: Persistent multi-matrix CRUD workspace (`Table | Cards` view, grounded evidence jumps, schema presets, AI column extraction, Markdown/LaTeX/CSV export).
-- **Universal Research Notebook / Synthesis Notes (`SynthesisView.tsx` · `synthesis.md`)**: Multi-template research note IDE (blank memo, single-paper deep analysis, conference peer review, cross-paper synthesis, research idea) with clickable `[[paperId|anchor]]` backlinks, highlight insertion, and AI claim verification.
+- **Universal Research Notebook / Synthesis Notes (`SynthesisView.tsx` · `synthesis.md`)**: Multi-template research note editor (blank memo, single-paper deep analysis, conference peer review, cross-paper synthesis, research idea) with clickable `[[paperId|anchor]]` backlinks, highlight insertion, and AI claim verification.
 - **Experiment Lab (`ExperimentView.tsx` · `experiment_plan.md`)**: Standalone experiment analysis, reproduction guide, and comparison planning workspace with claim verification and extracted GitHub/Hugging Face resource badges.

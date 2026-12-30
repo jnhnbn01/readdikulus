@@ -1228,7 +1228,7 @@
   "Keep the paper canvas bright white even when dark mode is enabled.": "ui",
   "Help": "ui",
   "About": "ui",
-  "AI-native research paper reader & knowledge IDE for macOS": "ui",
+  "AI-native research paper reader for macOS": "ui",
   "Updates": "ui",
   "Current version: v{version}": "ui",
   "Developer": "ui",
@@ -1639,5 +1639,6 @@
   "Close “{name}”": "ui",
   "One page wide": "ui",
   "Turn the pages one by one": "ui",
-  "Scroll through all pages": "ui"
+  "Scroll through all pages": "ui",
+  "Version {version} is out": "ui"
 }

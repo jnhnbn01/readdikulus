@@ -1228,7 +1228,7 @@
   "Keep the paper canvas bright white even when dark mode is enabled.": "다크 모드에서도 논문 본문 화면은 밝은 종이 배경으로 유지합니다.",
   "Help": "도움말",
   "About": "정보",
-  "AI-native research paper reader & knowledge IDE for macOS": "macOS용 AI 연구 논문 리더 & 지식 통합 개발 환경",
+  "AI-native research paper reader for macOS": "macOS용 AI 연구 논문 리더",
   "Updates": "업데이트",
   "Current version: v{version}": "현재 버전: v{version}",
   "Developer": "개발자",
@@ -1639,5 +1639,6 @@
   "Close “{name}”": "“{name}” 닫기",
   "One page wide": "한 쪽 보기",
   "Turn the pages one by one": "한 페이지씩 넘겨 보기",
-  "Scroll through all pages": "모든 페이지 이어서 보기"
+  "Scroll through all pages": "모든 페이지 이어서 보기",
+  "Version {version} is out": "{version} 버전이 나왔어요"
 }

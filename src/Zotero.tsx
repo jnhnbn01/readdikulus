@@ -2231,7 +2231,7 @@ export function ZoteroLibrary({
   )
 
   // Compute the visible item list for normal collections, smart views, and local filters.
-  const displayItems = useMemo(() => {
+  const listedItems = useMemo(() => {
     if (isDuplicates) return []
     if (isUnfiled) {
       return filterLocally(allItems.filter(it => it.collections.length === 0))
@@ -2308,6 +2308,17 @@ export function ZoteroLibrary({
     byId,
     filterLocally,
   ])
+
+  // A page of the list comes without the PDFs that are not in Zotero's own storage; the library knows them.
+  const displayItems = useMemo(() => {
+    const byKey = new Map(allItems.map(it => [it.key, it]))
+    return listedItems.map(it => {
+      const known = byKey.get(it.key)
+      if (!known?.attachmentKey || known.attachmentKey === it.attachmentKey) return it
+      const { attachmentKey, attachmentFilename, hasLocalPdf, hasCloudPdf } = known
+      return { ...it, attachmentKey, attachmentFilename, hasLocalPdf, hasCloudPdf }
+    })
+  }, [listedItems, allItems])
 
   // Virtualize large libraries (80+ visible papers) so 5,000+ paper collections scroll at 60fps.
   useEffect(() => {

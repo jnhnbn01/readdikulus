@@ -609,7 +609,7 @@ function AboutSettingsPane() {
             <BrandWord />
             <span className="about-ver-pill">{`v${appVersion}`}</span>
           </div>
-          <p className="about-hero-sub">{t('AI-native research paper reader & knowledge IDE for macOS')}</p>
+          <p className="about-hero-sub">{t('AI-native research paper reader for macOS')}</p>
         </div>
       </div>
 

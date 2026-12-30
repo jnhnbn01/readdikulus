@@ -1228,7 +1228,7 @@
   "Keep the paper canvas bright white even when dark mode is enabled.": "ダークモード有効時でも論文本文は白い背景のままにします。",
   "Help": "ヘルプ",
   "About": "情報",
-  "AI-native research paper reader & knowledge IDE for macOS": "macOS向けAI研究論文リーダー＆ナレッジIDE",
+  "AI-native research paper reader for macOS": "macOS向けAI研究論文リーダー",
   "Updates": "アップデート",
   "Current version: v{version}": "現在のバージョン: v{version}",
   "Developer": "開発者",
@@ -1639,5 +1639,6 @@
   "Close “{name}”": "「{name}」を閉じる",
   "One page wide": "1 ページ幅で表示",
   "Turn the pages one by one": "1 ページずつめくる",
-  "Scroll through all pages": "全ページを続けて表示"
+  "Scroll through all pages": "全ページを続けて表示",
+  "Version {version} is out": "バージョン {version} が公開されました"
 }
