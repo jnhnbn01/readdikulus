@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.4.5
+- **Anchor View Keeps Your Size**: the side that is held shows the page in the size and at the place you were reading it, cut off by its half, instead of making it fit. Click the percentage to fit the width, and once more to go back.
+- **Scrolling the Held Side**: the held page can be scrolled with the trackpad or the mouse wheel in any direction, not only dragged. It stays on its page.
+- **Closing Anchor View**: a page that was moved sideways comes back where it was.
+
 ## 1.5.4.4
 - **A New Version Says So**: when an update is out, a card in the corner of the main window tells you and installs it with one click. "Not now" puts it away until the version after that; the button at the top stays.
 - **Fixed, PDFs Shown as Missing**: papers whose PDF is on WebDAV or only on this Mac were listed without a PDF. They now have their "Local PDF" label and open from that file. The first sync after this update reads the list of files once, which takes a few seconds.

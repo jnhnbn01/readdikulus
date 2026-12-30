@@ -179,13 +179,13 @@
 .memo.small .memo-text { display: grid; place-items: center; width: 17px; height: 17px; color: rgb(0 0 0 / .68); }
 .memo.small svg { width: 13px; height: 13px; }
 
-/* Anchor View: the left side is held where it is, the right one moves. */
+/* Anchor View: the left side stays on its page, the right one goes anywhere. */
 .anchor-stage, .anchor-stage > .anchor-pane { display: contents; }
 .anchor-stage.on { position: relative; display: flex; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); overflow: hidden; }
 .anchor-stage.on > .anchor-pane { position: relative; display: block; min-width: 0; height: 100%; }
 .anchor-stage.on .pdf-viewer { height: 100%; }
 .anchor-stage.on > .split-left-col::after { content: ''; position: absolute; inset: 0; z-index: 10; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
-.pdf-scroll.held { overflow: hidden; cursor: grab; }
+.pdf-scroll.held { cursor: grab; }
 .pdf-scroll.held.dragged { cursor: grabbing; }
 .pdf-held-zoom { height: 20px; padding: 0 6px; border: 0; border-radius: 999px; background: var(--accent-soft); font-size: var(--fs-1); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
 .pdf-hud.pdf-held { gap: 5px; padding: 4px 11px 4px 8px; font-weight: 600; color: var(--accent); }

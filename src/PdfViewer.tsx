@@ -82,6 +82,8 @@ const SCALE_KEY = 'readdikulus.pdfScale'
 const SPREAD_KEY = 'readdikulus.pdfSpread'
 /** Two pages at once have a size of their own. */
 const scaleKey = (spread: boolean) => (spread ? `${SCALE_KEY}.spread` : SCALE_KEY)
+/** A scale as a zoom. */
+const sizeOf = (scale: number): Zoom => String(scale) as Zoom
 /** The zoom that was chosen: a fit, the size of the printed page, or a scale. */
 type Zoom = 'auto' | 'page-width' | 'print' | (string & {})
 const isFit = (z: Zoom) => z === 'auto' || z === 'page-width'
@@ -282,7 +284,7 @@ export function PdfViewer({
   const heldRef = useRef(held)
   heldRef.current = held
   /** How the held side looked before it had only half the room. */
-  const before = useRef<{ zoom: Zoom; spread: boolean; place: Place | null } | null>(null)
+  const before = useRef<{ zoom: Zoom; spread: boolean; place: Place | null; scale: number; left: number } | null>(null)
   const roomy = margins && !split && !held
   const roomyRef = useRef(roomy)
   roomyRef.current = roomy
@@ -979,7 +981,7 @@ export function PdfViewer({
           if (spreadRef.current) view.spreadMode = SPREAD_ODD
           if (pagedRef.current || heldRef.current) view.scrollMode = SCROLL_PAGE
           // A column in split view is too narrow for the size kept for a whole window.
-          applyZoom(split || heldRef.current ? 'page-width' : keptZoom(spreadRef.current))
+          applyZoom(heldRef.current && before.current ? sizeOf(before.current.scale) : split || heldRef.current ? 'page-width' : keptZoom(spreadRef.current))
           showKept(doc.id, view)
           setReady(made)
         })
@@ -1208,8 +1210,9 @@ export function PdfViewer({
       window.clearTimeout(fit)
       fit = window.setTimeout(() => {
         if (engine.current !== ready) return
+        // The held side shows the same lines as before, wherever it was scrolled to.
+        const place = heldRef.current && isFit(zoomed.current) ? here() : null
         if (isFit(zoomed.current)) applyZoom(zoomed.current)
-        const place = heldRef.current ? before.current?.place : null
         if (place) putAt(place)
         paintAllMemos()
       }, 80)
@@ -1300,12 +1303,14 @@ export function PdfViewer({
     const by = (factor: number, e: { clientX: number; clientY: number }) => {
       const origin: [number, number] = [e.clientX, e.clientY]
       if (!heldRef.current) return ready.view.updateScale({ scaleFactor: factor, drawingDelay: 300, origin })
-      // Not smaller than the page fits its half.
+      // Not smaller than the page fits its half, or than it was before.
       const page = pageView(ready.view.currentPageNumber - 1)?.div
-      const least = page ? el.clientWidth / (page.offsetWidth + 2) : 1
-      if (factor < 1 && factor <= least) {
-        const place = before.current?.place
-        applyZoom('page-width')
+      const now = ready.view.currentScale
+      const fit = page ? (now * el.clientWidth) / (page.offsetWidth + 2) : now
+      const was = before.current?.scale ?? fit
+      if (factor < 1 && now * factor <= Math.min(fit, was)) {
+        const place = here()
+        applyZoom(was < fit ? sizeOf(was) : 'page-width')
         if (place) putAt(place)
         return
       }
@@ -1399,7 +1404,7 @@ export function PdfViewer({
       el.removeEventListener('gesturestart', start)
       el.removeEventListener('gesturechange', change)
     }
-  }, [ready, zoom, inUse, applyZoom, putAt, pageView, turn])
+  }, [ready, zoom, inUse, applyZoom, putAt, pageView, turn, here])
 
   // ---- One page or two ----
   /** Where the single page was left. The line at the top of two pages is the left one's, so a page on the right would be lost. */
@@ -1441,7 +1446,8 @@ export function PdfViewer({
   }, [here, putAt, applyZoom, paintAllMemos])
 
   // ---- Anchor View ----
-  // Held: one page at a time as wide as its half, at the line it was at. Let go, it looks as it did before.
+  // Held: the page that was read, at the line and in the size it had, cut off by its half. It can be scrolled, but
+  // doesn't turn. Let go, it looks as it did before.
   const wasHeld = useRef(false)
   useLayoutEffect(() => {
     const made = engine.current
@@ -1470,17 +1476,21 @@ export function PdfViewer({
     if (held) {
       // The pages still have their size from before, so the line at the top is still the one that was there.
       const place = here()
-      before.current = { zoom: zoomed.current, spread: spreadRef.current, place }
+      const scale = made.view.currentScale
+      const left = el.scrollLeft
+      before.current = { zoom: zoomed.current, spread: spreadRef.current, place, scale, left }
       if (anchor) anchor.place = place
       if (pdfInUse.view === el) pdfInUse.view = null
-      look('page-width', false)
+      look(sizeOf(scale), false)
       if (place) putAt(place)
+      el.scrollLeft = before.current.spread ? 0 : left
     } else {
-      const { zoom = 'auto', spread: two = false, place: from = null } = before.current ?? {}
+      const { zoom = 'auto', spread: two = false, place: from = null, left = 0 } = before.current ?? {}
       before.current = null
       look(zoom, two)
       const to = anchor?.place ?? from
       if (to) putAt(to)
+      if (to === from) el.scrollLeft = left
       // The free side was kept: the way back to where this one was held.
       if (from && to && to !== from) setBack(prev => [...prev.slice(-19), from])
       // The outline and the translation follow this side again.
@@ -2009,6 +2019,8 @@ export function PdfViewer({
     const n = ready?.labels ? ready.labels.indexOf(value.trim()) + 1 || Number(value) : Number(value)
     if (ready && n >= 1 && n <= ready.pages.length) ready.view.currentPageNumber = n
   }
+  /** The held side has another size than it was read at. */
+  const resized = held && !!before.current && Math.abs(scale / before.current.scale - 1) > 0.005
   const pageLabel = ready?.labels?.[page - 1] || String(page)
   // Beside the numbers printed on the pages (485 of an article on pages 484–503) goes the last of them.
   const lastLabel = ready?.labels?.[ready.pages.length - 1]
@@ -2027,20 +2039,18 @@ export function PdfViewer({
           <div className="pdf-hud pdf-held" role="status">
             <Glyph name="pin" size={13} />
             {t('Held here')}
-            {!isFit(zoomShown) && (
-              <button
-                type="button"
-                className="pdf-held-zoom"
-                onClick={() => {
-                  const place = before.current?.place
-                  applyZoom('page-width')
-                  if (place) putAt(place)
-                }}
-                title={t('Fit width')}
-              >
-                {Math.round(scale * 100)}%
-              </button>
-            )}
+            <button
+              type="button"
+              className="pdf-held-zoom"
+              onClick={() => {
+                const place = here()
+                applyZoom(resized ? sizeOf(before.current!.scale) : 'page-width')
+                if (place) putAt(place)
+              }}
+              title={resized ? t('Back to the size you were reading at') : t('Fit width')}
+            >
+              {Math.round(scale * 100)}%
+            </button>
           </div>
         )}
         {ready && !held && (

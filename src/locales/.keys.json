@@ -1640,5 +1640,6 @@
   "One page wide": "ui",
   "Turn the pages one by one": "ui",
   "Scroll through all pages": "ui",
-  "Version {version} is out": "ui"
+  "Version {version} is out": "ui",
+  "Back to the size you were reading at": "ui"
 }
