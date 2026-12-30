@@ -43,7 +43,7 @@ export function useImports({
     try {
       const meta = await api.openPdf(null, collections)
       if (meta && zoteroConnected) {
-        const freshAll = await api.zoteroAllItems(true).catch(() => null)
+        const freshAll = await api.zoteroAllItems().catch(() => null)
         if (freshAll) setAllZoteroItems(freshAll)
         setZoteroRefresh(n => n + 1)
       }

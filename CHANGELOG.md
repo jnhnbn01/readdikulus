@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.4.3
+- **Faster, Syncing the Zotero Library**: only the papers that changed are read, several requests at a time, instead of asking for the library page by page. Reading a library of about 570 papers for the first time takes about 2 seconds instead of 5, and adding a PDF no longer reads all of it again.
+- **Changes Made in Zotero Come by Themselves**: papers and collections you add, edit or delete in Zotero are fetched when you come back to the window, and every two minutes while it is open. They used to wait for a refresh or a restart.
+- **Collections Open at Once**: a collection you have not opened before shows its papers right away, while Zotero is asked for the latest.
+- **Fixed, Refresh in the Library**: the button read only the list on screen. Tags, filters and the sidebar now follow too.
+- **Fixed, Missed Changes**: when Zotero was busy or the connection broke during a sync, the changes of that moment could be skipped for good. They are now asked for again.
+
 ## 1.5.4.2
 - **Turning Zoomed Pages**: with one page at a time, a zoomed page is pulled over to the next one with the same push as a page that fits the window. It took a second push before.
 

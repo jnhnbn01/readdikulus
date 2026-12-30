@@ -7,6 +7,17 @@ import type { DialogsState } from './useDialogs'
 import type { PapersState } from './usePapers'
 import { type SavedSearch, isSpecialView, loadSavedSearches, loadTagColors, localOnlyPapers, saveSavedSearches, saveTagColors } from './zoteroSmart'
 
+/** How often Zotero is asked for changes made elsewhere: while the window is looked at, and at most when it comes back. */
+const PULL_EVERY = 120_000
+const PULL_AGAIN = 15_000
+
+const sameItems = (a: ZoteroItem[], b: ZoteroItem[]) =>
+  a.length === b.length &&
+  a.every((x, i) => {
+    const y = b[i]!
+    return x.key === y.key && x.version === y.version && x.attachmentKey === y.attachmentKey && x.hasLocalPdf === y.hasLocalPdf
+  })
+
 /** The Zotero library: its settings, collections, items, tags and saved searches. */
 export function useZoteroLibrary({ library, dialogs }: { library: PapersState; dialogs: DialogsState }) {
   const { papers, refreshList, setPapers, setRecentIds } = library
@@ -136,6 +147,36 @@ export function useZoteroLibrary({ library, dialogs }: { library: PapersState; d
       live = false
     }
   }, [zoteroConnected, zoteroRefresh])
+
+  // Changes made in Zotero itself come by themselves. Nothing new is one short answer, and nothing is drawn again.
+  const shownItems = useRef(allZoteroItems)
+  shownItems.current = allZoteroItems
+  const shownCols = useRef(zoteroCols)
+  shownCols.current = zoteroCols
+  useEffect(() => {
+    if (!zoteroConnected || DETACHED) return
+    let last = Date.now()
+    let live = true
+    const pull = async (atLeast: number) => {
+      if (document.hidden || Date.now() - last < atLeast) return
+      last = Date.now()
+      try {
+        const [list, cols] = await Promise.all([api.zoteroAllItems(), api.zoteroCollections()])
+        if (!live) return
+        if (!sameItems(list, shownItems.current) || JSON.stringify(cols) !== JSON.stringify(shownCols.current)) setZoteroRefresh(n => n + 1)
+      } catch {
+        /* offline: the next time */
+      }
+    }
+    const back = () => void pull(PULL_AGAIN)
+    const timer = window.setInterval(() => void pull(PULL_EVERY - 1000), PULL_EVERY)
+    window.addEventListener('focus', back)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', back)
+    }
+  }, [zoteroConnected])
 
   const realSelectedCol = selectedZoteroCol && !isSpecialView(selectedZoteroCol) ? selectedZoteroCol : null
 

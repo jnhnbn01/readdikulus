@@ -2120,6 +2120,8 @@ export function ZoteroLibrary({
   const [error, setError] = useState<string | null>(null)
   const reqSeq = useRef(0)
   const lastRefresh = useRef(refreshToken)
+  const allItemsRef = useRef(allItems)
+  allItemsRef.current = allItems
 
   const byId = useMemo(() => new Map(papers.map(p => [p.id, p])), [papers])
   const colNameByKey = useMemo(() => new Map(collections.map(c => [c.key, c.name])), [collections])
@@ -2392,12 +2394,14 @@ export function ZoteroLibrary({
       }
       return
     }
+    // A collection not shown before starts from the library that is here already.
+    const here = !cached && !isTrash && !activeQuery.trim() ? allItemsRef.current.filter(it => !selectedCol || it.collections.includes(selectedCol)) : []
     if (!cached) {
-      setItems([])
-      setTotal(0)
+      setItems(here.slice(0, 40))
+      setTotal(here.length)
     }
-    void loadItems(selectedCol, activeQuery, 0, !!cached)
-  }, [connected, userId, selectedCol, activeQuery, refreshToken, loadItems, isSmart])
+    void loadItems(selectedCol, activeQuery, 0, !!cached || here.length > 0)
+  }, [connected, userId, selectedCol, activeQuery, refreshToken, loadItems, isSmart, isTrash])
 
   const openOrImport = async (item: ZoteroItem, forceResync = false, inNewTab = false) => {
     const docId = `zotero-${item.key.toLowerCase()}`
@@ -2833,7 +2837,9 @@ export function ZoteroLibrary({
               type="button"
               className={`zotero-refresh zotero-icon-btn${loading ? ' spinning' : ''}`}
               onClick={() => {
-                if (isSmart) onBatchMutated?.()
+                // The whole library, so that filters and the sidebar follow too; the list on screen comes with it.
+                if (!isSmart) setLoading(true)
+                if (onBatchMutated) onBatchMutated()
                 else void loadItems(selectedCol, activeQuery, 0)
               }}
               disabled={loading}
