@@ -4,7 +4,6 @@ import { defaultView } from './defaultView'
 import type { AnchorLink, Place } from './PdfViewer'
 import type { PdfTool } from './pdfBoxes'
 import { loadPdfViewer } from './loadPdfViewer'
-import { handoff } from './position'
 import { dragSplit, stored } from './resize'
 import type { LanguageState } from './useLanguage'
 import type { PaperState } from './usePaper'
@@ -107,7 +106,6 @@ export function useSplitView({
   const toggleSplit = useCallback(() => {
     if (paperView === 'pdf') {
       setSplitPdf({ left: true, right: true })
-      handoff.docId = tab.docId
     }
     // Splitting a roadmap puts the two papers side by side; the switch in the dock shows both roadmaps.
     if (paperView === 'roadmap' && !splitOpen) setPaperView(defaultView())

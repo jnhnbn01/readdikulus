@@ -1,6 +1,7 @@
 import type { Doc } from './api'
 import { loadBookmarks, saveBookmarks } from './bookmarks'
 import { loadPos, posKey } from './position'
+import { moveTrail } from './trail'
 
 const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
@@ -46,6 +47,7 @@ const KEPT = ['openpaper.pos.', 'readdikulus.pdfpos.', 'readdikulus.bookmarks.v1
 
 /** Hands all of that over when a paper goes on under another ID; what the other one already has stays. */
 export function movePaperState(from: string, to: string) {
+  moveTrail(from, to)
   for (const prefix of KEPT) {
     const had = localStorage.getItem(prefix + from)
     if (had === null) continue

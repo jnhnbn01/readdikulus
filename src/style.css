@@ -828,6 +828,9 @@ table.img-grid-table td.has-img { padding: 4px; }
   color: var(--on-ink);
   transform: translateY(-1px);
 }
+.jump-back-bar { gap: 6px; }
+.jump-back-name { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump-on-btn { justify-content: center; width: 32px; padding: 0; }
 @keyframes jump-back-in {
   from { opacity: 0; transform: translateY(6px) scale(.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }

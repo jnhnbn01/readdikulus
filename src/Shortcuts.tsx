@@ -75,7 +75,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     {
       title: t('Reading & Annotations'),
       rows: [
-        { keys: shortcut('['), desc: t('Jump back to previous reading spot') },
+        { keys: `${shortcut('[')} / ${shortcut(']')}`, desc: t('Jump back to previous reading spot') },
         { keys: `${shortcut('+')} / ${shortcut('−')} / ${shortcut('0')}`, desc: t('Increase, decrease, or reset text size') },
         { keys: `${isMac ? '⌥' : 'Alt'}+Click / ${shortcut('D')}`, desc: t('Pin or unpin a sentence bookmark') },
         { keys: shortcut('Z'), desc: t('Undo recent annotation change') },

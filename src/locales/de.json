@@ -1641,5 +1641,6 @@
   "Turn the pages one by one": "Seiten einzeln umblättern",
   "Scroll through all pages": "Durch alle Seiten scrollen",
   "Version {version} is out": "Version {version} ist verfügbar",
-  "Back to the size you were reading at": "Zurück zur Größe beim Lesen"
+  "Back to the size you were reading at": "Zurück zur Größe beim Lesen",
+  "Forward again ({shortcut})": "Wieder vorwärts ({shortcut})"
 }

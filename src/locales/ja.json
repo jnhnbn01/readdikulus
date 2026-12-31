@@ -1641,5 +1641,6 @@
   "Turn the pages one by one": "1 ページずつめくる",
   "Scroll through all pages": "全ページを続けて表示",
   "Version {version} is out": "バージョン {version} が公開されました",
-  "Back to the size you were reading at": "読んでいたサイズに戻す"
+  "Back to the size you were reading at": "読んでいたサイズに戻す",
+  "Forward again ({shortcut})": "もう一度進む ({shortcut})"
 }

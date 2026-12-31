@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RoadmapState } from './Roadmap'
 import { api, errorText } from './api'
 import { DETACHED, nativeMenu } from './appWindow'
+import { keepTrails } from './trail'
 import { defaultView, pdfDefaultIsNew } from './defaultView'
 import type { NoticesState } from './useNotices'
 
@@ -108,6 +109,8 @@ export function useTabs({ notices }: { notices: NoticesState }) {
   activeTab.current = tab.id
   const tabsRef = useRef(tabState.tabs)
   tabsRef.current = tabState.tabs
+  // A closed paper starts without its trail when it is opened again.
+  useEffect(() => keepTrails(new Set(tabState.tabs.flatMap(x => [x.docId, x.splitDocId].filter(id => id !== null && id !== undefined)))), [tabState.tabs])
   const patchTab = useCallback(
     (id: number, f: (tab: Tab) => Partial<Tab>) => setTabState(s => ({ ...s, tabs: s.tabs.map(x => (x.id === id ? { ...x, ...f(x) } : x)) })),
     []

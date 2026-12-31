@@ -2,12 +2,14 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useL
 import { api, type Annotation, type Block, type Doc, type Lang, type PaperResource, type Unit, type UpdateAnnotationInput } from './api'
 import { matchAnnotationsToDoc, renderAnnotatedSentence, type DocAnnotationMap } from './Annotations'
 import { AnnotationPopup, annPopAt, type AnnPop } from './AnnotationPopup'
-import { latestBookmark, loadBookmarks, stripFormatting, type Bookmark } from './bookmarks'
+import { latestBookmark, stripFormatting, type Bookmark } from './bookmarks'
 import { useBookmarks } from './useBookmarks'
 import { FindBar } from './Find'
 import { modKey, shortcut } from './platform'
 import type { PdfPictures } from './pdfLink'
-import { applyPos, loadPos, posKey, readPos, takeHandoff } from './position'
+import { applyPos, loadPos, posKey, readPos, sectionName } from './position'
+import { leave, rest, step, useTrail, visited, type Spot } from './trail'
+import { TrailBar, trailKey } from './TrailBar'
 import { inline, tex } from './render'
 import { buildReferenceIndex, linkCitationsInHtml, resolveGroundedCitation, type ReferenceIndex } from './references'
 import { dragSplit, stored } from './resize'
@@ -1218,12 +1220,21 @@ export const Reader = memo(function Reader({
   const refIndex = useMemo(() => buildReferenceIndex(doc), [doc])
   const refFlashTimer = useRef<number | null>(null)
   const hoveredKeyRef = useRef<string>('')
-  // Saved scroll offset before jumping via an in-paper link (citation / figure / table / section).
-  // Non-null activates the floating Back button; returning clears the flag and saved position.
-  const [jumpBackY, setJumpBackY] = useState<number | null>(null)
-  useEffect(() => {
-    setJumpBackY(null)
-  }, [doc.id])
+  // Where jumps in this paper came from, for going back and forward.
+  const trail = useTrail(doc.id)
+  const spotHere = useCallback((): Spot | null => {
+    const el = root.current
+    const main = el?.closest<HTMLElement>('.split-scroll-pane, .main')
+    if (!el || !main) return null
+    const p = readPos(main, el)
+    return { s: p?.s ?? null, dy: p?.dy ?? 0, label: sectionName(doc, p?.s), text: { y: main.scrollTop, height: main.scrollHeight, width: main.clientWidth } }
+  }, [doc])
+  /** Call before a jump. */
+  const leaving = useCallback((kind: 'visit' | 'walk' = 'visit') => {
+    if (pane === 'side') return
+    const from = spotHere()
+    if (from) leave(doc.id, from, kind)
+  }, [doc.id, pane, spotHere])
 
   // Local multi-bookmark pins per paper (stored independently of Zotero).
   const { bookmarks, bookmarkedKeys, toggleBookmark, removeBookmark } = useBookmarks(doc, tr, cols !== 'en')
@@ -1234,20 +1245,22 @@ export const Reader = memo(function Reader({
   const jumpToSentence = useCallback((key: string) => {
     const target = root.current?.querySelector<HTMLElement>(`.s[data-s="${CSS.escape(key)}"]`)
     if (!target) return
+    leaving('walk')
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     target.classList.remove('bm-flash')
     void target.offsetWidth
     target.classList.add('bm-flash')
     window.setTimeout(() => target.classList.remove('bm-flash'), 1100)
-  }, [])
+  }, [leaving])
 
   const tocItems = useMemo(() => buildToc(doc, tr, cols !== 'en', tocDepth), [doc, tr, cols, tocDepth])
 
   const jumpToHeading = useCallback((unitId: number) => {
     const target = root.current?.querySelector<HTMLElement>(`[data-unit-id="${unitId}"]`)
     if (!target) return
+    leaving('walk')
     target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [])
+  }, [leaving])
   // Share of the width taken by the left column; drag the gap between the columns to change it.
   const [split, setSplit] = useState(() => stored('openpaper.split', 0.5, SPLIT_MIN, SPLIT_MAX))
   const resize = (e: React.PointerEvent) => {
@@ -1352,19 +1365,13 @@ export const Reader = memo(function Reader({
     const main = el?.closest<HTMLElement>('.split-scroll-pane, .main')
     if (!el || !main || pane === 'side') return
     const id = doc.id
-    const latestBm = takeHandoff(id) ? null : latestBookmark(loadBookmarks(id))
-    const bmPos = latestBm ? { s: latestBm.key, dy: 120 } : null
-    const pos = bmPos ?? loadPos(id)
+    // Looking something up when it was last on screen: that is still what is shown.
+    const visit = visited(id)
+    const pos = visit?.s ? { s: visit.s, dy: visit.dy } : loadPos(id)
     pinned.current = pos
     if (!pos || !applyPos(main, el, pos)) {
       pinned.current = null
       main.scrollTop = 0
-    } else if (latestBm) {
-      const bmEl = el.querySelector<HTMLElement>(`.s[data-s="${CSS.escape(latestBm.key)}"]`)
-      if (bmEl) {
-        bmEl.classList.add('bm-flash')
-        window.setTimeout(() => bmEl.classList.remove('bm-flash'), 1100)
-      }
     }
     anchor.current = pinned.current
     let saveTimer = 0
@@ -1377,7 +1384,6 @@ export const Reader = memo(function Reader({
       const ratio = maxScroll > 40 ? Math.min(1, Math.max(0, main.scrollTop / maxScroll)) : 0
       bar.style.transform = `scaleX(${ratio.toFixed(4)})`
       bar.style.opacity = ratio > 0.005 ? '1' : '0'
-      if (maxScroll > 40) onProgressRef.current?.(ratio)
     }
     paintProgress()
     const savePos = () => {
@@ -1385,6 +1391,12 @@ export const Reader = memo(function Reader({
       if (pinned.current) return
       const p = readPos(main, el)
       anchor.current = p ?? null
+      // Looked up, not read: where the paper is read stays as it is.
+      if (!rest(id, { s: p?.s ?? null, dy: p?.dy ?? 0, label: '', text: { y: main.scrollTop, height: main.scrollHeight, width: main.clientWidth } })) return
+      // How much of the paper lies above, up to its references.
+      const refs = el.querySelector('[data-ref-entry]')?.getBoundingClientRect().top
+      const max = (refs === undefined ? main.scrollHeight : refs - main.getBoundingClientRect().top + main.scrollTop) - main.clientHeight
+      onProgressRef.current?.(max > 40 ? Math.min(1, main.scrollTop / max) : 1)
       if (p) localStorage.setItem(posKey(id), JSON.stringify(p))
       else if (p === null) localStorage.removeItem(posKey(id))
     }
@@ -1462,15 +1474,18 @@ export const Reader = memo(function Reader({
     [openAnnPopup]
   )
 
-  const returnFromJump = useCallback(() => {
-    if (jumpBackY === null) return
-    const main = root.current?.closest<HTMLElement>('.split-scroll-pane, .main')
-    if (main) {
+  const goAlong = useCallback(
+    (by: -1 | 1) => {
+      const el = root.current
+      const main = el?.closest<HTMLElement>('.split-scroll-pane, .main')
+      const to = el && main ? step(doc.id, by, spotHere()) : null
+      if (!el || !main || !to) return
       pinned.current = null
-      main.scrollTo({ top: jumpBackY, behavior: 'smooth' })
-    }
-    setJumpBackY(null)
-  }, [jumpBackY])
+      if (to.text && to.text.height === main.scrollHeight && to.text.width === main.clientWidth) main.scrollTo({ top: to.text.y, behavior: Math.abs(to.text.y - main.scrollTop) < main.clientHeight * 2.5 ? 'smooth' : 'auto' })
+      else if (!to.s || !applyPos(main, el, { s: to.s, dy: to.dy })) main.scrollTo({ top: to.text?.y ?? 0 })
+    },
+    [doc.id, spotHere]
+  )
 
   const openAnnInSidebar = useCallback(
     (id: string) => {
@@ -1497,15 +1512,13 @@ export const Reader = memo(function Reader({
           e.preventDefault()
           toggleBookmark(targetKey)
         }
-      } else if (
-        jumpBackY !== null &&
-        ((modKey(e) && !e.shiftKey && !e.altKey && e.key === '[') ||
-          (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowLeft'))
-      ) {
+      } else {
+        const by = trailKey(e)
+        if (!by || !(by < 0 ? trail.past : trail.future).length) return
         const tag = (document.activeElement as HTMLElement | null)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement as HTMLElement | null)?.isContentEditable) return
         e.preventDefault()
-        returnFromJump()
+        goAlong(by)
       }
     }
     const onBookmarkEvent = (ev: Event) => {
@@ -1520,7 +1533,7 @@ export const Reader = memo(function Reader({
       window.removeEventListener('keydown', key)
       window.removeEventListener('readdikulus:toggle-bookmark', onBookmarkEvent)
     }
-  }, [pane, toggleBookmark, jumpBackY, returnFromJump])
+  }, [pane, toggleBookmark, trail, goAlong])
 
   // Report the section the view is in (breadcrumb, outline highlight): the last heading above
   // a line near the top, found by binary search over the cached heading rows.
@@ -1561,27 +1574,30 @@ export const Reader = memo(function Reader({
 
   // Jump to an annotation, `sentence:<unitId>:<idx>` (⌘K search), `ref:<label>` (AI grounded citation chip),
   // or `block:<index>` (outline, breadcrumb, go to symbol).
+  /** Each jump is made once, not again when a mark is added or the translation comes in. */
+  const jumped = useRef<typeof jumpTo>(null)
   useEffect(() => {
-    if (!jumpTo || !root.current) return
+    if (!jumpTo || !root.current || jumped.current === jumpTo) return
     if (jumpTo.id.startsWith('block:')) {
       // A deliberate jump wins over restoring the saved reading spot as images load.
       pinned.current = null
       const target = root.current.querySelector<HTMLElement>(`[data-block-index="${CSS.escape(jumpTo.id.slice('block:'.length))}"]`)
       if (!target) return
+      jumped.current = jumpTo
       const main = root.current.closest<HTMLElement>('.split-scroll-pane, .main')
       if (main) {
-        const originY = main.scrollTop
-        setJumpBackY(prev => (prev === null ? originY : prev))
+        leaving()
         const top = target.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - 24
         main.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
       }
       target.classList.remove('ref-flash')
       void target.offsetWidth
       target.classList.add('ref-flash')
-      const timer = window.setTimeout(() => target.classList.remove('ref-flash'), 1200)
-      return () => window.clearTimeout(timer)
+      window.setTimeout(() => target.classList.remove('ref-flash'), 1200)
+      return
     }
     if (jumpTo.id.startsWith('sentence:')) {
+      jumped.current = jumpTo
       jumpToSentence(jumpTo.id.slice('sentence:'.length))
       return
     }
@@ -1595,26 +1611,24 @@ export const Reader = memo(function Reader({
         target = root.current.querySelector<HTMLElement>(`[data-ref-entry="${hit.refNum}"]`)
       }
       if (!target) return
-      const main = root.current.closest<HTMLElement>('.split-scroll-pane, .main')
-      if (main) {
-        const originY = main.scrollTop
-        setJumpBackY(prev => (prev === null ? originY : prev))
-      }
+      jumped.current = jumpTo
+      leaving()
       target.scrollIntoView({ behavior: 'smooth', block: 'center' })
       target.classList.remove('ref-flash')
       void target.offsetWidth
       target.classList.add('ref-flash')
-      const timer = window.setTimeout(() => target?.classList.remove('ref-flash'), 1200)
-      return () => window.clearTimeout(timer)
+      window.setTimeout(() => target?.classList.remove('ref-flash'), 1200)
+      return
     }
     const mark = root.current.querySelector<HTMLElement>(`[data-ann-id="${CSS.escape(jumpTo.id)}"]`)
     const sentenceKey = annMap.targetKey.get(jumpTo.id)
     const target = mark ?? (sentenceKey ? root.current.querySelector<HTMLElement>(`.en [data-s="${CSS.escape(sentenceKey)}"]`) : null)
     if (!target) return
+    jumped.current = jumpTo
+    leaving()
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     target.classList.add('ann-flash')
-    const timer = window.setTimeout(() => target.classList.remove('ann-flash'), 1200)
-    return () => window.clearTimeout(timer)
+    window.setTimeout(() => target.classList.remove('ann-flash'), 1200)
   }, [jumpTo, annMap, jumpToSentence, refIndex])
 
   const handleClick = (e: React.MouseEvent) => {
@@ -1649,12 +1663,7 @@ export const Reader = memo(function Reader({
     }
     const flashJumpTarget = (target: HTMLElement | null) => {
       if (!target) return
-      const main = root.current?.closest<HTMLElement>('.split-scroll-pane, .main')
-      if (main) {
-        const originY = main.scrollTop
-        // Turn on the jump-back flag keeping the original pre-jump scroll position.
-        setJumpBackY(prev => (prev === null ? originY : prev))
-      }
+      leaving()
       target.scrollIntoView({ behavior: 'smooth', block: 'center' })
       target.classList.remove('ref-flash')
       void target.offsetWidth
@@ -1819,26 +1828,7 @@ export const Reader = memo(function Reader({
         </Fragment>
         )
       })}
-      {jumpBackY !== null && (
-        <div className="jump-back-bar">
-          <button
-            type="button"
-            className="jump-back-btn"
-            onClick={e => {
-              e.stopPropagation()
-              returnFromJump()
-            }}
-            title={t('Return to previous position ({shortcut})', { shortcut: shortcut('[') })}
-            aria-label={t('Return to previous position ({shortcut})', { shortcut: shortcut('[') })}
-          >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M9.5 3.5 5 8l4.5 4.5" />
-              <path d="M5.5 8h6.5" />
-            </svg>
-            <span>{t('Back to spot')}</span>
-          </button>
-        </div>
-      )}
+      {pane !== 'side' && <TrailBar trail={trail} onStep={goAlong} />}
       {pane === 'single' && (
         <EdgeToc
           rootRef={root}

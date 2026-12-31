@@ -17,6 +17,12 @@
 :root.glass .pdf-hud { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
 /* Clear of the window buttons, which lie over the page in focus mode. */
 :root.mac .app.zen .pdf-hud { left: 84px; }
+/* The rest of it folds away while reading. */
+.pdf-hud { padding-right: 8px; }
+.pdf-hud-more { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .2s cubic-bezier(.22, 1, .36, 1), opacity .14s ease; }
+.pdf-hud-tools { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.pdf-hud:is(:hover, :focus-within, .zooming) .pdf-hud-more { grid-template-columns: 1fr; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .pdf-hud-more { transition: none; } }
 .pdf-hud-sep { flex: none; width: 1px; height: 12px; margin: 0 2px 0 5px; background: var(--line-2); }
 .dock-pdf { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--muted); }
 .dock-pdf:empty, .dock-pdf:empty + .dock-sep { display: none; }

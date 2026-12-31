@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.5
+- **Back to Just Where You Were**: after a link, a heading or a reference, the way back brings the page back as it was, with its zoom and its place sideways, also after switching tabs. The button names the section it leads to.
+- **Back and Forward**: ⌘[ goes back one step at a time and ⌘] forward again, in the PDF and in the text alike. Jumps from the outline and to key sentences in the PDF can be undone too.
+- **Papers Open Where You Left Them**: always at the last place you were reading, in the size you had, not at the latest bookmark. A reference you only looked up is not taken for that place.
+- **Reading Progress**: counts up to the references, and only what you read. Glancing at the end of a paper no longer takes it off "Continue reading".
+- **A Quieter Page Counter**: while you read it shows only the page. Point at it for the zoom and the page layout.
+- **Fixed, Pulled Back in the Text View**: after a jump, adding a highlight could scroll the text back to where the jump had led.
+
 ## 1.5.4.5
 - **Anchor View Keeps Your Size**: the side that is held shows the page in the size and at the place you were reading it, cut off by its half, instead of making it fit. Click the percentage to fit the width, and once more to go back.
 - **Scrolling the Held Side**: the held page can be scrolled with the trackpad or the mouse wheel in any direction, not only dragged. It stays on its page.

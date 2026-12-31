@@ -1641,5 +1641,6 @@
   "Turn the pages one by one": "逐页翻看",
   "Scroll through all pages": "连续滚动所有页面",
   "Version {version} is out": "{version} 版本已发布",
-  "Back to the size you were reading at": "恢复到阅读时的大小"
+  "Back to the size you were reading at": "恢复到阅读时的大小",
+  "Forward again ({shortcut})": "再次前进 ({shortcut})"
 }

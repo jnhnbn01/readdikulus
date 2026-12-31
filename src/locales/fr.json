@@ -1641,5 +1641,6 @@
   "Turn the pages one by one": "Tourner les pages une à une",
   "Scroll through all pages": "Faire défiler toutes les pages",
   "Version {version} is out": "La version {version} est disponible",
-  "Back to the size you were reading at": "Revenir à la taille de lecture"
+  "Back to the size you were reading at": "Revenir à la taille de lecture",
+  "Forward again ({shortcut})": "Avancer à nouveau ({shortcut})"
 }

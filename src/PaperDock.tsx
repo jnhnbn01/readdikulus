@@ -9,7 +9,6 @@ import { StartMenu } from './StartMenu'
 import { t } from './i18n'
 import { Logo } from './logos'
 import { shortcut } from './platform'
-import { handoff } from './position'
 import type { AnnotationsState } from './useAnnotations'
 import type { AssistantChatState } from './useAssistantChat'
 import type { DialogsState } from './useDialogs'
@@ -148,8 +147,6 @@ export function PaperDock({
         void secondary.loadRoadmap('saved')
       }
     } else {
-      // The PDF and the text open where the other one was.
-      if (inPaper && (next === 'pdf' || next === 'reader')) handoff.docId = doc.id
       setJumpTo(null)
       if (next === 'pdf') {
         askedForPdf.current.add(doc.id)
@@ -179,7 +176,6 @@ export function PaperDock({
   // Each side cycles EN → <target> → Easy → EN on one button. It only switches; what isn't translated offers to start.
   const showPdf = (side: 'left' | 'right', on: boolean) => {
     if (!splitHasPdf[side]) return
-    handoff.docId = side === 'left' ? doc.id : secondary.docId
     setSplitPdf(prev => ({ ...prev, [side]: on }))
   }
   const cycleLeft = () => {

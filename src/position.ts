@@ -1,21 +1,24 @@
 // Where each paper was last read, as the original-language sentence at the top of the view
 // plus how far into that sentence the view was. Stored per paper in localStorage.
 
+import type { Doc } from './api'
+import { stripFormatting } from './bookmarks'
+
 /** Height of the sticky header at the top of `.main`. */
 export const BAR_H = 48
 
 type Pos = { s: string; dy: number }
 
-/**
- * Set to the paper's id when switching between its text and its PDF: the view that opens then goes to
- * where the other one was, not to the latest bookmark as when a paper is opened.
- */
-export const handoff: { docId: string | null } = { docId: null }
-export function takeHandoff(docId: string): boolean {
-  const mine = handoff.docId === docId
-  // Read twice when React mounts a view twice in development, so it is cleared a moment later.
-  if (mine) window.setTimeout(() => (handoff.docId = null), 400)
-  return mine
+/** The section a sentence is in, as its heading has it; empty before the first one. */
+export function sectionName(doc: Doc, key: string | null | undefined): string {
+  if (!key) return ''
+  const id = Number(key.split(':')[0])
+  let name = ''
+  for (const b of doc.blocks) {
+    if (b.kind === 'heading' && b.level > 1) name = stripFormatting(b.unit.sentences.join(' '))
+    if (('unit' in b && b.unit.id === id) || ('caption' in b && b.caption?.id === id)) return name
+  }
+  return ''
 }
 
 export const posKey = (id: string) => `openpaper.pos.${id}`

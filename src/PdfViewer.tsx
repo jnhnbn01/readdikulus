@@ -9,7 +9,7 @@ import { keepBoxColor, ZOTERO_COLORS } from './markColors'
 import { MarkTools } from './MarkTools'
 import { pageWheel } from './pageWheel'
 import { BlockCopy, blockTools, webFigures } from './BlockCopy'
-import { latestBookmark, loadBookmarks, stripFormatting } from './bookmarks'
+import { stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
 import { Glyph } from './Glyph'
 import { PreviewCard, refText, usePreviewTimers, type Preview } from './HoverPreview'
@@ -50,7 +50,9 @@ import { usePdfBoxes, type PdfTool } from './pdfBoxes'
 import { dropKept, forgetPages, keepPages, showKept } from './pdfBefore'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
-import { loadPos, posKey, takeHandoff } from './position'
+import { loadPos, posKey, sectionName } from './position'
+import { dropTrail, leave, rest, step, useTrail, visited, type Spot } from './trail'
+import { TrailBar, trailKey } from './TrailBar'
 import { buildToc, EdgeToc, FigureLightbox } from './Reader'
 import { buildReferenceIndex, resolveGroundedCitation } from './references'
 import { useBookmarks } from './useBookmarks'
@@ -281,6 +283,14 @@ export function PdfViewer({
   const [zoomShown, setZoomShown] = useState<Zoom>('auto')
   /** The scale is being set by `applyZoom`, not by a pinch or a key. */
   const setting = useRef(false)
+  const hud = useRef<HTMLDivElement>(null)
+  const zoomTimer = useRef(0)
+  /** The zoom is told for a moment when it changes. */
+  const showZoom = useRef(() => {
+    window.clearTimeout(zoomTimer.current)
+    hud.current?.classList.add('zooming')
+    zoomTimer.current = window.setTimeout(() => hud.current?.classList.remove('zooming'), 1400)
+  })
   const heldRef = useRef(held)
   heldRef.current = held
   /** How the held side looked before it had only half the room. */
@@ -299,7 +309,10 @@ export function PdfViewer({
   const [preview, setPreview] = useState<Preview | null>(null)
   /** Links are told apart by `RefHit.id`. */
   const previews = usePreviewTimers<string>(() => setPreview(null))
-  const [back, setBack] = useState<Place[]>([])
+  /** The free side of Anchor View has a trail of its own, as long as it is there. */
+  const trailOf = roaming ? `${doc.id}|free` : doc.id
+  const trail = useTrail(trailOf)
+  useEffect(() => (roaming ? () => dropTrail(trailOf) : undefined), [roaming, trailOf])
   const [tools, setTools] = useState<{ region: Region; rect: Rect } | null>(null)
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null)
   const [section, setSection] = useState<number | null>(null)
@@ -806,22 +819,57 @@ export function PdfViewer({
     },
     [showPage, toScreen]
   )
-  const returnBack = useCallback(() => {
-    const last = back[back.length - 1]
-    if (!last) return
-    setBack(back.slice(0, -1))
-    putAt(last)
-  }, [back, putAt])
+  /** How the pages are shown, which a zoom belongs to. */
+  const frame = useCallback(() => (split ? 'split' : spreadRef.current ? 'two' : 'one'), [split])
+  /** A place as it looks: its sentence, its name, the zoom and how far it is moved sideways. */
+  const spotAt = useCallback(
+    (at: Place, zoom: Zoom = zoomed.current, left = (container.current?.scrollLeft ?? 0) / (engine.current?.view.currentScale || 1)): Spot => {
+      const idx = indexRef.current
+      const s = idx ? (firstSentenceBelow(idx, at.pageIndex, at.y - 4) ?? firstSentenceBelow(idx, at.pageIndex + 1, Infinity)) : null
+      const page = engine.current?.labels?.[at.pageIndex] || String(at.pageIndex + 1)
+      return { s, dy: 0, label: sectionName(docRef.current, s) || t('Page {n}', { n: page }), pdf: { ...at, left, zoom, frame: frame() } }
+    },
+    [frame]
+  )
+  const spotHere = useCallback((): Spot | null => {
+    const at = here()
+    return at && spotAt(at)
+  }, [here, spotAt])
+  const applyZoomRef = useRef<(to: Zoom) => void>(() => {})
+  /** Shows a place just as it was. False when it can't be found yet. */
+  const putSpot = useCallback(
+    (spot: Spot): boolean => {
+      if (spot.pdf) {
+        const { zoom, left, frame: was, ...at } = spot.pdf
+        if (was === frame() && zoom !== zoomed.current) applyZoomRef.current(zoom)
+        putAt(at)
+        if (container.current && engine.current) container.current.scrollLeft = left * engine.current.view.currentScale
+        return true
+      }
+      const first = spot.s ? indexRef.current?.byKey.get(spot.s)?.spans[0] : null
+      if (!first) return false
+      scrollTo(first.pageIndex, first.rects[0]!, 'top', false)
+      return true
+    },
+    [frame, putAt, scrollTo]
+  )
+  const goAlong = useCallback(
+    (by: -1 | 1) => {
+      const to = step(trailOf, by, spotHere())
+      if (to) putSpot(to)
+    },
+    [trailOf, spotHere, putSpot]
+  )
   /** Goes to a place and remembers this one for the Back button. */
   const leap = useCallback(
-    (pageIndex: number, rect: Rect, how: 'top' | 'center', marks?: PdfPageRects[]) => {
+    (pageIndex: number, rect: Rect, how: 'top' | 'center', marks?: PdfPageRects[], kind: 'visit' | 'walk' = 'visit') => {
       if (heldRef.current) return anchor?.leap?.({ pageIndex, rect, how, marks })
-      const from = here()
-      if (from) setBack(prev => [...prev.slice(-19), from])
+      const from = spotHere()
+      if (from) leave(trailOf, from, kind)
       scrollTo(pageIndex, rect, how)
       if (marks) flash(marks)
     },
-    [anchor, flash, here, scrollTo]
+    [anchor, flash, scrollTo, spotHere, trailOf]
   )
   const spotOf = useCallback((target: LinkTarget): { pageIndex: number; rect: Rect; spans: PdfPageRects[] } | null => {
     const idx = indexRef.current
@@ -840,11 +888,10 @@ export function PdfViewer({
       const spans = indexRef.current?.byKey.get(key)?.spans
       const first = spans?.[0]
       if (!first) return false
-      scrollTo(first.pageIndex, first.rects[0]!, how)
-      flash(spans!)
+      leap(first.pageIndex, first.rects[0]!, how, spans, 'walk')
       return true
     },
-    [flash, scrollTo]
+    [leap]
   )
   const jumpToHeading = useCallback((unitId: number) => void jumpToSentence(`${unitId}:0`, 'top'), [jumpToSentence])
 
@@ -911,6 +958,8 @@ export function PdfViewer({
     [split]
   )
 
+  applyZoomRef.current = applyZoom
+
   // ---- Loading ----
   // Before the view goes: the effects below are cleaned up only after that.
   useLayoutEffect(
@@ -939,7 +988,6 @@ export function PdfViewer({
     engine.current = null
     setReady(null)
     setError(null)
-    setBack([])
     setAnnPop(null)
     setTools(null)
     previews.close()
@@ -994,6 +1042,7 @@ export function PdfViewer({
             setZoomShown(zoomed.current)
             if (!split && !before.current) localStorage.setItem(scaleKey(spreadRef.current), zoomed.current)
           }
+          showZoom.current()
           setTools(null)
           setAnnPop(null)
           for (let i = 0; i < made.pages.length; i++) painters.current.paintMemos(i)
@@ -1066,7 +1115,7 @@ export function PdfViewer({
     }
   }, [doc, ready])
 
-  // Reopen where the paper was left: at its latest bookmark, else the last place in the PDF or the text.
+  // Reopen where the paper was left: the last place in the PDF or the text.
   const restored = useRef<Engine | null>(null)
   const settled = useRef(false)
   useEffect(() => {
@@ -1081,20 +1130,26 @@ export function PdfViewer({
       settled.current = true
       return
     }
-    const bm = takeHandoff(doc.id) ? null : latestBookmark(loadBookmarks(doc.id))
+    // Looking something up when it was last on screen: that is still what is shown.
+    const visit = visited(trailOf)
+    if (visit?.pdf) {
+      putSpot(visit)
+      settled.current = true
+      return
+    }
     const text = loadPos(doc.id)
-    let saved: { pageIndex: number; y: number; s: string | null } | null = null
+    let saved: ({ pageIndex: number; y: number; s: string | null } & Partial<NonNullable<Spot['pdf']>>) | null = null
     try {
       saved = JSON.parse(localStorage.getItem(placeKey(doc.id)) ?? 'null')
     } catch {
       /* unreadable: start from the text view's place */
     }
-    if (!bm && saved && (text?.s ?? null) === saved.s) {
-      putAt(saved)
+    if (!visit && saved && (text?.s ?? null) === saved.s) {
+      putSpot({ s: saved.s, dy: 0, label: '', pdf: { pageIndex: saved.pageIndex, y: saved.y, left: saved.left ?? 0, zoom: saved.zoom ?? zoomed.current, frame: saved.frame ?? '' } })
       settled.current = true
       return
     }
-    const key = bm?.key ?? text?.s
+    const key = visit?.s ?? text?.s
     if (!key) {
       settled.current = true
       return
@@ -1102,11 +1157,8 @@ export function PdfViewer({
     const spot = index?.byKey.get(key)?.spans
     if (!index) return
     settled.current = true
-    if (spot?.[0]) {
-      scrollTo(spot[0].pageIndex, spot[0].rects[0]!, bm ? 'center' : 'top', false)
-      if (bm) flash(spot)
-    }
-  }, [ready, index, doc.id, jumpTo, roaming, flash, scrollTo, putAt])
+    if (spot?.[0]) scrollTo(spot[0].pageIndex, spot[0].rects[0]!, 'top', false)
+  }, [ready, index, doc.id, jumpTo, roaming, scrollTo, putSpot, trailOf])
 
   // Jumps asked for elsewhere: an annotation, `sentence:12:0`, `block:34` or `ref:Table 2`.
   useEffect(() => {
@@ -1167,7 +1219,22 @@ export function PdfViewer({
       const one = ready.view.scrollMode === SCROLL_PAGE
       if (one) ratio = Math.min(1, (ready.view.currentPageNumber - 1 + (max > 40 ? ratio : 1)) / Math.max(1, ready.pages.length))
       if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio.toFixed(4)})`
-      if ((max > 40 || one) && !roaming) live.current.onProgress(ratio)
+    }
+    /** How much of the paper lies above, up to its references. */
+    const readTo = (at: Place): number => {
+      const share = (i: number, y: number) => {
+        const p = ready.pages[i]
+        return p?.height ? i + Math.min(1, Math.max(0, (p.bottom + p.height - y) / p.height)) : i
+      }
+      let end = ready.pages.length
+      for (const [k, v] of indexRef.current?.byKey ?? []) {
+        const first = k.startsWith('ref:') ? v.spans[0] : null
+        if (first?.rects[0]) end = Math.min(end, share(first.pageIndex, first.rects[0][3]))
+      }
+      const page = pageView(at.pageIndex)?.div.offsetHeight ?? 0
+      const seen = page ? Math.min(1, el.clientHeight / page) * (spreadRef.current ? 2 : 1) : 0
+      const at0 = share(at.pageIndex, at.y)
+      return end - seen > 0.2 ? Math.min(1, at0 / (end - seen)) : 1
     }
     const settle = () => {
       slow = 0
@@ -1189,9 +1256,14 @@ export function PdfViewer({
         }
         if (performance.now() > quietUntil.current) viewLink.emit(key, 'pdf')
       }
-      if (roaming || !settled.current || (idx === null && !key)) return
+      if (roaming || !settled.current) return
+      // Looked up, not read: where the paper is read stays as it is.
+      const spot = spotAt(at)
+      if (!rest(trailOf, spot)) return
+      live.current.onProgress(readTo(at))
+      if (idx === null && !key) return
       const top = el.scrollTop < 24 && (ready.view.scrollMode !== SCROLL_PAGE || at.pageIndex === 0)
-      localStorage.setItem(placeKey(doc.id), JSON.stringify({ ...at, s: top ? null : key }))
+      localStorage.setItem(placeKey(doc.id), JSON.stringify({ ...spot.pdf, s: top ? null : key }))
       if (top) localStorage.removeItem(posKey(doc.id))
       else if (key) localStorage.setItem(posKey(doc.id), JSON.stringify({ s: key, dy: 0 }))
     }
@@ -1225,7 +1297,7 @@ export function PdfViewer({
       el.removeEventListener('scroll', onScroll)
       ro.disconnect()
     }
-  }, [ready, index, doc.id, here, roaming, applyZoom, putAt, paintAllMemos])
+  }, [ready, index, doc.id, here, roaming, applyZoom, putAt, paintAllMemos, pageView, spotAt, trailOf])
 
   // Two PDFs can be side by side: the one last pointed at takes the keys.
   const inUse = useCallback(() => !heldRef.current && (!pdfInUse.view?.isConnected || pdfInUse.view === container.current), [])
@@ -1485,19 +1557,19 @@ export function PdfViewer({
       if (place) putAt(place)
       el.scrollLeft = before.current.spread ? 0 : left
     } else {
-      const { zoom = 'auto', spread: two = false, place: from = null, left = 0 } = before.current ?? {}
+      const { zoom = 'auto', spread: two = false, place: from = null, left = 0, scale: was = 1 } = before.current ?? {}
       before.current = null
       look(zoom, two)
       const to = anchor?.place ?? from
       if (to) putAt(to)
       if (to === from) el.scrollLeft = left
       // The free side was kept: the way back to where this one was held.
-      if (from && to && to !== from) setBack(prev => [...prev.slice(-19), from])
+      if (from && to && to !== from) leave(trailOf, spotAt(from, zoom, left / was), 'stay')
       // The outline and the translation follow this side again.
       el.dispatchEvent(new Event('scroll'))
     }
     paintAllMemos()
-  }, [held, anchor, applyZoom, here, paintAllMemos, previews, putAt])
+  }, [held, anchor, applyZoom, here, paintAllMemos, previews, putAt, spotAt, trailOf])
   // Free: starts where the other side is held, and goes where that one leads.
   useEffect(() => {
     if (!roaming || !ready || !anchor) return
@@ -1959,9 +2031,11 @@ export function PdfViewer({
         if (!target) return
         e.preventDefault()
         toggleBookmark(target)
-      } else if (back.length && ((modKey(e) && !e.shiftKey && !e.altKey && e.key === '[') || (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowLeft'))) {
+      } else {
+        const by = trailKey(e)
+        if (!by || !(by < 0 ? trail.past : trail.future).length) return
         e.preventDefault()
-        returnBack()
+        goAlong(by)
       }
     }
     const onBookmark = (e: Event) => {
@@ -1976,7 +2050,7 @@ export function PdfViewer({
       window.removeEventListener('keydown', key)
       window.removeEventListener('readdikulus:toggle-bookmark', onBookmark)
     }
-  }, [back.length, here, returnBack, toggleBookmark, inUse, split])
+  }, [trail, here, goAlong, toggleBookmark, inUse, split])
 
   // ---- Copying a figure, table or equation ----
   const scroller = useCallback(() => container.current, [])
@@ -2054,7 +2128,7 @@ export function PdfViewer({
           </div>
         )}
         {ready && !held && (
-          <div className="pdf-hud">
+          <div className="pdf-hud" ref={hud}>
             <span className="pdf-pages">
               <input
                 key={pageLabel}
@@ -2071,42 +2145,47 @@ export function PdfViewer({
               />
               <span>/ {lastPage}</span>
             </span>
-            <span className="pdf-hud-sep" aria-hidden="true" />
-            <span className="pdf-zoom" role="group" aria-label={t('Zoom')}>
-              <button type="button" className="pdf-zoom-value" onClick={() => applyZoom('page-width')} title={t('Fit width')}>
-                {Math.round(scale * 100)}%
-              </button>
-              <span className="pdf-zoom-steps">
-                <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
-                  <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 4.5 5 1.5l3 3" /></svg>
-                </button>
-                <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
-                  <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 1.5 5 4.5l3-3" /></svg>
-                </button>
-              </span>
-              <button
-                type="button"
-                className={`pdf-print${zoomShown === 'print' ? ' on' : ''}`}
-                aria-pressed={zoomShown === 'print'}
-                onClick={() => applyZoom(zoomShown === 'print' ? 'auto' : 'print')}
-                title={t('As large as the printed page')}
-                aria-label={t('As large as the printed page')}
-              >
-                1:1
-              </button>
-            </span>
-            {!split && (
-              <>
+            {/* While reading, only the page. The rest is there when pointed at, and for a moment when the zoom changes. */}
+            <span className="pdf-hud-more">
+              <span className="pdf-hud-tools">
                 <span className="pdf-hud-sep" aria-hidden="true" />
-                {/* Each shows how it is now, and changes to the other. */}
-                <button type="button" className="pdf-spread" onClick={toggleSpread} title={spread ? t('One page wide') : t('Show two pages side by side')} aria-label={spread ? t('One page wide') : t('Show two pages side by side')}>
-                  {spread ? <TwoPagesIcon /> : <Glyph name="onePage" size={16} />}
-                </button>
-                <button type="button" className="pdf-spread" onClick={togglePaged} title={paged ? t('Scroll through all pages') : t('Turn the pages one by one')} aria-label={paged ? t('Scroll through all pages') : t('Turn the pages one by one')}>
-                  <Glyph name={paged ? 'pageOnly' : 'pagesBelow'} size={16} />
-                </button>
-              </>
-            )}
+                <span className="pdf-zoom" role="group" aria-label={t('Zoom')}>
+                  <button type="button" className="pdf-zoom-value" onClick={() => applyZoom('page-width')} title={t('Fit width')}>
+                    {Math.round(scale * 100)}%
+                  </button>
+                  <span className="pdf-zoom-steps">
+                    <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
+                      <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 4.5 5 1.5l3 3" /></svg>
+                    </button>
+                    <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
+                      <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 1.5 5 4.5l3-3" /></svg>
+                    </button>
+                  </span>
+                  <button
+                    type="button"
+                    className={`pdf-print${zoomShown === 'print' ? ' on' : ''}`}
+                    aria-pressed={zoomShown === 'print'}
+                    onClick={() => applyZoom(zoomShown === 'print' ? 'auto' : 'print')}
+                    title={t('As large as the printed page')}
+                    aria-label={t('As large as the printed page')}
+                  >
+                    1:1
+                  </button>
+                </span>
+                {!split && (
+                  <>
+                    <span className="pdf-hud-sep" aria-hidden="true" />
+                    {/* Each shows how it is now, and changes to the other. */}
+                    <button type="button" className="pdf-spread" onClick={toggleSpread} title={spread ? t('One page wide') : t('Show two pages side by side')} aria-label={spread ? t('One page wide') : t('Show two pages side by side')}>
+                      {spread ? <TwoPagesIcon /> : <Glyph name="onePage" size={16} />}
+                    </button>
+                    <button type="button" className="pdf-spread" onClick={togglePaged} title={paged ? t('Scroll through all pages') : t('Turn the pages one by one')} aria-label={paged ? t('Scroll through all pages') : t('Turn the pages one by one')}>
+                      <Glyph name={paged ? 'pageOnly' : 'pagesBelow'} size={16} />
+                    </button>
+                  </>
+                )}
+              </span>
+            </span>
           </div>
         )}
         {!ready && !error && (
@@ -2132,17 +2211,7 @@ export function PdfViewer({
           </div>
         )}
         {ready && finding && <PdfFind bus={ready.bus} focus={findFocus} onClose={() => setFinding(false)} />}
-        {back.length > 0 && !held && (
-          <div className={`jump-back-bar${roaming ? ' roaming' : ''}`}>
-            <button type="button" className="jump-back-btn" onClick={returnBack} title={t('Return to previous position ({shortcut})', { shortcut: shortcut('[') })}>
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9.5 3.5 5 8l4.5 4.5" />
-                <path d="M5.5 8h6.5" />
-              </svg>
-              <span>{t('Back to spot')}</span>
-            </button>
-          </div>
-        )}
+        {!held && <TrailBar trail={trail} onStep={goAlong} className={roaming ? 'roaming' : ''} />}
       </div>
 
       {ready && <GlossaryTerms key={`${doc.id}:${reloadKey}`} root={container} docId={doc.id} lang={lang} layoutKey={ready} scope=".textLayer" />}
