@@ -23,7 +23,7 @@ const SIDE_TABS: { id: SideTab; name: string; icon: GlyphName }[] = [
   { id: 'library', name: 'Library', icon: 'library' },
   { id: 'outline', name: 'Outline', icon: 'outline' },
   { id: 'notes', name: 'Annotation', icon: 'marker' },
-  { id: 'pieces', name: 'Float View', icon: 'float' },
+  { id: 'pieces', name: 'Float View List', icon: 'float' },
   { id: 'info', name: 'Info', icon: 'info' },
 ]
 

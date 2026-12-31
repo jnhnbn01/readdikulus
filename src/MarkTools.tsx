@@ -39,7 +39,7 @@ export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool
       data-tool="cut"
       className={`dock-btn dock-icon-btn${tool === 'cut' ? ' active' : ''}`}
       aria-pressed={tool === 'cut'}
-      title={t('Hold a part of the page over the paper')}
+      title="Float View"
       aria-label={t('Hold a part of the page over the paper')}
       onClick={() => {
         hide()

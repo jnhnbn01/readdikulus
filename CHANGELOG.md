@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.5.2
+- **Back and Forward out of the Way**: they are small arrows beside the page number now, not a button over the text. After a jump the arrow says for a moment where it leads back to.
+- **A Page Counter like the Dock**: the page number stands in a small bar made like the dock. Point at it for the zoom and the page layout; when you zoom, it shows the size for a moment.
+- **Closing Anchor View**: each side has a button that makes it the main view. The buttons over the dock are gone.
+- **Short Names in the Dock**: pointing at a button shows its name only, such as Float View or Split View. The list of what you keep in Float View is called Float View List.
+- **Translation Progress in the Dock**: a line under the translation button shows how far the translations are. Point at it to see each of them, or to stop one. The window in the corner is gone.
+- **Reading Progress You Can See**: the bar at the top of the paper is thicker and orange, over a faint track. In split view it also stays in place over the text.
+
 ## 1.5.5.1
 - **From a Preview On**: the card over a link now leads further. Keep the figure or the cited paper in sight in Float View, read there beside your place in Anchor View, or click the link to go there.
 - **Cited Papers in Split View**: open a reference beside the paper you are reading. One that is in your library opens from there, also when it is not on arXiv. "Open in a new tab" goes to the paper at once, and ⌘[ leads back to the one it was opened from.

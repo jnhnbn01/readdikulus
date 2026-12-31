@@ -1648,5 +1648,7 @@
   "Anchor View: read there, beside this place": "ui",
   "Back to the paper this was opened from ({shortcut})": "ui",
   "Opening the paper in Split View…": "ui",
-  "Reference": "ui"
+  "Reference": "ui",
+  "Side by side": "ui",
+  "Printed size": "ui"
 }

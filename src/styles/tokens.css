@@ -9,6 +9,8 @@
 
 /* Type: six sizes, three weights (400 / 500 / 600), times the size chosen in Settings: --ui-font for
    the app, --side-font for the sidebars. The paper has its own, --zoom, and takes neither. */
+/* How far a paper is read: a colour nothing else has, seen on white and on dark paper alike. */
+:root { --read: #f0600e; }
 :root { --fz: var(--ui-font, 1); }
 .side, .tr-shell { --fz: var(--side-font, 1); font-size: var(--fs-4); }
 /* What is around a note goes with the sidebars, also in the large view; the note itself has its own size. */

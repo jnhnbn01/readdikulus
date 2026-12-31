@@ -330,7 +330,7 @@ export function ArxivView({
                 type="button"
                 className={`dock-ai-trigger${ask.messages.length > 0 ? ' has-chat' : ''}`}
                 onClick={() => ask.setOpen(true)}
-                title={t('Ask about these papers…')}
+                title={t('Ask AI')}
                 aria-label={t('Ask about these papers…')}
               >
                 <Logo id={modelLogoId} size={15} />

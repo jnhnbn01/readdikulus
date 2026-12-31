@@ -2727,7 +2727,7 @@ export function CitationGraphView({
 
                   <div className="view-switch dock-zoom-group" role="group" aria-label={t('Zoom')}>
                     <button type="button" onClick={() => applyZoom(0.85)} title={t('Zoom out')} aria-label={t('Zoom out')}>−</button>
-                    <button type="button" className="zoom-pct" onClick={fitView} title={t('Fit graph to view')}>{zoomPct}%</button>
+                    <button type="button" className="zoom-pct" onClick={fitView} title={t('Fit view')}>{zoomPct}%</button>
                     <button type="button" onClick={() => applyZoom(1.18)} title={t('Zoom in')} aria-label={t('Zoom in')}>+</button>
                   </div>
 
@@ -2746,7 +2746,7 @@ export function CitationGraphView({
                     className={`dock-btn dock-icon-btn dock-refresh-btn${syncing ? ' spinning' : ''}`}
                     disabled={syncing}
                     onClick={() => void loadGraph({ fetchRemote: true })}
-                    title={t('Sync citations with OpenAlex')}
+                    title={t('Sync')}
                     aria-label={t('Sync citations with OpenAlex')}
                   >
                     <RefreshMiniIcon size={14} />
@@ -2758,7 +2758,7 @@ export function CitationGraphView({
                     type="button"
                     className={`dock-ai-trigger${graphAsk.messages.length > 0 ? ' has-chat' : ''}`}
                     onClick={() => graphAsk.setOpen(true)}
-                    title={t('Ask about this citation graph…')}
+                    title={t('Ask AI')}
                     aria-label={t('Ask about this citation graph…')}
                   >
                     <Logo id={modelLogoId} size={15} />

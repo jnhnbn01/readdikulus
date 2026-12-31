@@ -9,10 +9,10 @@ import { t } from './i18n'
 export function PiecesDock({ docId, lang, onGoTo, onSide, onClose }: { docId: string; lang: Lang; onGoTo: (docId: string, from: string) => void; onSide: () => void; onClose: () => void }) {
   const { style, grip } = useCardHeight('readdikulus.popupsHeight', 320)
   return (
-    <div className="dock-chat dock-pieces" role="dialog" aria-label="Float View" style={style}>
+    <div className="dock-chat dock-pieces" role="dialog" aria-label="Float View List" style={style}>
       {grip}
       <header className="asst-head">
-        <span className="asst-title"><Glyph name="float" size={15} /> Float View</span>
+        <span className="asst-title"><Glyph name="float" size={15} /> Float View List</span>
         <span className="asst-gap" />
         <button type="button" className="asst-new ico" onClick={onSide} title={t('Open in the sidebar')} aria-label={t('Open in the sidebar')}><Glyph name="sidebarLeft" /></button>
         <button type="button" className="asst-close" onClick={onClose} aria-label={t('Close')}><CloseIcon size={12} /></button>

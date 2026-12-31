@@ -8,7 +8,7 @@
   position: relative; max-width: calc(1280px * var(--zoom, 1)); margin: 0 auto; padding: 8px 44px 144px;
 }
 .reader.only-en, .reader.only-tr { max-width: calc(740px * var(--zoom, 1)); }
-.reader.in-split-pane { --gap: 32px; max-width: 100%; padding: 8px 26px 130px; overflow-x: hidden; }
+.reader.in-split-pane { --gap: 32px; max-width: 100%; padding: 8px 26px 130px; overflow-x: hidden; overflow-x: clip; }
 .col-resize { position: absolute; top: 0; bottom: 0; z-index: 2; width: 14px; left: calc(44px + var(--split) * (100% - 88px - var(--gap)) + var(--gap) / 2 - 7px); cursor: col-resize; touch-action: none; }
 .col-resize::after { content: ''; position: absolute; top: 14px; bottom: 120px; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity .12s; }
 .col-resize:hover::after, .col-resizing .col-resize::after { background: var(--accent); opacity: .4; transition-delay: .08s; }
@@ -28,9 +28,9 @@
 .heading.h3 > * { font-size: calc(16.5px * var(--zoom, 1)); margin: 28px 0 8px; }
 .heading.h4 > * { font-size: calc(15px * var(--zoom, 1)); margin: 16px 0 6px; }
 
-.reader-progress-track { position: sticky; top: 0; left: 0; right: 0; z-index: 9; height: 2px; margin: -8px -44px 6px; background: none; pointer-events: none; }
-.reader.in-split-pane .reader-progress-track { margin: -8px -26px 6px; }
-.reader-progress-bar { width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); opacity: 0; transition: opacity .2s ease; will-change: transform; }
+.reader-progress-track { position: sticky; top: 0; left: 0; right: 0; z-index: 9; height: 3px; margin: -8px -44px 5px; background: color-mix(in srgb, var(--read) 16%, transparent); pointer-events: none; }
+.reader.in-split-pane .reader-progress-track { margin: -8px -26px 5px; }
+.reader-progress-bar { width: 100%; height: 100%; background: var(--read); transform-origin: left center; transform: scaleX(0); opacity: 0; transition: opacity .2s ease; will-change: transform; }
 .cite-link, .int-link { padding: 0 1px; border-radius: 3px; font-weight: 400; color: var(--accent); text-decoration: none; cursor: pointer; }
 .cite-link:hover, .int-link:hover { background: var(--accent-soft); text-decoration: none; }
 .cite-chip { display: inline-flex; align-items: center; height: 18px; margin: 0 2px; padding: 0 6px; border: 0; border-radius: 999px; background: var(--accent-soft); font-size: var(--fs-1); font-weight: 500; line-height: 1; color: var(--accent); cursor: pointer; vertical-align: 1px; }

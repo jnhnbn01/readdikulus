@@ -13,7 +13,6 @@ import { STATUS_LABEL } from './ReadingBoard'
 import { SideBar } from './SideBar'
 import { StatusBar } from './StatusBar'
 import { TopBar } from './TopBar'
-import { TranslationProgressPopup } from './TranslationProgressPopup'
 import { ViewBoundary } from './ViewBoundary'
 import { findCode } from './aids'
 import { api } from './api'
@@ -80,7 +79,7 @@ export function App() {
   const { activeTranslations, crumbPath, doc, jumpToBlock, outline, refreshActiveTranslations, setJumpTo, shownDoc, status } = paper
   const { inSplit, secondary } = split
   const { assistant } = assist
-  const { app, codeLinked, rightPanelsW, rightShown, sideHidden, sideWNow } = sides
+  const { app, codeLinked, rightPanelsW, sideHidden, sideWNow } = sides
   const { askLlm, llm } = models
   const { setBoardOpen } = dialogs
   const { offlineQueue, zoteroConnected } = zotero
@@ -205,6 +204,15 @@ export function App() {
         opener={opener}
         survey={survey}
           pieces={pieces}
+          jobs={{
+            jobs: activeTranslations,
+            activeDocId: view === 'doc' ? (doc?.id ?? null) : null,
+            onOpen: (id, m) => {
+              openPaperInTab(id, papers.find(p => p.id === id)?.title ?? '')
+              void open(id, false, m)
+            },
+            onCancel: job => void api.cancel(job.id, job.mode, job.lang).finally(refreshActiveTranslations),
+          }}
         />
       {bottomOpen && !zen && (
         <ViewBoundary resetKey={bottomTab}>
@@ -287,19 +295,6 @@ export function App() {
         </div>
       )}
       <PatchNotes />
-      <TranslationProgressPopup
-        jobs={activeTranslations}
-        activeDocId={view === 'doc' ? (doc?.id ?? null) : null}
-        shifted={rightShown}
-        onOpen={(id, m) => {
-          const title = papers.find(p => p.id === id)?.title ?? ''
-          openPaperInTab(id, title)
-          void open(id, false, m)
-        }}
-        onCancel={job => {
-          void api.cancel(job.id, job.mode, job.lang).finally(refreshActiveTranslations)
-        }}
-      />
       {view !== 'ai' && view !== 'zotero' && (
         <>
           {/* The arXiv, hot-papers, ranking and graph docks have their own AI button; a second one floating beside it only confuses. */}

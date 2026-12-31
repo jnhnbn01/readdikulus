@@ -226,16 +226,12 @@
 .edge-toc-bm-x:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
 /* ---- Translation progress, top right ---- */
-.tr-dock { position: fixed; right: 20px; top: 52px; z-index: 25; width: 304px; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-3); background: var(--paper); box-shadow: var(--shadow); transition: right .18s ease; }
-.tr-dock.shifted { right: calc(var(--right-panels-w) + 20px); }
-.tr-dock-pill { width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 999px; font-size: var(--fs-2); font-weight: 500; color: var(--text); }
-.tr-dock-pill-text { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tr-dock-head, .tr-dock-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tr-dock-title { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
-.tr-dock-count, .tr-dock-sub { font-size: var(--fs-1); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tr-dock-min { display: grid; place-items: center; width: 22px; height: 22px; margin-right: -5px; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); }
-.tr-dock-min:hover { background: var(--hover); color: var(--text); }
-.tr-dock-list { display: flex; flex-direction: column; gap: 14px; max-height: 240px; overflow-y: auto; }
+.tr-hover { position: relative; flex: none; display: inline-flex; }
+.tr-hover-line { position: absolute; left: 8px; right: 8px; bottom: 1px; height: 2px; border-radius: 999px; background: var(--press); overflow: hidden; pointer-events: none; }
+.tr-hover-line > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; transition: transform .25s ease; }
+.mark-colors-card.tr-jobs { display: flex; flex-direction: column; gap: 14px; width: 288px; max-height: 260px; padding: 12px 14px; border-radius: 16px; overflow-y: auto; }
+.tr-dock-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tr-dock-sub { font-size: var(--fs-1); color: var(--muted); font-variant-numeric: tabular-nums; }
 .tr-dock-item { display: flex; flex-direction: column; gap: 6px; }
 .tr-dock-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .tr-dock-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: var(--fs-3); font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

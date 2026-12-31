@@ -1648,5 +1648,7 @@
   "Anchor View: read there, beside this place": "Anchor View: 여기를 고정하고 옆에서 그쪽 읽기",
   "Back to the paper this was opened from ({shortcut})": "이 논문을 연 원래 논문으로 ({shortcut})",
   "Opening the paper in Split View…": "Split View로 논문을 여는 중…",
-  "Reference": "참고문헌"
+  "Reference": "참고문헌",
+  "Side by side": "나란히",
+  "Printed size": "인쇄 크기"
 }

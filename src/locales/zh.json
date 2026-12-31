@@ -1648,5 +1648,7 @@
   "Anchor View: read there, beside this place": "Anchor View：固定此处，在旁边阅读那里",
   "Back to the paper this was opened from ({shortcut})": "返回打开此文的论文 ({shortcut})",
   "Opening the paper in Split View…": "正在 Split View 中打开论文…",
-  "Reference": "参考文献"
+  "Reference": "参考文献",
+  "Side by side": "并排",
+  "Printed size": "印刷尺寸"
 }

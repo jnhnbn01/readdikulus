@@ -1,6 +1,5 @@
 import { Suspense, type ComponentProps } from 'react'
 import { Glyph } from './Glyph'
-import { CloseIcon } from './Icons'
 import { Reader } from './Reader'
 import { SplitStage } from './SplitStage'
 import { t } from './i18n'
@@ -137,7 +136,7 @@ export function PaperStage({
     <div className={`anchor-stage${anchored ? ' on' : ''}`} ref={anchored ? splitStageRef : undefined} style={{ '--split-pct': `${splitPct}%` } as React.CSSProperties}>
       <div className="anchor-pane split-left-col">
         <Suspense fallback={null}>
-          <PdfViewer {...pdf} onBeside={besideHere} held={anchored} jumpTo={anchored ? null : jumpTo} linked={!anchored && trSide} />
+          <PdfViewer {...pdf} onBeside={besideHere} onMain={anchored ? () => endAnchor('held') : undefined} held={anchored} jumpTo={anchored ? null : jumpTo} linked={!anchored && trSide} />
         </Suspense>
       </div>
       {anchored && (
@@ -154,17 +153,8 @@ export function PaperStage({
           />
           <div className="anchor-pane split-right-col">
             <Suspense fallback={null}>
-              <PdfViewer {...pdf} split roaming jumpTo={jumpTo} linked={trSide} />
+              <PdfViewer {...pdf} onMain={() => endAnchor('free')} split roaming jumpTo={jumpTo} linked={trSide} />
             </Suspense>
-          </div>
-          <div className="jump-back-bar anchor-bar">
-            <button type="button" className="jump-back-btn" onClick={() => endAnchor('held')} title={t('Close Anchor View and go on at the place held on the left')}>
-              <Glyph name="pin" size={14} />
-              {t('Back to where I was reading')}
-            </button>
-            <button type="button" className="jump-back-btn anchor-stay" onClick={() => endAnchor('free')} title={t('Close Anchor View and stay at the place on the right')} aria-label={t('Close Anchor View and stay at the place on the right')}>
-              <CloseIcon size={12} />
-            </button>
           </div>
         </>
       )}

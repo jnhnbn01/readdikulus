@@ -373,7 +373,7 @@ export function RankingView({
                 className={`dock-btn dock-icon-btn dock-refresh-btn${loading ? ' spinning' : ''}`}
                 disabled={loading}
                 onClick={() => void load(true)}
-                title={t('Check csrankings.org for new data')}
+                title={t('Refresh')}
                 aria-label={t('Check csrankings.org for new data')}
               >
                 <RefreshMiniIcon size={14} />
@@ -385,7 +385,7 @@ export function RankingView({
                 type="button"
                 className={`dock-ai-trigger${ask.messages.length > 0 ? ' has-chat' : ''}`}
                 onClick={() => ask.setOpen(true)}
-                title={t('Ask about this ranking…')}
+                title={t('Ask AI')}
                 aria-label={t('Ask about this ranking…')}
               >
                 <Logo id={modelLogoId} size={15} />

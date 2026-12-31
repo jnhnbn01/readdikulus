@@ -253,7 +253,7 @@ button.zotero-tag:hover { color: var(--accent); }
 .continue-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: calc(14px * var(--fz, 1)); font-weight: 500; line-height: 1.45; color: var(--text); }
 .continue-meta { display: flex; align-items: center; gap: 10px; font-size: var(--fs-1); color: var(--muted); font-variant-numeric: tabular-nums; }
 .continue-bar { flex: 1; min-width: 40px; height: 2px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
-.continue-bar > span { display: block; height: 100%; background: var(--accent); }
+.continue-bar > span { display: block; height: 100%; background: var(--read); }
 @media (max-width: 1020px) {
   .zotero-library-view { padding: 16px 28px 72px; }
   .zotero-items { margin-left: -24px; }

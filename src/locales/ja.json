@@ -1648,5 +1648,7 @@
   "Anchor View: read there, beside this place": "Anchor View: ここを固定して横でそこを読む",
   "Back to the paper this was opened from ({shortcut})": "開いた元の論文に戻る ({shortcut})",
   "Opening the paper in Split View…": "Split View で論文を開いています…",
-  "Reference": "参考文献"
+  "Reference": "参考文献",
+  "Side by side": "並べて",
+  "Printed size": "印刷サイズ"
 }

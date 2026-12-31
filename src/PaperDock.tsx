@@ -26,6 +26,7 @@ import type { SurveyState } from './useSurvey'
 import type { PaperView, TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
+import { type JobsShown, TranslationHover } from './TranslationJobs'
 import { DockCiteMenu, DockRefreshMenu } from './DockMenus'
 
 /** The ways to show a paper, as the dock lists them. */
@@ -54,6 +55,7 @@ export function PaperDock({
   opener,
   survey,
   pieces,
+  jobs,
 }: {
   notices: NoticesState
   tabs: TabsState
@@ -74,6 +76,8 @@ export function PaperDock({
   survey: SurveyState
   /** The paper whose popups are listed, and how to show a place in it. */
   pieces: { docId: string; onGoTo: (docId: string, from: string) => void }
+  /** The translations that are being made, told at the translation button. */
+  jobs: JobsShown
 }) {
   const { annSyncing } = notices
   const { askedForPdf, paperView, roadmap, setNoPdf, setPaperView, showPaper, view } = tabs
@@ -248,8 +252,8 @@ export function PaperDock({
           if (anchored) endAnchor('held')
           toggleSplit()
         }}
-        title={inSplit ? t('Close split view ({shortcut})', { shortcut: shortcut('\\') }) : t('Split view: compare two papers ({shortcut})', { shortcut: shortcut('\\') })}
-        aria-label={t('Toggle split view')}
+        title="Split View"
+        aria-label="Split View"
       >
         <SplitPaneIcon />
       </button>
@@ -264,7 +268,7 @@ export function PaperDock({
           if (inSplit) toggleSplit()
           startAnchor()
         }}
-        title={anchored ? t('Close Anchor View and go on at the place held on the left') : t('Anchor View: hold this place and look around the paper beside it')}
+        title="Anchor View"
         aria-label="Anchor View"
       >
         <Glyph name="anchorView" size={16} />
@@ -276,8 +280,8 @@ export function PaperDock({
       type="button"
       className={`dock-btn dock-icon-btn${piecesOpen ? ' active' : ''}`}
       aria-pressed={piecesOpen}
-      aria-label="Float View"
-      title={t('Float View: what you keep in sight of this paper')}
+      aria-label="Float View List"
+      title="Float View List"
       onClick={() => {
         setDockPop(null)
         setPiecesOpen(!piecesOpen)
@@ -293,7 +297,7 @@ export function PaperDock({
       className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${spinning ? ' spinning' : ''}${dockPop?.kind === 'more' ? ' active' : ''}${bibtexState === 'copied' || copiedCiteStyle ? ' copied' : ''}`}
       onClick={e => toggleDockPop('more', side, e.currentTarget)}
       aria-expanded={dockPop?.kind === 'more'}
-      title={`${t('More')}: ${refreshTitle} · ${t('Copy citation')}`}
+      title={t('More')}
       aria-label={t('More')}
     >
       {spinning ? <RefreshIcon size={14} /> : <Glyph name="more" size={16} />}
@@ -356,14 +360,16 @@ export function PaperDock({
               {pdfHere ? <span className="dock-pdf" ref={setPdfControls} /> : textHere ? textPens : null}
               {(pdfHere || textHere) && <span className="dock-sep" aria-hidden="true" />}
               {inPaper && (
+                <TranslationHover {...jobs}>
                 <button
                   type="button"
                   className="dock-btn dock-side-state"
                   onClick={side === 'left' ? cycleLeft : cycleRight}
-                  title={side === 'left' ? t('Left panel: Original → Translation → Easy') : t('Right panel: Original → Translation → Easy')}
+                  title={t('Translation')}
                 >
                   {stateLabel(state, side)}
                 </button>
+                </TranslationHover>
               )}
               {inPaper && moreButton}
               <button
@@ -378,7 +384,7 @@ export function PaperDock({
                     { id: secondary.doc.id, title: secondary.doc.title, authors: [], year: '', venue: '', doi: '', url: secondary.doc.source },
                   ])
                 }}
-                title={t('Compare both papers with AI')}
+                title={t('Compare')}
                 aria-label={t('Compare')}
               >
                 <CompareIcon size={16} />
@@ -388,36 +394,40 @@ export function PaperDock({
             <>
               <span className="dock-pdf" ref={setPdfControls} />
               <span className="dock-sep" aria-hidden="true" />
+              <TranslationHover {...jobs}>
               <button
                 type="button"
                 className={`dock-btn dock-icon-btn${trSide ? ' active' : ''}`}
                 aria-pressed={trSide}
                 aria-label={t('Translation')}
-                title={trSide ? t('Show only the PDF') : t('Show the translation beside the PDF')}
+                title={jobs.jobs.length ? undefined : t('Translation')}
                 onClick={toggleTranslationSide}
               >
                 <TranslateIcon size={16} />
               </button>
+              </TranslationHover>
               {moreButton}
             </>
           ) : inReader ? (
           <>
           {textPens}
           <span className="dock-sep" aria-hidden="true" />
+          <TranslationHover {...jobs}>
           <div className="cols-switch" role="group" aria-label={t('Columns')}>
             {(['en', 'both', 'tr'] as const).map(c => (
               <button
                 key={c}
                 aria-pressed={cols === c}
                 onClick={() => setCols(c)}
-                title={c === 'en' ? t('Show only the original') : c === 'tr' ? t('Show only the translation') : t('Show the original and the translation side by side')}
-                aria-label={c === 'both' ? t('Show the original and the translation side by side') : undefined}
+                title={c === 'en' ? t('Original') : c === 'both' ? t('Side by side') : jobs.jobs.length ? undefined : t('Translation')}
+                aria-label={c === 'both' ? t('Side by side') : undefined}
                 className={`${cols === c ? 'on' : ''}${c === 'both' ? ' icon' : ''}`}
               >
                 {c === 'en' ? 'EN' : c === 'tr' ? langCode : <BilingualIcon />}
               </button>
             ))}
           </div>
+          </TranslationHover>
           </>
           ) : null}
           <div className="progress dock-progress">
@@ -428,7 +438,7 @@ export function PaperDock({
                 className={`dock-easy-toggle${mode === 'easy' ? ' on' : ''}`}
                 aria-pressed={mode === 'easy'}
                 onClick={() => void open(doc.id, false, mode === 'easy' ? 'plain' : 'easy', true)}
-                title={mode === 'easy' ? t('Faithful translation') : t('Easy explanation with hard terms in plain words')}
+                title={t('Easy')}
               >
                 {t('Easy')}
               </button>
@@ -443,7 +453,6 @@ export function PaperDock({
               ) : status?.outdated ? (
                 <StartMenu
                   label={t('Retranslate in the new style')}
-                  title={t('Translates again from the start in a more readable style. The current translation stays until it finishes')}
                   onPick={m => void (m === 'plain' ? open(doc.id, 'redo', 'plain') : open(doc.id, true, 'easy'))}
                 />
               ) : null
@@ -456,7 +465,7 @@ export function PaperDock({
                   className={`dock-btn dock-icon-btn dock-refresh-btn dock-pop-trigger${spinning ? ' spinning' : ''}${dockPop?.kind === 'refresh' ? ' active' : ''}`}
                   onClick={e => handleRefreshClick(side, e.currentTarget)}
                   aria-expanded={hasRefreshMenu ? dockPop?.kind === 'refresh' : undefined}
-                  title={refreshTitle}
+                  title={t('Refresh')}
                   aria-label={refreshTitle}
                 >
                   <RefreshIcon size={14} />
@@ -482,7 +491,7 @@ export function PaperDock({
                 setDockPop(null)
                 assistant.setOpen(true)
               }}
-              title={inSplit ? t('Ask about both papers') : t('Ask or summarize this paper')}
+              title={t('Ask AI')}
               aria-label={inSplit ? t('Ask about both papers') : t('Ask or summarize this paper')}
             >
               <Logo id={activeLogo} size={15} />

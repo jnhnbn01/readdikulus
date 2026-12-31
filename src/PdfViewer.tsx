@@ -56,7 +56,7 @@ import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders,
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, sectionName } from './position'
 import { dropTrail, goToOrigin, leave, rest, step, useTrail, visited, type Spot } from './trail'
-import { TrailBar, trailKey } from './TrailBar'
+import { TrailBack, trailKey, TrailOn } from './TrailBar'
 import { buildToc, EdgeToc, FigureLightbox } from './Reader'
 import { AUTHOR_CITE, buildReferenceIndex, resolveGroundedCitation } from './references'
 import { useBookmarks } from './useBookmarks'
@@ -213,6 +213,7 @@ export function PdfViewer({
   held = false,
   roaming = false,
   onBeside,
+  onMain,
   anchor,
   sharedTool,
   reloadKey,
@@ -248,6 +249,8 @@ export function PdfViewer({
   roaming?: boolean
   /** Shows a place on the other side of Anchor View, which opens if it isn't. */
   onBeside?: (jump: string) => void
+  /** Anchor View: this side becomes the main view, and the other one closes. */
+  onMain?: () => void
   anchor?: AnchorLink
   /** The marking tool in hand, when both sides of Anchor View are to have the same one. */
   sharedTool?: { tool: PdfTool | null; set: (tool: PdfTool | null) => void }
@@ -2211,10 +2214,16 @@ export function PdfViewer({
             >
               {Math.round(scale * 100)}%
             </button>
+            {onMain && (
+              <button type="button" className="pdf-main-btn" onClick={onMain} title="Main View" aria-label="Main View">
+                <Glyph name="fit" size={15} />
+              </button>
+            )}
           </div>
         )}
         {ready && !held && (
           <div className="pdf-hud" ref={hud}>
+            <TrailBack docId={roaming ? null : doc.id} trail={trail} onStep={goAlong} />
             <span className="pdf-pages">
               <input
                 key={pageLabel}
@@ -2231,36 +2240,26 @@ export function PdfViewer({
               />
               <span>/ {lastPage}</span>
             </span>
-            {/* While reading, only the page. The rest is there when pointed at, and for a moment when the zoom changes. */}
+            <TrailOn trail={trail} onStep={goAlong} />
+            {/* While reading, only the page. The rest is there when pointed at; a zoom that changes is told for a moment. */}
             <span className="pdf-hud-more">
-              <span className="pdf-hud-tools">
-                <span className="pdf-hud-sep" aria-hidden="true" />
-                <span className="pdf-zoom" role="group" aria-label={t('Zoom')}>
-                  <button type="button" className="pdf-zoom-value" onClick={() => applyZoom('page-width')} title={t('Fit width')}>
-                    {Math.round(scale * 100)}%
-                  </button>
-                  <span className="pdf-zoom-steps">
-                    <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
-                      <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 4.5 5 1.5l3 3" /></svg>
-                    </button>
-                    <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
-                      <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M2 1.5 5 4.5l3-3" /></svg>
-                    </button>
-                  </span>
-                  <button
-                    type="button"
-                    className={`pdf-print${zoomShown === 'print' ? ' on' : ''}`}
-                    aria-pressed={zoomShown === 'print'}
-                    onClick={() => applyZoom(zoomShown === 'print' ? 'auto' : 'print')}
-                    title={t('As large as the printed page')}
-                    aria-label={t('As large as the printed page')}
-                  >
-                    1:1
-                  </button>
-                </span>
+              <span className="pdf-hud-tools" role="group" aria-label={t('Zoom')}>
+                <span className="dock-sep" aria-hidden="true" />
+                <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.600 8h8.800" /></svg>
+                </button>
+                <button type="button" className="pdf-zoom-value" onClick={() => applyZoom('page-width')} title={t('Fit width')}>
+                  {Math.round(scale * 100)}%
+                </button>
+                <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
+                  <Glyph name="plus" size={14} />
+                </button>
+                <button type="button" className={`pdf-print${zoomShown === 'print' ? ' on' : ''}`} aria-pressed={zoomShown === 'print'} onClick={() => applyZoom(zoomShown === 'print' ? 'auto' : 'print')} title={t('Printed size')} aria-label={t('As large as the printed page')}>
+                  1:1
+                </button>
                 {!split && (
                   <>
-                    <span className="pdf-hud-sep" aria-hidden="true" />
+                    <span className="dock-sep" aria-hidden="true" />
                     {/* Each shows how it is now, and changes to the other. */}
                     <button type="button" className="pdf-spread" onClick={toggleSpread} title={spread ? t('One page wide') : t('Show two pages side by side')} aria-label={spread ? t('One page wide') : t('Show two pages side by side')}>
                       {spread ? <TwoPagesIcon /> : <Glyph name="onePage" size={16} />}
@@ -2272,6 +2271,11 @@ export function PdfViewer({
                 )}
               </span>
             </span>
+            {onMain && (
+              <button type="button" className="pdf-main-btn" onClick={onMain} title="Main View" aria-label="Main View">
+                <Glyph name="fit" size={15} />
+              </button>
+            )}
           </div>
         )}
         {!ready && !error && (
@@ -2297,7 +2301,6 @@ export function PdfViewer({
           </div>
         )}
         {ready && finding && <PdfFind bus={ready.bus} focus={findFocus} onClose={() => setFinding(false)} />}
-        {!held && <TrailBar docId={roaming ? null : doc.id} trail={trail} onStep={goAlong} className={roaming ? 'roaming' : ''} />}
       </div>
 
       {ready && <GlossaryTerms key={`${doc.id}:${reloadKey}`} root={container} docId={doc.id} lang={lang} layoutKey={ready} scope=".textLayer" />}

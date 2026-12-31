@@ -10,40 +10,58 @@
 .pdf-stage { position: relative; flex: 1; min-height: 0; }
 .pdf-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; outline: none; }
 .pdfViewer .page:focus, .pdfViewer .page:focus-visible { outline: none; }
-.pdf-progress { position: absolute; inset: 0 0 auto; z-index: 9; height: 2px; background: var(--accent); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
+.pdf-progress { position: absolute; inset: 0 0 auto; z-index: 9; height: 3px; background: var(--read); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
+/* What is left of the way. */
+.pdf-stage::before { content: ''; position: absolute; inset: 0 0 auto; z-index: 9; height: 3px; background: color-mix(in srgb, var(--read) 16%, transparent); pointer-events: none; }
 
-/* Page and zoom, at the top left of the PDF. As see-through as the dock (Settings), and blurred for the same reason. */
-.pdf-hud { position: absolute; top: 8px; left: 16px; z-index: 8; display: flex; align-items: center; gap: 2px; padding: 2px 3px 2px 8px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); color: var(--muted); }
+/* The page counter at the top left: a small dock, made like the big one. Back and forward are arrows beside the page. */
+.pdf-hud {
+  position: absolute; top: 10px; left: 12px; z-index: 8; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 4px;
+  border-radius: 999px; background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-2); color: var(--muted); animation: dock-in .18s ease-out;
+}
 :root.glass .pdf-hud { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
 /* Clear of the window buttons, which lie over the page in focus mode. */
 :root.mac .app.zen .pdf-hud { left: 84px; }
-/* The rest of it folds away while reading. */
-.pdf-hud { padding-right: 8px; }
-.pdf-hud-more { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .2s cubic-bezier(.22, 1, .36, 1), opacity .14s ease; }
-.pdf-hud-tools { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
-.pdf-hud:is(:hover, :focus-within, .zooming) .pdf-hud-more { grid-template-columns: 1fr; opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .pdf-hud-more { transition: none; } }
-.pdf-hud-sep { flex: none; width: 1px; height: 12px; margin: 0 2px 0 5px; background: var(--line-2); }
-.dock-pdf { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--muted); }
-.dock-pdf:empty, .dock-pdf:empty + .dock-sep { display: none; }
-.pdf-pages { flex: none; display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
-.pdf-pages input { box-sizing: content-box; height: 22px; padding: 0 2px 0 0; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-weight: 500; color: var(--text); text-align: right; outline: none; }
+.pdf-hud button {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: none;
+  font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); transition: background .14s ease, color .14s ease;
+}
+.pdf-hud button:hover { background: var(--hover); color: var(--text); }
+.pdf-hud button.on { background: var(--press); color: var(--text); }
+.pdf-hud .pdf-zoom-value { min-width: 46px; }
+.pdf-hud .pdf-print { min-width: 32px; }
+.pdf-spread svg { width: 16px; height: 14px; }
+.pdf-pages { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; font-variant-numeric: tabular-nums; }
+.pdf-pages input { box-sizing: content-box; height: 22px; padding: 0 3px 0 0; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-weight: 500; color: var(--text); text-align: right; outline: none; }
 .pdf-pages input:hover { background: var(--hover); }
 .pdf-pages input:focus { background: var(--hover); box-shadow: var(--ring); }
-.pdf-zoom { flex: none; display: inline-flex; align-items: center; }
-.pdf-zoom button { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: none; font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); }
-.pdf-zoom button:hover { background: var(--hover); color: var(--text); }
-.pdf-zoom .pdf-zoom-value { min-width: 34px; padding: 0 1px 0 4px; }
-.pdf-zoom-steps { display: inline-flex; flex-direction: column; margin-right: 3px; }
-.pdf-zoom .pdf-zoom-steps button { min-width: 16px; width: 16px; height: 11px; border-radius: 3px; color: var(--muted); }
-.pdf-zoom .pdf-zoom-steps button:hover { color: var(--text); }
-.pdf-zoom-steps svg { width: 9px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.pdf-zoom .pdf-print { min-width: 28px; }
-.pdf-zoom .pdf-print.on { background: var(--press); color: var(--text); }
-.pdf-spread { flex: none; display: grid; place-items: center; width: 26px; height: 22px; margin-left: -2px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--text-2); }
-.pdf-spread svg { width: 15px; height: 13px; }
-.pdf-spread:hover { background: var(--hover); color: var(--text); }
-.pdf-spread.on { background: var(--press); color: var(--text); }
+/* An arrow sits in the round end of the bar, and the page moves close to it. */
+.trail-btn + .pdf-pages { padding-left: 3px; }
+.pdf-pages:has(+ .trail-btn) { padding-right: 3px; }
+.pdf-hud .trail-btn { color: var(--accent); }
+.pdf-hud .trail-btn:hover { background: var(--accent-soft); color: var(--accent); }
+.trail-name { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .3s cubic-bezier(.22, 1, .36, 1), opacity .16s ease; }
+.trail-name > span { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-hud .trail-btn.named { background: var(--accent-soft); }
+.trail-btn.named .trail-name { grid-template-columns: 1fr; opacity: 1; }
+.trail-btn.named .trail-name > span { padding-right: 11px; }
+.trail-btn > svg { flex: none; margin: 0 7px; }
+/* The rest of it opens when pointed at. It waits a little before it closes, so that a slip of the pointer doesn't. */
+.pdf-hud-more { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .28s cubic-bezier(.22, 1, .36, 1) .22s, opacity .16s ease .22s; }
+.pdf-hud-tools { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.pdf-hud-tools > .dock-sep:first-child { margin-left: 0; }
+.pdf-hud:hover .pdf-hud-more, .pdf-hud.zooming .pdf-hud-more { grid-template-columns: 1fr; opacity: 1; transition-delay: 0s; }
+.pdf-hud:has(:focus-visible) .pdf-hud-more { grid-template-columns: 1fr; opacity: 1; transition-delay: 0s; }
+/* Only the zoom, when it is that which changed. */
+.pdf-hud.zooming:not(:hover) .pdf-hud-tools > :not(.pdf-zoom-value) { display: none; }
+@media (prefers-reduced-motion: reduce) { .pdf-hud, .pdf-hud-more, .trail-name { transition: none; animation: none; } }
+/* The text has no pages: the arrows alone, in the margin at its left. */
+.trail-bar { position: sticky; top: 10px; z-index: 24; height: 0; }
+.trail-bar[hidden] { display: none; }
+.trail-bar .pdf-hud { top: 0; left: -44px; }
+.in-split-pane .trail-bar .pdf-hud { left: -22px; }
+.dock-pdf { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--muted); }
+.dock-pdf:empty, .dock-pdf:empty + .dock-sep { display: none; }
 
 .pdf-viewer-state { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; font-size: var(--fs-3); color: var(--muted); text-align: center; background: var(--side); }
 
@@ -162,7 +180,6 @@
 .pdf-block-tools { position: fixed; z-index: 12; transform: translateX(-100%); }
 .pdf-block-tools .block-copy { position: static; opacity: 1; pointer-events: auto; transform: none; box-shadow: var(--shadow-1); }
 .pdf-find { position: absolute; top: 42px; right: 16px; left: auto; height: auto; z-index: 14; }
-.pdf-stage .jump-back-bar { position: absolute; left: 0; right: 0; bottom: 78px; }
 .hp-crop { display: grid; place-items: center; min-height: 80px; padding: 8px; overflow: auto; background: #fff; }
 .hp-crop img { display: block; max-width: 100%; height: auto; }
 
@@ -193,11 +210,9 @@
 .anchor-stage.on > .split-left-col::after { content: ''; position: absolute; inset: 0; z-index: 10; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
 .pdf-scroll.held { cursor: grab; }
 .pdf-scroll.held.dragged { cursor: grabbing; }
-.pdf-held-zoom { height: 20px; padding: 0 6px; border: 0; border-radius: 999px; background: var(--accent-soft); font-size: var(--fs-1); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
-.pdf-hud.pdf-held { gap: 5px; padding: 4px 11px 4px 8px; font-weight: 600; color: var(--accent); }
-.jump-back-bar.anchor-bar { position: absolute; left: 0; right: 0; bottom: 78px; gap: 6px; }
-.jump-back-btn.anchor-stay { justify-content: center; width: 32px; padding: 0; }
-.pdf-stage .jump-back-bar.roaming { bottom: 120px; }
+.pdf-hud.pdf-held { font-weight: 600; color: var(--accent); }
+.pdf-held > svg { margin-left: 8px; }
+.pdf-held > .pdf-held-zoom { min-width: 46px; }
 
 /* A piece of the paper in a window of its own. */
 .piece-window { --piece-bar: 32px; display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--paper); }

@@ -1787,6 +1787,7 @@ export const Reader = memo(function Reader({
           setSplit(0.5)
         }}
       />}
+      {pane !== 'side' && <TrailBar docId={doc.id} trail={trail} onStep={goAlong} />}
       <div className="cols-head">
         <span className="en">{t('Original')}</span>
         {cols === 'both' && onSwap && (
@@ -1829,7 +1830,6 @@ export const Reader = memo(function Reader({
         </Fragment>
         )
       })}
-      {pane !== 'side' && <TrailBar docId={doc.id} trail={trail} onStep={goAlong} />}
       {pane === 'single' && (
         <EdgeToc
           rootRef={root}

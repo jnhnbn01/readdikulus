@@ -579,8 +579,6 @@ table.img-grid-table td.has-img { padding: 4px; }
 .ann-edit { margin-top: 7px; display: flex; flex-direction: column; gap: 6px; }
 .ann-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 
-/* Top-right anchored floating translation progress popup */
-
 :root.mac,
 :root.mac body,
 :root.mac #root {
@@ -791,49 +789,6 @@ table.img-grid-table td.has-img { padding: 4px; }
 .reader .ref-block,
 .reader .equation {
   contain: layout style;
-}
-/* Floating return button activated after jumping via an in-paper citation or cross-reference link */
-.jump-back-bar {
-  position: sticky;
-  bottom: 70px;
-  z-index: 24;
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  height: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-.jump-back-btn {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 13px 0 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line-2));
-  background: var(--paper);
-  color: var(--accent);
-  font-size: var(--fs-3);
-  font-weight: 600;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-  animation: jump-back-in .16s ease-out;
-  transition: background .14s ease, border-color .14s ease, color .14s ease, transform .14s ease;
-}
-.jump-back-btn:hover {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
-  transform: translateY(-1px);
-}
-.jump-back-bar { gap: 6px; }
-.jump-back-name { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jump-on-btn { justify-content: center; width: 32px; padding: 0; }
-@keyframes jump-back-in {
-  from { opacity: 0; transform: translateY(6px) scale(.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .ref-entry { display: block; border-radius: var(--r-1); }
 .ref-entry + .ref-entry { margin-top: 6px; }
