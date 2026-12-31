@@ -60,9 +60,9 @@ export function PaperStage({
 }) {
   const { askedForPdf, paperView, roadmap, setNoPdf, setPaperView } = tabs
   const { lang, langName } = language
-  const { clearJump, doc, docResources, jumpTo, mode, onReaderProgress, pdfReload, setActiveBlock, status, tr } = paper
+  const { clearJump, doc, docResources, jumpTo, mode, onReaderProgress, pdfReload, setActiveBlock, setJumpTo, status, tr } = paper
   const { cols, swapped, tocDepth, toggleSwap, zoom } = textLook
-  const { anchorLink, anchorTool, anchored, endAnchor, inSplit, resizeSplitCenter, setAnchorTool, setSplitPct, splitPct, splitStageRef } = split
+  const { anchorLink, anchorTool, anchored, endAnchor, inSplit, resizeSplitCenter, setAnchorTool, setSplitPct, splitPct, splitStageRef, startAnchor } = split
   const margins = useMarginNotes()
   const { cutSlot, pdfControls, trSide } = sides
   const { annotations, createAnnotation, deleteAnnotation, openAnnotation, updateAnnotation } = marks
@@ -92,6 +92,11 @@ export function PaperStage({
       if (!askedForPdf.current.has(doc.id)) setNoPdf(prev => new Set(prev).add(doc.id))
     },
     onReadText: () => setPaperView('reader'),
+  }
+
+  const besideHere = (jump: string) => {
+    if (!anchored) startAnchor()
+    setJumpTo(prev => ({ id: jump, seq: (prev?.seq ?? 0) + 1 }))
   }
 
   return inSplit ? (
@@ -132,7 +137,7 @@ export function PaperStage({
     <div className={`anchor-stage${anchored ? ' on' : ''}`} ref={anchored ? splitStageRef : undefined} style={{ '--split-pct': `${splitPct}%` } as React.CSSProperties}>
       <div className="anchor-pane split-left-col">
         <Suspense fallback={null}>
-          <PdfViewer {...pdf} held={anchored} jumpTo={anchored ? null : jumpTo} linked={!anchored && trSide} />
+          <PdfViewer {...pdf} onBeside={besideHere} held={anchored} jumpTo={anchored ? null : jumpTo} linked={!anchored && trSide} />
         </Suspense>
       </div>
       {anchored && (

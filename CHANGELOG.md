@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.5.1
+- **From a Preview On**: the card over a link now leads further. Keep the figure or the cited paper in sight in Float View, read there beside your place in Anchor View, or click the link to go there.
+- **Cited Papers in Split View**: open a reference beside the paper you are reading. One that is in your library opens from there, also when it is not on arXiv. "Open in a new tab" goes to the paper at once, and ⌘[ leads back to the one it was opened from.
+- **Float View**: the new name of Popups. It holds cited papers too, and each window has a button to read on beside your place.
+- **Fixed, Previews That Did Not Show**: in the text view most links to figures, tables, equations and sections of papers from arXiv had no preview. Citations by name, such as "Guo et al. (2024)", have one now, and so do references like "(Sec. 4.1)" and figures that only the PDF has.
+- **Fixed, Wrong or Missing Reference Cards**: in the PDF some citations showed a strip of the page, or the card of the paper next to it in the list. They are now told by the words printed there.
+- **Fixed, Anchor View near the End of a Page**: the held page moved down when it was held close to its end. It now stays at the line you were reading.
+
 ## 1.5.5
 - **Back to Just Where You Were**: after a link, a heading or a reference, the way back brings the page back as it was, with its zoom and its place sideways, also after switching tabs. The button names the section it leads to.
 - **Back and Forward**: ⌘[ goes back one step at a time and ⌘] forward again, in the PDF and in the text alike. Jumps from the outline and to key sentences in the PDF can be undone too.

@@ -49,10 +49,10 @@ struct Kept {
 }
 
 impl Kept {
-    /// Whether it is the same figure, or the same part of a page, as `piece`.
+    /// Whether it is the same figure, the same part of a page, or the same cited paper, as `piece`.
     fn is(&self, piece: &Value) -> bool {
         let same = |key: &str| self.piece[key] == piece[key];
-        same("block") && if piece["block"].is_null() { same("spot") } else { same("label") }
+        same("block") && if piece["block"].is_null() { same("spot") && same("ref") } else { same("label") }
     }
 }
 
@@ -559,6 +559,15 @@ pub fn go_to(piece: &WebviewWindow, from: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cited_papers_are_told_apart() {
+        let cited = |n: u64| serde_json::json!({ "docId": "p", "label": format!("[{n}]"), "ref": { "num": n, "text": format!("entry {n}") } });
+        let place = Place { x: 0.0, y: 0.0, width: 1.0, height: 1.0 };
+        let kept = Kept { id: 1, rank: 1, piece: cited(3), place, on_top: true, folded: false };
+        assert!(kept.is(&cited(3)) && !kept.is(&cited(4)));
+        assert!(!kept.is(&serde_json::json!({ "docId": "p", "label": "Page 1", "spot": { "pageIndex": 0, "rect": [0, 0, 1, 1] } })));
+    }
 
     #[test]
     fn windows_open_on_the_screen() {

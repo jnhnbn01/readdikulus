@@ -25,6 +25,8 @@ export type ReferenceIndex = {
   byEquation: Map<string, number>
   maxNum: number
   resolveBibKey: (key: string) => number | null
+  /** The entry of "Guo et al., 2024a"; null when there is none, or it could be several. */
+  byAuthor: (name: string, year: string) => number | null
 }
 
 const REF_HEADING =
@@ -467,10 +469,25 @@ function indexReferences(doc: Doc): ReferenceIndex {
     return resolved
   }
 
+  const authorCache = new Map<string, number | null>()
+  const byAuthor = (name: string, year: string): number | null => {
+    const key = `${name}|${year}`
+    const had = authorCache.get(key)
+    if (had !== undefined) return had
+    const plain = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    const surname = new RegExp(`(?<![\\p{L}-])${plain(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}-])`, 'u')
+    // The first author stands at the start of the entry.
+    const all = entriesList.filter(e => e.years.has(year.slice(0, 4)) || e.body.includes(year)).filter(e => surname.test(plain(e.body.slice(0, 48))))
+    const lettered = year.length > 4 ? all.filter(e => e.body.includes(year)) : []
+    const found = lettered.length === 1 ? lettered[0]! : all.length === 1 ? all[0]! : null
+    authorCache.set(key, found?.num ?? null)
+    return found?.num ?? null
+  }
+
   let maxNum = 0
   for (const n of byNum.keys()) if (n > maxNum) maxNum = n
 
-  return { byNum, byBlockIndex, byFigure, byTable, bySection, byEquation, maxNum, resolveBibKey }
+  return { byNum, byBlockIndex, byFigure, byTable, bySection, byEquation, maxNum, resolveBibKey, byAuthor }
 }
 
 function makeCiteLink(num: number): string {
@@ -564,6 +581,9 @@ const EQ_HINT = /eq|식/i
 const ANY_LINKABLE_HINT = /[\[\(]|\\cite|(?:19|20)\d{2}|fig|tab|sec|app|eq|§|그림|표|절|부록|식/i
 const MAX_LINK_CACHE = 4000
 const linkHtmlCache = new WeakMap<ReferenceIndex, Map<string, string>>()
+
+/** "Guo et al. (2024)", "Ha & Schmidhuber, 2018a": the surname and the year. */
+export const AUTHOR_CITE = /(?<![\p{L}-])(\p{Lu}[\p{L}'’-]{1,24})(?:\s+et\s+al\.?|\s+(?:and|&|&amp;)\s+\p{Lu}[\p{L}'’-]+)?,?\s*\(?((?:19|20)\d{2}[a-z]?)\)?(?![\p{L}\d])/gu
 
 function linkCrossRefsInText(text: string, idx: ReferenceIndex): string {
   let s = text
@@ -690,6 +710,12 @@ export function linkCitationsInHtml(html: string, idx: ReferenceIndex): string {
             const n = idx.resolveBibKey(key)
             return n !== null ? `[${makeCiteLink(n)}]` : full
           })
+          // Citations by name, where the paper has no links of its own.
+          if (!linked.includes('<a'))
+            linked = linked.replace(AUTHOR_CITE, (full, name: string, year: string) => {
+              const n = idx.byAuthor(name, year)
+              return n !== null ? `<a class="cite-link" href="#ref-${n}" data-ref="${n}">${full}</a>` : full
+            })
         }
       }
       if (hasCrossRefs) {

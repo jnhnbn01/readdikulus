@@ -59,10 +59,13 @@ export function useSplitView({
   useEffect(() => {
     if (anchorId && !anchored) setAnchorId(null)
   }, [anchorId, anchored])
-  const startAnchor = useCallback(() => {
-    setAnchorTool(null)
-    setAnchorId(doc?.id ?? null)
-  }, [doc?.id])
+  const startAnchor = useCallback(
+    (docId?: string) => {
+      setAnchorTool(null)
+      setAnchorId(docId ?? doc?.id ?? null)
+    },
+    [doc?.id]
+  )
   /** One view again: at the place that was held, or where the free side is now. */
   const endAnchor = useCallback(
     (at: 'held' | 'free') => {

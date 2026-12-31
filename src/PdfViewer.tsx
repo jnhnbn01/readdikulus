@@ -8,11 +8,13 @@ import { matchAnnotationsToDoc } from './Annotations'
 import { keepBoxColor, ZOTERO_COLORS } from './markColors'
 import { MarkTools } from './MarkTools'
 import { pageWheel } from './pageWheel'
-import { BlockCopy, blockTools, webFigures } from './BlockCopy'
+import { BlockCopy, blockTools, holdBlock, webFigures } from './BlockCopy'
+import type { Piece } from './appWindow'
 import { stripFormatting } from './bookmarks'
 import { GlossaryTerms } from './GlossaryTerms'
 import { Glyph } from './Glyph'
-import { PreviewCard, refText, usePreviewTimers, type Preview } from './HoverPreview'
+import { PreviewCard, refPiece, refText, usePreviewTimers, type Preview } from './HoverPreview'
+import { entryAt, type PrintedEntry, type TextBit } from './pdfRefs'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
 import { cropPage, trimToInk } from './pdfCrop'
@@ -27,6 +29,8 @@ import {
   buildPdfIndex,
   cleanPdfText,
   firstSentenceBelow,
+  floatName,
+  floatNamed,
   inside,
   mergeLines,
   passageAt,
@@ -51,10 +55,10 @@ import { dropKept, forgetPages, keepPages, showKept } from './pdfBefore'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, sectionName } from './position'
-import { dropTrail, leave, rest, step, useTrail, visited, type Spot } from './trail'
+import { dropTrail, goToOrigin, leave, rest, step, useTrail, visited, type Spot } from './trail'
 import { TrailBar, trailKey } from './TrailBar'
 import { buildToc, EdgeToc, FigureLightbox } from './Reader'
-import { buildReferenceIndex, resolveGroundedCitation } from './references'
+import { AUTHOR_CITE, buildReferenceIndex, resolveGroundedCitation } from './references'
 import { useBookmarks } from './useBookmarks'
 
 /** The parts of pdf.js's page view this file uses; its own types leave it as `any`. */
@@ -78,7 +82,7 @@ type Leap = { pageIndex: number; rect: Rect; how: 'top' | 'center'; marks?: PdfP
  */
 export type AnchorLink = { place: Place | null; leap: ((to: Leap) => void) | null; here: (() => Place | null) | null }
 /** Something under the pointer that leads elsewhere in the paper. */
-type RefHit = { id: string; label: string; rect: DOMRect; target: LinkTarget; dest?: { pageIndex: number; x: number | null; y: number | null } }
+type RefHit = { id: string; label: string; rect: DOMRect; target: LinkTarget; dest?: { pageIndex: number; x: number | null; y: number | null }; /** A cited paper as the PDF prints it, that the text's bibliography doesn't have. */ printed?: PrintedEntry }
 
 const SCALE_KEY = 'readdikulus.pdfScale'
 const SPREAD_KEY = 'readdikulus.pdfSpread'
@@ -208,6 +212,7 @@ export function PdfViewer({
   margins = false,
   held = false,
   roaming = false,
+  onBeside,
   anchor,
   sharedTool,
   reloadKey,
@@ -241,6 +246,8 @@ export function PdfViewer({
   held?: boolean
   /** Anchor View: the free side. Where it goes isn't where the paper was left. */
   roaming?: boolean
+  /** Shows a place on the other side of Anchor View, which opens if it isn't. */
+  onBeside?: (jump: string) => void
   anchor?: AnchorLink
   /** The marking tool in hand, when both sides of Anchor View are to have the same one. */
   sharedTool?: { tool: PdfTool | null; set: (tool: PdfTool | null) => void }
@@ -879,6 +886,7 @@ export function PdfViewer({
       const first = spans?.[0]
       return first ? { pageIndex: first.pageIndex, rect: first.rects[0]!, spans: spans! } : null
     }
+    if (target.float) return { ...target.float, spans: [{ pageIndex: target.float.pageIndex, rects: [target.float.rect] }] }
     if (target.block === undefined) return null
     const spot = blockSpot(idx, docRef.current, target.block)
     return spot && { ...spot, spans: [{ pageIndex: spot.pageIndex, rects: [spot.rect] }] }
@@ -911,11 +919,32 @@ export function PdfViewer({
     if (kind === 'FitR') return { pageIndex, x: n(2), y: n(5), name }
     return { pageIndex, x: null, y: null, name }
   }, [])
+  const pageTexts = useRef(new Map<number, Promise<TextBit[]>>())
+  useEffect(() => pageTexts.current.clear(), [ready])
+  /** What a place in the PDF is. Which paper is cited is told by the words that stand there, not only by what is near. */
+  const targetOf = useCallback(
+    async (to: { pageIndex: number; x: number | null; y: number | null; name: string | null }): Promise<{ target: LinkTarget; printed?: PrintedEntry }> => {
+      const target = indexRef.current ? targetAt(indexRef.current, docRef.current, to.pageIndex, to.x, to.y, to.name) : {}
+      const pdf = engine.current?.pdf
+      if (!pdf || to.y === null || (target.ref === undefined && !/^(cite|bib)/i.test(to.name ?? ''))) return { target }
+      let text = pageTexts.current.get(to.pageIndex)
+      if (!text) {
+        text = pdf.getPage(to.pageIndex + 1).then(async p => (await p.getTextContent()).items.filter((x): x is typeof x & TextBit => 'str' in x))
+        pageTexts.current.set(to.pageIndex, text)
+      }
+      const entry = entryAt(await text, to.x, to.y, buildReferenceIndex(docRef.current), target.ref)
+      if (!entry) return { target }
+      return entry.num === null ? { target: {}, printed: entry } : { target: { ref: entry.num }, printed: entry }
+    },
+    []
+  )
   const follow = useCallback(
     async (dest: unknown) => {
       const to = await resolveDest(dest).catch(() => null)
       if (!to) return
-      const target = indexRef.current ? targetAt(indexRef.current, docRef.current, to.pageIndex, to.x, to.y, to.name) : {}
+      const { target, printed } = await targetOf(to)
+      // Where it is printed is surer than where it was matched.
+      if (printed) return leap(to.pageIndex, printed.rect, 'center', [{ pageIndex: to.pageIndex, rects: [printed.rect] }])
       const spot = spotOf(target)
       if (spot && spot.pageIndex === to.pageIndex) return leap(spot.pageIndex, spot.rect, spot.rect[3] - spot.rect[1] > 200 ? 'top' : 'center', spot.spans)
       const p = engine.current?.pages[to.pageIndex]
@@ -923,7 +952,7 @@ export function PdfViewer({
       const x = to.x ?? p?.left ?? 0
       leap(to.pageIndex, [x, y - 12, x + 1, y], 'top', to.y === null ? undefined : [{ pageIndex: to.pageIndex, rects: [[x, y - 12, Math.max(x + 60, (p?.left ?? 0) + (p?.width ?? 200) * 0.45), y]] }])
     },
-    [leap, resolveDest, spotOf]
+    [leap, resolveDest, spotOf, targetOf]
   )
   const followRef = useRef(follow)
   followRef.current = follow
@@ -1161,8 +1190,9 @@ export function PdfViewer({
   }, [ready, index, doc.id, jumpTo, roaming, scrollTo, putSpot, trailOf])
 
   // Jumps asked for elsewhere: an annotation, `sentence:12:0`, `block:34` or `ref:Table 2`.
+  const [placedFree, setPlacedFree] = useState(false)
   useEffect(() => {
-    if (!jumpTo || !ready) return
+    if (!jumpTo || !ready || (roaming && !placedFree)) return
     const [kind, ...rest] = jumpTo.id.split(':')
     const arg = rest.join(':')
     // A part of a page: `area:3:72,400,300,520`.
@@ -1199,10 +1229,12 @@ export function PdfViewer({
       let spot = spotOf(target)
       // A block that isn't matched: the next one that is.
       for (let b = (target.block ?? doc.blocks.length) + 1; !spot && b < doc.blocks.length; b++) spot = spotOf({ block: b })
+      // An entry that isn't, either: the one beside it in the list.
+      for (let d = 1; !spot && target.ref !== undefined && d < 6; d++) spot = spotOf({ ref: target.ref - d }) ?? spotOf({ ref: target.ref + d })
       if (spot) leap(spot.pageIndex, spot.rect, kind === 'block' ? 'top' : 'center', spot.spans)
     }
     onJumped()
-  }, [jumpTo, ready, index, placed, doc.blocks.length, refIndex, jumpToSentence, leap, onJumped, spotOf])
+  }, [jumpTo, ready, roaming, placedFree, index, placed, doc.blocks.length, refIndex, jumpToSentence, leap, onJumped, spotOf])
 
   // ---- Scrolling ----
   /** Until then, scrolling comes from the panel and must not send it anywhere. */
@@ -1554,11 +1586,22 @@ export function PdfViewer({
       if (anchor) anchor.place = place
       if (pdfInUse.view === el) pdfInUse.view = null
       look(sizeOf(scale), false)
-      if (place) putAt(place)
+      if (place) {
+        putAt(place)
+        // Alone, a page can't be scrolled past its end: read near there, it would come down. Room below keeps the line.
+        const at = toScreen(place.pageIndex, [0, place.y, 1, place.y])
+        const short = at ? at.top - el.getBoundingClientRect().top : 0
+        const inner = el.querySelector<HTMLElement>('.pdfViewer')
+        if (short > 1 && inner) {
+          inner.style.paddingBottom = `${parseFloat(getComputedStyle(inner).paddingBottom) + Math.ceil(short)}px`
+          putAt(place)
+        }
+      }
       el.scrollLeft = before.current.spread ? 0 : left
     } else {
       const { zoom = 'auto', spread: two = false, place: from = null, left = 0, scale: was = 1 } = before.current ?? {}
       before.current = null
+      el.querySelector<HTMLElement>('.pdfViewer')?.style.removeProperty('padding-bottom')
       look(zoom, two)
       const to = anchor?.place ?? from
       if (to) putAt(to)
@@ -1569,11 +1612,12 @@ export function PdfViewer({
       el.dispatchEvent(new Event('scroll'))
     }
     paintAllMemos()
-  }, [held, anchor, applyZoom, here, paintAllMemos, previews, putAt, spotAt, trailOf])
+  }, [held, anchor, applyZoom, here, paintAllMemos, previews, putAt, spotAt, toScreen, trailOf])
   // Free: starts where the other side is held, and goes where that one leads.
   useEffect(() => {
     if (!roaming || !ready || !anchor) return
     if (anchor.place) putAt(anchor.place)
+    setPlacedFree(true)
     const mine = (to: Leap) => leap(to.pageIndex, to.rect, to.how, to.marks)
     anchor.leap = mine
     anchor.here = here
@@ -1585,7 +1629,11 @@ export function PdfViewer({
 
   // ---- What is under the pointer ----
   const linkData = useRef(new Map<number, Promise<Map<string, { dest?: unknown; url?: string }>>>())
-  useEffect(() => linkData.current.clear(), [ready])
+  const linkTargets = useRef(new Map<string, { index: PdfIndex | null; found: Promise<{ dest: { pageIndex: number; x: number | null; y: number | null }; target: LinkTarget; printed?: PrintedEntry } | null> }>())
+  useEffect(() => {
+    linkData.current.clear()
+    linkTargets.current.clear()
+  }, [ready])
   /** The link's target, from the PDF's own link (`a[data-element-id]`). */
   const pdfLinkAt = useCallback(
     async (a: HTMLElement): Promise<RefHit | null> => {
@@ -1600,13 +1648,20 @@ export function PdfViewer({
       }
       const link = (await all).get(id)
       if (!link?.dest) return null
-      const dest = await resolveDest(link.dest)
-      if (!dest) return null
-      const target = indexRef.current ? targetAt(indexRef.current, docRef.current, dest.pageIndex, dest.x, dest.y, dest.name) : {}
-      const label = blockLabel(target.block === undefined ? undefined : docRef.current.blocks[target.block]) || t('Page {n}', { n: dest.pageIndex + 1 })
-      return { id: `${pageIndex}:${id}`, label, rect: a.getBoundingClientRect(), target, dest }
+      // Asked again with every move of the pointer over the link.
+      const key = `${pageIndex}:${id}`
+      let to = linkTargets.current.get(key)
+      if (!to || to.index !== indexRef.current) {
+        const found = resolveDest(link.dest).then(async dest => dest && { dest, ...(await targetOf(dest)) })
+        linkTargets.current.set(key, (to = { index: indexRef.current, found }))
+      }
+      const found = await to.found
+      if (!found) return null
+      const { dest, target, printed } = found
+      const label = target.float?.label || blockLabel(target.block === undefined ? undefined : docRef.current.blocks[target.block]) || t('Page {n}', { n: dest.pageIndex + 1 })
+      return { id: `${pageIndex}:${id}`, label, rect: a.getBoundingClientRect(), target, dest, printed }
     },
-    [resolveDest]
+    [resolveDest, targetOf]
   )
   /** "[12]" or "Fig. 3" in a PDF whose text has no links. */
   const textRefAt = useCallback(
@@ -1631,29 +1686,47 @@ export function PdfViewer({
       }
       for (const m of text.matchAll(CROSS_REF)) {
         if (at < m.index || at > m.index + m[0].length) continue
-        const target = resolveGroundedCitation(m[0].replace(/\s+/g, ' '), refIndex)
+        // The bracket of "(see Sec. 4.1)" is not its.
+        const name = (m[0].includes('(') ? m[0] : m[0].replace(/\)$/, '')).replace(/\s+/g, ' ')
+        const target = resolveGroundedCitation(name, refIndex)
         // "Figure 3" at the start of its own caption leads nowhere.
-        if (target?.blockIndex !== undefined && target.blockIndex !== block) return hit(m.index, m.index + m[0].length, m[0], { block: target.blockIndex })
+        if (target?.blockIndex !== undefined && target.blockIndex !== block) return hit(m.index, m.index + name.length, name, { block: target.blockIndex })
+        // One the paper's text doesn't have, but its pages do.
+        const float = target || !indexRef.current ? undefined : floatNamed(indexRef.current, floatName(name))
+        const here = float && pointAt(x, y, node.parentElement!)
+        if (float && !(here?.pageIndex === float.pageIndex && inside(float.rect, here.x, here.y, 40))) return hit(m.index, m.index + name.length, name, { float })
       }
+      // "Guo et al. (2024)", but not in the bibliography itself.
+      if (block === null || !refIndex.byBlockIndex.has(block))
+        for (const m of text.matchAll(AUTHOR_CITE)) {
+          if (at < m.index || at > m.index + m[0].length) continue
+          const ref = refIndex.byAuthor(m[1]!, m[2]!)
+          if (ref !== null) return hit(m.index, m.index + m[0].length, m[0], { ref })
+        }
       return null
     },
-    [refIndex, spotOf]
+    [refIndex, spotOf, pointAt]
   )
 
+  const trimmedRef = useRef<(region: Region) => Promise<Rect | null>>(async r => r.rect)
   const showPreview = useCallback(
     async (hit: RefHit) => {
       const pdf = engine.current?.pdf
       if (!pdf) return
       const { ref } = hit.target
       const entry = ref === undefined ? undefined : refIndex.byNum.get(ref)
-      if (entry) return setPreview({ kind: 'ref', num: entry.num, text: refText(entry.body), rect: hit.rect })
+      if (entry || hit.printed) {
+        const num = entry?.num ?? null
+        const text = entry ? refText(entry.body) : hit.printed!.text.replace(/^\s*\[[^\]]{1,40}\]\s*/, '')
+        return setPreview({ kind: 'ref', num, text, rect: hit.rect, piece: refPiece(docRef.current.id, num, text) })
+      }
       const spot = spotOf(hit.target)
       const box = engine.current!.pages[spot?.pageIndex ?? hit.dest?.pageIndex ?? 0]
       if (!box) return
       const kind = hit.target.block === undefined ? undefined : docRef.current.blocks[hit.target.block]?.kind
       const whole = kind === 'figure' || kind === 'table' || kind === 'equation'
       let at: { pageIndex: number; rect: Rect }
-      if (spot && whole) at = { pageIndex: spot.pageIndex, rect: spot.rect }
+      if (spot && (whole || hit.target.float)) at = { pageIndex: spot.pageIndex, rect: spot.rect }
       else {
         // A section, or a place nothing is known about: the lines that start there, in their column.
         const pageIndex = spot?.pageIndex ?? hit.dest!.pageIndex
@@ -1665,9 +1738,20 @@ export function PdfViewer({
         const [left, right] = !two ? [box.left + 24, box.left + box.width - 24] : x < mid - 10 ? [box.left + 24, mid] : [mid, box.left + box.width - 24]
         at = { pageIndex, rect: [left, Math.max(box.bottom, top - 190), right, top] }
       }
-      setPreview({ kind: 'crop', src: null, label: hit.label, rect: hit.rect })
+      const round = (r: Rect) => r.map(v => Math.round(v * 10) / 10) as Rect
+      const { block } = hit.target
+      const region = whole ? indexRef.current?.regions.find(r => r.blocks.includes(block!)) : undefined
+      const held = whole ? holdBlock(docRef.current.id, block!, docRef.current.blocks[block!]!) : undefined
+      // The same as the button on the figure itself holds.
+      const piece: Piece = held
+        ? { docId: held.docId, label: held.label, block: held.index, spot: region && { pageIndex: region.pageIndex, rect: (await trimmedRef.current(region)) ?? region.rect } }
+        : { docId: docRef.current.id, label: hit.label, spot: { pageIndex: at.pageIndex, rect: round(at.rect) } }
+      const jump = block !== undefined ? `block:${block}` : `area:${at.pageIndex}:${round(at.rect).join(',')}`
+      if (!previews.isShown(hit.id)) return
+      const base = { kind: 'crop' as const, label: hit.label, rect: hit.rect, piece, jump }
+      setPreview({ ...base, src: null })
       const canvas = await cropPage(pdf, at.pageIndex, at.rect, 2)
-      if (previews.isShown(hit.id)) setPreview({ kind: 'crop', src: canvas.toDataURL('image/png'), label: hit.label, rect: hit.rect })
+      if (previews.isShown(hit.id)) setPreview({ ...base, src: canvas.toDataURL('image/png') })
     },
     [refIndex, spotOf, previews]
   )
@@ -1685,6 +1769,7 @@ export function PdfViewer({
     }
     return p
   }, [])
+  trimmedRef.current = trimmed
   /** Enlarges a block: the figure's own picture, or the cut from the PDF followed by the figure's pieces. */
   const enlarge = useCallback(
     async (block: number, picture: ((scale: number) => Promise<HTMLCanvasElement>) | null) => {
@@ -2033,7 +2118,8 @@ export function PdfViewer({
         toggleBookmark(target)
       } else {
         const by = trailKey(e)
-        if (!by || !(by < 0 ? trail.past : trail.future).length) return
+        if (!by) return
+        if (!(by < 0 ? trail.past : trail.future).length) return by < 0 && !roaming && goToOrigin(doc.id) ? e.preventDefault() : undefined
         e.preventDefault()
         goAlong(by)
       }
@@ -2050,7 +2136,7 @@ export function PdfViewer({
       window.removeEventListener('keydown', key)
       window.removeEventListener('readdikulus:toggle-bookmark', onBookmark)
     }
-  }, [trail, here, goAlong, toggleBookmark, inUse, split])
+  }, [trail, here, goAlong, toggleBookmark, inUse, split, roaming, doc.id])
 
   // ---- Copying a figure, table or equation ----
   const scroller = useCallback(() => container.current, [])
@@ -2211,7 +2297,7 @@ export function PdfViewer({
           </div>
         )}
         {ready && finding && <PdfFind bus={ready.bus} focus={findFocus} onClose={() => setFinding(false)} />}
-        {!held && <TrailBar trail={trail} onStep={goAlong} className={roaming ? 'roaming' : ''} />}
+        {!held && <TrailBar docId={roaming ? null : doc.id} trail={trail} onStep={goAlong} className={roaming ? 'roaming' : ''} />}
       </div>
 
       {ready && <GlossaryTerms key={`${doc.id}:${reloadKey}`} root={container} docId={doc.id} lang={lang} layoutKey={ready} scope=".textLayer" />}
@@ -2228,7 +2314,7 @@ export function PdfViewer({
         />
       )}
       {toolbox()}
-      {preview && <PreviewCard shown={preview} onHold={previews.hold} onClose={previews.close} />}
+      {preview && <PreviewCard shown={preview} onHold={previews.hold} onClose={previews.close} onBeside={onBeside} />}
       <AnnotationPopup
         pop={annPop}
         setPop={setAnnPop}

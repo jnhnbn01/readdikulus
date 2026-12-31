@@ -1,18 +1,28 @@
 import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api } from './api'
+import { type Doc, api } from './api'
 import { copyText } from './clipboard'
-import { stillOf } from './floatPieces'
+import { openPiece, stillOf } from './floatPieces'
 import { t, useT } from './i18n'
-import { openReference, useRefCard, useZoteroIds } from './refCards'
+import type { Piece } from './appWindow'
+import { SplitPaneIcon } from './AppIcons'
+import { holdBlock } from './BlockCopy'
+import { pdfPictures } from './pdfLink'
+import { openReference, plainTitle, useLibraryPapers, useRefCard } from './refCards'
+import { RefCardBody } from './RefCardBody'
 import type { ReferenceIndex } from './references'
 
-export type Preview =
-  | { kind: 'ref'; num: number; text: string; rect: DOMRect }
-  | { kind: 'block'; html: string; label: string; rect: DOMRect }
+/** `piece`: what Float View would hold. `jump`: the place, for showing it beside the one that is read. */
+export type Preview = { rect: DOMRect; piece?: Piece; jump?: string } & (
+  | { kind: 'ref'; /** Null when the text's bibliography doesn't have it. */ num: number | null; text: string }
+  | { kind: 'block'; html: string; label: string }
   /** A picture of the place in the PDF; `src` is null while it is drawn. */
-  | { kind: 'crop'; src: string | null; label: string; rect: DOMRect }
+  | { kind: 'crop'; src: string | null; label: string }
+)
+
+/** A cited paper, for Float View. */
+export const refPiece = (docId: string, num: number | null, text: string): Piece => ({ docId, label: num === null ? t('Reference') : `[${num}]`, ref: { num, text } })
 
 const OPEN_DELAY = 280
 /** Long enough to cross from the link to the card without hurrying. */
@@ -91,35 +101,70 @@ function arxivIn(text: string): string | null {
  * Hovering a numbered citation shows the reference it points to; hovering "Figure 3", "Table 2",
  * "Eq. 4" or a section link shows that figure, table, equation or heading, without leaving the spot.
  */
-export function HoverPreview({ root, refIndex }: { root: React.RefObject<HTMLDivElement | null>; refIndex: ReferenceIndex }) {
+const LINKS = '.cite-link[data-ref], .int-link[data-block], .int-link[data-anchor]'
+
+/** What a link in the text leads to: an entry of the bibliography, or a block. The web version's links name an anchor. */
+export function linkedTo(link: HTMLElement, doc: Doc): { ref?: number; block?: number } {
+  const { ref, block, anchor } = link.dataset
+  if (ref) return { ref: Number(ref) }
+  if (block) return { block: Number(block) }
+  if (!anchor) return {}
+  if (anchor.startsWith('ref-')) return { ref: Number(anchor.slice(4)) }
+  return { block: doc.anchors?.[anchor] }
+}
+
+export function HoverPreview({ root, refIndex, doc }: { root: React.RefObject<HTMLDivElement | null>; refIndex: ReferenceIndex; doc: Doc }) {
   useT()
   const [shown, setShown] = useState<Preview | null>(null)
   const { open, leave, close, hold } = usePreviewTimers<HTMLElement>(() => setShown(null))
-  const refIndexRef = useRef(refIndex)
-  refIndexRef.current = refIndex
+  const now = useRef({ refIndex, doc })
+  now.current = { refIndex, doc }
 
   useEffect(() => {
     const el = root.current
     if (!el) return
     const over = (e: PointerEvent) => {
-      const link = (e.target as HTMLElement).closest<HTMLElement>('.cite-link[data-ref], .int-link[data-block]')
+      const link = (e.target as HTMLElement).closest<HTMLElement>(LINKS)
       if (!link || !el.contains(link)) return
       open(link, () => {
         const rect = link.getBoundingClientRect()
-        if (link.dataset.ref) {
-          const num = Number(link.dataset.ref)
-          const entry = refIndexRef.current.byNum.get(num)
+        const { doc, refIndex } = now.current
+        const to = linkedTo(link, doc)
+        if (to.ref !== undefined) {
+          const entry = refIndex.byNum.get(to.ref)
           if (!entry) return
-          setShown({ kind: 'ref', num, text: refText(entry.body), rect })
+          const text = refText(entry.body)
+          setShown({ kind: 'ref', num: to.ref, text, rect, piece: refPiece(doc.id, to.ref, text) })
           return
         }
-        const target = el.querySelector<HTMLElement>(`[data-block-index="${CSS.escape(link.dataset.block ?? '')}"]`)
-        if (!target) return
-        setShown({ kind: 'block', html: stillOf(target), label: link.textContent ?? '', rect })
+        const block = to.block === undefined ? undefined : doc.blocks[to.block]
+        if (!block) return
+        const whole = block.kind === 'figure' || block.kind === 'table' || block.kind === 'equation'
+        const held = whole ? holdBlock(doc.id, to.block!, block) : undefined
+        const piece: Piece | undefined = held && { docId: held.docId, label: held.label, block: held.index }
+        const label = link.textContent ?? ''
+        const at = (i: number) => el.querySelector<HTMLElement>(`[data-block-index="${i}"]`)
+        const target = at(to.block!)
+        if (!target) {
+          // Beside the PDF only the part that is read is drawn; the PDF has it.
+          const picture = pdfPictures.get()
+          const draw = picture?.docId === doc.id ? picture.of(to.block!) : null
+          if (draw) void draw(2).then(c => link.matches(':hover') && setShown({ kind: 'crop', src: c.toDataURL('image/png'), label, rect, piece })).catch(() => {})
+          return
+        }
+        let html = stillOf(target)
+        // A heading alone tells little: how its section starts.
+        if (block.kind === 'heading')
+          for (let i = to.block! + 1; i <= to.block! + 2; i++) {
+            const next = doc.blocks[i]?.kind === 'heading' ? null : at(i)
+            if (!next) break
+            html += stillOf(next)
+          }
+        setShown({ kind: 'block', html, label, rect, piece })
       })
     }
     const out = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest('.cite-link[data-ref], .int-link[data-block]')) leave()
+      if ((e.target as HTMLElement).closest(LINKS)) leave()
     }
     el.addEventListener('pointerover', over)
     el.addEventListener('pointerout', out)
@@ -198,7 +243,8 @@ function useHeld(card: React.RefObject<HTMLDivElement | null>, onHold: (on: bool
 }
 
 /** The card itself, above or below what is hovered. */
-export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold: (on: boolean) => void; onClose: () => void }) {
+/** `onBeside`: shows a place of this paper in Anchor View; without it there is no room for one here. */
+export function PreviewCard({ shown, onHold, onClose, onBeside }: { shown: Preview; onHold: (on: boolean) => void; onClose: () => void; onBeside?: (jump: string) => void }) {
   useT()
   const box = useRef<HTMLDivElement>(null)
   useHeld(box, onHold, onClose)
@@ -216,24 +262,52 @@ export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold
     ...(below ? { top: shown.rect.bottom + 8 } : { bottom: window.innerHeight - shown.rect.top + 8 }),
   }
   const card = useRefCard(shown.kind === 'ref' ? shown.text : null)
-  const inZotero = useZoteroIds()
+  const library = useLibraryPapers()
+  const saved = !!card && ((!!card.arxivId && library.ids.has(card.arxivId)) || library.titles.has(plainTitle(card.title)))
+  /** It can be read here, not only on its website. */
+  const here = !!card && (saved || !!card.arxivId)
   const arxiv = card?.arxivId ?? (shown.kind === 'ref' ? arxivIn(shown.text) : null)
-  const where = [card?.venue, card?.year, card && card.citedBy > 0 ? t('Cited by {n}', { n: card.citedBy.toLocaleString() }) : ''].filter(Boolean).join(' · ')
+  const { piece, jump } = shown
+  const float = piece && (
+    <button
+      type="button"
+      className="hp-btn ico"
+      onClick={() => {
+        const at = box.current!.getBoundingClientRect()
+        void openPiece(piece, at).then(onClose).catch(() => {})
+      }}
+      title={t('Float View: keep it in sight while you read on')}
+      aria-label="Float View"
+    >
+      <Glyph name="float" size={15} />
+    </button>
+  )
 
   return createPortal(
     <div ref={box} className={`hover-preview ${shown.kind}`} style={style} role="tooltip">
       {shown.kind === 'ref' ? (
         <>
           <div className="hp-head">
-            <span className="hp-num">[{shown.num}]</span>
+            <span className="hp-num">{shown.num === null ? t('Reference') : `[${shown.num}]`}</span>
             <span className="hp-actions">
-              {card && (card.arxivId || card.url) && (
+              {float}
+              {here && (
                 <button
                   type="button"
-                  className="hp-btn primary"
-                  onClick={() => (card.arxivId ? openReference(card) : void api.openExternalUrl(card.url!).catch(() => {}))}
+                  className="hp-btn ico"
+                  onClick={() => {
+                    openReference(card, 'beside')
+                    onClose()
+                  }}
+                  title={t('Split View: read it beside this paper')}
+                  aria-label="Split View"
                 >
-                  {card.arxivId ? t('Open in a new tab') : t('Open the website')}
+                  <SplitPaneIcon />
+                </button>
+              )}
+              {card && (here || card.url) && (
+                <button type="button" className="hp-btn primary" onClick={() => (here ? (openReference(card, 'tab'), onClose()) : void api.openExternalUrl(card.url!).catch(() => {}))}>
+                  {here ? t('Open in a new tab') : t('Open the website')}
                 </button>
               )}
               {arxiv && (
@@ -251,19 +325,7 @@ export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold
                 } title={copied ? t('Copied') : t('Copy')} aria-label={copied ? t('Copied') : t('Copy')}><Glyph name={copied ? 'check' : 'copy'} /></button>
             </span>
           </div>
-          {card ? (
-            <div className="hp-card">
-              <h4>{card.title}</h4>
-              {card.authors.length > 0 && <p>{card.authors.length > 4 ? t('{names} and {n} more', { names: card.authors.slice(0, 3).join(', '), n: card.authors.length - 3 }) : card.authors.join(', ')}</p>}
-              <p className="hp-where">
-                {where}
-                {card.arxivId && inZotero.has(card.arxivId) && <span className="hp-saved">{t('In Zotero')}</span>}
-              </p>
-              {card.summary && <div className="hp-abstract">{card.summary}</div>}
-            </div>
-          ) : (
-            <div className="hp-text">{shown.text}</div>
-          )}
+          <RefCardBody card={card} text={shown.text} saved={saved} />
           {card === undefined && <span className="hp-loading" aria-hidden="true" />}
         </>
       ) : (
@@ -271,6 +333,25 @@ export function PreviewCard({ shown, onHold, onClose }: { shown: Preview; onHold
           <div className="hp-head">
             <span className="hp-num">{shown.label}</span>
             <span className="hp-hint">{t('Click to jump')}</span>
+            {(float || (jump && onBeside)) && (
+              <span className="hp-actions">
+                {float}
+                {jump && onBeside && (
+                  <button
+                    type="button"
+                    className="hp-btn ico"
+                    onClick={() => {
+                      onClose()
+                      onBeside(jump)
+                    }}
+                    title={t('Anchor View: read there, beside this place')}
+                    aria-label="Anchor View"
+                  >
+                    <Glyph name="anchorView" size={15} />
+                  </button>
+                )}
+              </span>
+            )}
           </div>
           {shown.kind === 'block' ? (
             <div className="hp-block" dangerouslySetInnerHTML={{ __html: shown.html }} />

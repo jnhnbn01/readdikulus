@@ -27,22 +27,26 @@ export function useRefCard(entry: string | null): RefCard | null | undefined {
   return got?.entry === entry ? got.card : undefined
 }
 
-// The papers in the Zotero library, by arXiv ID without its version.
-let inZotero: ReadonlySet<string> = new Set()
+/** A title for comparing: its letters and digits. */
+export const plainTitle = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\d]/gu, '')
+
+// The papers in the library, by arXiv ID without its version, and by title.
+let library: { ids: ReadonlySet<string>; titles: ReadonlySet<string> } = { ids: new Set(), titles: new Set() }
 const listeners = new Set<() => void>()
-export function setZoteroIds(ids: ReadonlySet<string>) {
-  inZotero = ids
+export function setLibraryPapers(ids: ReadonlySet<string>, titles: ReadonlySet<string>) {
+  library = { ids, titles }
   listeners.forEach(f => f())
 }
-export const useZoteroIds = () =>
+export const useLibraryPapers = () =>
   useSyncExternalStore(
     f => {
       listeners.add(f)
       return () => void listeners.delete(f)
     },
-    () => inZotero
+    () => library
   )
 
-/** Asks the window to open a cited paper in a tab of its own. */
+/** Asks the window to open a cited paper: in a tab of its own, or in Split View beside the one that is read. */
 export const OPEN_REF_EVENT = 'readdikulus-open-reference'
-export const openReference = (card: RefCard) => window.dispatchEvent(new CustomEvent<RefCard>(OPEN_REF_EVENT, { detail: card }))
+export type OpenRef = { card: RefCard; how: 'tab' | 'beside' }
+export const openReference = (card: RefCard, how: OpenRef['how']) => window.dispatchEvent(new CustomEvent<OpenRef>(OPEN_REF_EVENT, { detail: { card, how } }))

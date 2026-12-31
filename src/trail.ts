@@ -77,25 +77,46 @@ export function rest(key: string, at: Spot, now = Date.now()): boolean {
 /** Where the visit is that was going on when the paper was last on screen. */
 export const visited = (key: string): Spot | null => (of(key).since === null ? null : of(key).now)
 
+/** The paper another one was opened from, by a citation. */
+export type Origin = { docId: string; title: string }
+const origins = new Map<string, Origin>()
+export function setOrigin(docId: string, from: Origin) {
+  if (docId === from.docId) return
+  origins.set(docId, from)
+  listeners.forEach(f => f())
+}
+export const GO_TO_PAPER_EVENT = 'readdikulus-go-to-paper'
+/** Goes back to the paper this one was opened from. False when it was not opened from one. */
+export function goToOrigin(docId: string): boolean {
+  const from = origins.get(docId)
+  if (from) window.dispatchEvent(new CustomEvent<Origin>(GO_TO_PAPER_EVENT, { detail: from }))
+  return !!from
+}
+
 /** Forgets the papers that are not open any more. */
 export function keepTrails(open: Set<string>) {
   for (const key of kept.keys()) if (!open.has(key.split('|')[0]!)) kept.delete(key)
+  for (const id of origins.keys()) if (!open.has(id)) origins.delete(id)
 }
 export function dropTrail(key: string) {
   if (kept.delete(key)) listeners.forEach(f => f())
 }
 export function moveTrail(from: string, to: string) {
+  const origin = origins.get(from)
+  if (origin) {
+    origins.delete(from)
+    origins.set(to, origin)
+  }
   const had = kept.get(from)
   if (!had) return
   kept.delete(from)
   if (!kept.has(to)) put(to, had)
 }
 
+const subscribe = (f: () => void) => {
+  listeners.add(f)
+  return () => void listeners.delete(f)
+}
+export const useOrigin = (docId: string | null): Origin | undefined => useSyncExternalStore(subscribe, () => (docId ? origins.get(docId) : undefined))
 export const useTrail = (key: string): Trail =>
-  useSyncExternalStore(
-    f => {
-      listeners.add(f)
-      return () => void listeners.delete(f)
-    },
-    () => of(key)
-  )
+  useSyncExternalStore(subscribe, () => of(key))

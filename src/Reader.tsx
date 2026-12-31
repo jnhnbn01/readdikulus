@@ -8,7 +8,7 @@ import { FindBar } from './Find'
 import { modKey, shortcut } from './platform'
 import type { PdfPictures } from './pdfLink'
 import { applyPos, loadPos, posKey, readPos, sectionName } from './position'
-import { leave, rest, step, useTrail, visited, type Spot } from './trail'
+import { goToOrigin, leave, rest, step, useTrail, visited, type Spot } from './trail'
 import { TrailBar, trailKey } from './TrailBar'
 import { inline, tex } from './render'
 import { buildReferenceIndex, linkCitationsInHtml, resolveGroundedCitation, type ReferenceIndex } from './references'
@@ -1514,11 +1514,12 @@ export const Reader = memo(function Reader({
         }
       } else {
         const by = trailKey(e)
-        if (!by || !(by < 0 ? trail.past : trail.future).length) return
+        if (!by) return
         const tag = (document.activeElement as HTMLElement | null)?.tagName
         if (tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement as HTMLElement | null)?.isContentEditable) return
+        if ((by < 0 ? trail.past : trail.future).length) goAlong(by)
+        else if (by > 0 || !goToOrigin(doc.id)) return
         e.preventDefault()
-        goAlong(by)
       }
     }
     const onBookmarkEvent = (ev: Event) => {
@@ -1533,7 +1534,7 @@ export const Reader = memo(function Reader({
       window.removeEventListener('keydown', key)
       window.removeEventListener('readdikulus:toggle-bookmark', onBookmarkEvent)
     }
-  }, [pane, toggleBookmark, trail, goAlong])
+  }, [pane, toggleBookmark, trail, goAlong, doc.id])
 
   // Report the section the view is in (breadcrumb, outline highlight): the last heading above
   // a line near the top, found by binary search over the cached heading rows.
@@ -1771,7 +1772,7 @@ export const Reader = memo(function Reader({
         <div ref={progressBarRef} className="reader-progress-bar" />
       </div>
       {finding && <FindBar root={root} content={findContent} paper={doc.id} focus={findFocus} onClose={() => setFinding(false)} />}
-      <HoverPreview root={root} refIndex={refIndex} />
+      <HoverPreview root={root} refIndex={refIndex} doc={doc} />
       <GlossaryTerms root={root} docId={doc.id} lang={lang} layoutKey={`${cols}:${zoom}:${swapped}`} />
       <TextMarks root={root} doc={doc} lang={lang} marks={marks} layoutKey={`${cols}:${zoom}:${swapped}:${split}`} />
       {cols === 'both' && <div
@@ -1828,7 +1829,7 @@ export const Reader = memo(function Reader({
         </Fragment>
         )
       })}
-      {pane !== 'side' && <TrailBar trail={trail} onStep={goAlong} />}
+      {pane !== 'side' && <TrailBar docId={doc.id} trail={trail} onStep={goAlong} />}
       {pane === 'single' && (
         <EdgeToc
           rootRef={root}

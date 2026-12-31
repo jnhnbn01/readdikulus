@@ -9,7 +9,7 @@ import { t, useT } from './i18n'
 type Look = { picture: string | null; caption: string; block?: number }
 /** Drawn once for each figure or area: a popup shows the same as long as it is there. */
 const looks = new Map<string, Look>()
-const lookKey = (docId: string, { piece }: ListedPiece) => JSON.stringify([docId, piece.label, piece.block, piece.spot])
+const lookKey = (docId: string, { piece }: ListedPiece) => JSON.stringify([docId, piece.label, piece.block, piece.spot, piece.ref?.text])
 
 async function look(docId: string, list: ListedPiece[], lang: Lang) {
   const cut = list.filter(x => x.piece.spot)
@@ -20,7 +20,11 @@ async function look(docId: string, list: ListedPiece[], lang: Lang) {
   await Promise.all(
     list.map(async x => {
       const made: Look = { picture: pictures[cut.indexOf(x)] ?? null, caption: '' }
-      const { block, label } = x.piece
+      const { block, label, ref } = x.piece
+      if (ref) {
+        const card = await api.referenceCard(ref.text).catch(() => null)
+        made.caption = inline(card?.title ?? ref.text, [])
+      }
       if (block !== undefined) {
         const found = await api.pieceContent(docId, label, block, null, lang).catch(() => null)
         const b = found?.block
@@ -41,7 +45,7 @@ async function look(docId: string, list: ListedPiece[], lang: Lang) {
 }
 
 const placeOf = ({ piece }: ListedPiece, seen: Look | undefined) =>
-  piece.block !== undefined ? `block:${seen?.block ?? piece.block}` : piece.spot ? `area:${piece.spot.pageIndex}:${piece.spot.rect.join(',')}` : null
+  piece.ref ? (piece.ref.num === null ? null : `ref:${piece.ref.num}`) : piece.block !== undefined ? `block:${seen?.block ?? piece.block}` : piece.spot ? `area:${piece.spot.pageIndex}:${piece.spot.rect.join(',')}` : null
 
 /** The paper's popups in the sidebar: those on screen, and those closed, to be shown again. */
 export function PiecesPanel({ docId, lang, onGoTo }: { docId: string; lang: Lang; onGoTo: (docId: string, from: string) => void }) {
@@ -130,11 +134,11 @@ export function PiecesPanel({ docId, lang, onGoTo }: { docId: string; lang: Lang
       )}
       {error && <div className="ol-empty">{error}</div>}
       <div className={`ol-list${drag ? ' dragging' : ''}`} ref={rows}>
-        {list.length === 0 && <div className="ol-empty">{t('Figures, tables, equations and page areas you hold over this paper are listed here. Closing a popup keeps it in the list.')}</div>}
+        {list.length === 0 && <div className="ol-empty">{t('Figures, tables, equations, page areas and cited papers you hold over this paper are listed here. A closed one stays in the list.')}</div>}
         {list.map((x, i) => {
           const seen = looks.get(lookKey(docId, x))
           const from = placeOf(x, seen)
-          const act = x.folded ? t('Show the popup') : t('Fold the popup')
+          const act = x.folded ? t('Show it over the paper') : t('Fold it away')
           return (
             <div key={x.id} className={`piece-row${x.folded ? ' folded' : ''}${drag?.from === i ? ' moving' : ''}${drag?.to === i ? ' before' : ''}${drag && drag.to === list.length && i === list.length - 1 ? ' after' : ''}`}>
               <button
@@ -147,10 +151,10 @@ export function PiecesPanel({ docId, lang, onGoTo }: { docId: string; lang: Lang
                   e.preventDefault()
                   if (e.key === 'ArrowUp' ? i > 0 : i < list.length - 1) move(i, e.key === 'ArrowUp' ? i - 1 : i + 2)
                 }}
-                title={x.folded ? t('Show the popup') : t('Bring the popup to the front')}
+                title={x.folded ? t('Show it over the paper') : t('Bring it to the front')}
               >
                 <span className={`piece-thumb${seen?.picture ? ' drawn' : ''}`}>
-                  {seen?.picture ? <img src={seen.picture} alt="" draggable={false} /> : <Glyph name={x.piece.block === undefined ? 'cutOut' : 'table'} size={16} />}
+                  {seen?.picture ? <img src={seen.picture} alt="" draggable={false} /> : <Glyph name={x.piece.ref ? 'file' : x.piece.block === undefined ? 'cutOut' : 'table'} size={16} />}
                 </span>
                 <span className="piece-words">
                   <span className="ol-label">{x.piece.label}</span>

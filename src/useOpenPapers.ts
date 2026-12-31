@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, errorText, isUnread } from './api'
 import { OPEN_SOURCE_EVENT } from './libraryMode'
 import { movePaperState } from './moveReading'
-import { OPEN_REF_EVENT, setZoteroIds } from './refCards'
+import { OPEN_REF_EVENT, type OpenRef, openReference, plainTitle, setLibraryPapers } from './refCards'
+import { GO_TO_PAPER_EVENT, type Origin, setOrigin } from './trail'
 import type { ArxivJobsState } from './useArxivJobs'
 import type { DialogsState } from './useDialogs'
 import type { NoticesState } from './useNotices'
@@ -14,6 +15,7 @@ import type { SidebarsState } from './useSidebars'
 import type { SplitViewState } from './useSplitView'
 import { type Tab, type TabsState, blankTab } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
+import { t } from './i18n'
 import { findArxivPaper } from './zoteroSmart'
 
 /** The PDFs of papers opened one after another are asked for at least this far apart; arXiv allows four a second. */
@@ -43,11 +45,11 @@ export function useOpenPapers({
   arxiv: ArxivJobsState
   loader: PaperLoaderState
 }) {
-  const { setError } = notices
+  const { setBusy, setError } = notices
   const { papers, refreshList, setPapers, setRecentIds } = library
   const { activeTab, backgroundTabs, closedTabsRef, closeTab, patchTab, pickTab, previewTabsRef, setTabState, showPaper, tabsRef, viewRef } = tabs
   const { loadedRef, mode, pendingJumpRef, refreshActiveTranslations, setDoc, setJumpTo } = paper
-  const { setSplitPdf } = split
+  const { setSplitPdf, startAnchor } = split
   const { setFolded } = sides
   const { setComparePapers } = dialogs
   const { allZoteroItems, setAllZoteroItems, setZoteroRefresh, zoteroArxivIds, zoteroConnected } = zotero
@@ -71,14 +73,66 @@ export function useOpenPapers({
     [refreshList]
   )
 
-  useEffect(() => setZoteroIds(zoteroArxivIds), [zoteroArxivIds])
-  const openRef = useRef<(card: RefCard) => void>(() => {})
-  openRef.current = card =>
-    void openHit({ id: card.arxivId!, title: card.title, authors: card.authors, summary: card.summary, published: card.year ? String(card.year) : '', category: '' }, setError)
+  useEffect(
+    () => setLibraryPapers(zoteroArxivIds, new Set(allZoteroItems.map(x => plainTitle(x.title)).filter(x => x.length >= 12))),
+    [zoteroArxivIds, allZoteroItems]
+  )
+  /** The cited paper, if it is on this Mac or in Zotero. */
+  const cited = async (card: RefCard): Promise<{ id: string; title: string } | null> => {
+    const title = plainTitle(card.title)
+    const named = <T extends { title: string }>(list: T[]) => (title.length >= 12 ? list.find(x => plainTitle(x.title) === title) : undefined)
+    const known = card.arxivId ? findArxivPaper(papers, allZoteroItems, card.arxivId) : { item: undefined, copy: undefined }
+    const item = known.item ?? (known.copy ? undefined : named(allZoteroItems))
+    const copy = known.copy ?? papers.find(p => item && p.id === `zotero-${item.key.toLowerCase()}`) ?? (item ? undefined : named(papers))
+    if (copy) return { id: copy.id, title: copy.title }
+    return item && zoteroConnected ? (await api.zoteroImport(item)).meta : null
+  }
+  const openRef = useRef<(to: OpenRef) => Promise<void>>(async () => {})
+  openRef.current = async ({ card, how }) => {
+    const at = tabsRef.current.find(x => x.id === activeTab.current)
+    const from = at?.docId ? { docId: at.docId, title: at.title } : null
+    const hit: Hit = { id: card.arxivId ?? '', title: card.title, authors: card.authors, summary: card.summary, published: card.year ? String(card.year) : '', category: '' }
+    try {
+      if (how === 'tab') {
+        const known = await cited(card)
+        if (known) {
+          if (from) setOrigin(known.id, from)
+          await refreshList()
+          return void openPaperInTab(known.id, known.title)
+        }
+        if (card.arxivId) return await openHit(hit, setError, id => from && setOrigin(id, from))
+      } else {
+        setBusy(t('Opening the paper in Split View…'))
+        const known = (await cited(card)) ?? (card.arxivId ? await fetchHit(hit) : null)
+        if (known) {
+          await refreshList()
+          // Still the paper it was asked from.
+          if (at && tabsRef.current.some(x => x.id === at.id && x.docId === at.docId)) {
+            setSplitPdf({ left: true, right: true })
+            patchTab(at.id, x => ({ splitOpen: true, splitDocId: known.id, ...(x.paperView === 'roadmap' ? { paperView: 'pdf' as const } : {}) }))
+          }
+          return
+        }
+      }
+      if (card.url) await api.openExternalUrl(card.url)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      if (how === 'beside') setBusy(null)
+    }
+  }
   useEffect(() => {
-    const onRef = (e: Event) => openRef.current((e as CustomEvent<RefCard>).detail)
+    const onRef = (e: Event) => void openRef.current((e as CustomEvent<OpenRef>).detail)
+    const onPaper = (e: Event) => {
+      const { docId, title } = (e as CustomEvent<Origin>).detail
+      openPaperInTabRef.current(docId, title)
+    }
     window.addEventListener(OPEN_REF_EVENT, onRef)
-    return () => window.removeEventListener(OPEN_REF_EVENT, onRef)
+    window.addEventListener(GO_TO_PAPER_EVENT, onPaper)
+    return () => {
+      window.removeEventListener(OPEN_REF_EVENT, onRef)
+      window.removeEventListener(GO_TO_PAPER_EVENT, onPaper)
+    }
   }, [])
 
   const openWeb = (id: string) => void api.openArxivPage(id).catch(err => setError(errorText(err)))
@@ -225,7 +279,23 @@ export function useOpenPapers({
    * behind this one, so the list stays on screen and more papers can be started; clicking a
    * paper that is still on its way switches to its tab.
    */
-  const openHit = async (hit: Hit, onError: (msg: string) => void) => {
+  /** Fetches a paper from arXiv, one at a time and at least ARXIV_GAP apart, to stay polite. */
+  const fetchHit = async (hit: Hit): Promise<Meta> => {
+    const fetched = arxivQueue.current.then(async () => {
+      const wait = lastArxiv.current + ARXIV_GAP - Date.now()
+      if (wait > 0) await new Promise(r => setTimeout(r, wait))
+      try {
+        return await api.openToRead(hit.id, hit.title)
+      } finally {
+        lastArxiv.current = Date.now()
+      }
+    })
+    arxivQueue.current = fetched.catch(() => {})
+    return fetched
+  }
+
+  /** `opened`: a citation, whose tab comes to the front; it is told the paper's ID. */
+  const openHit = async (hit: Hit, onError: (msg: string) => void, opened?: (docId: string) => void) => {
     const job = jobsRef.current[hit.id]
     if (job && tabsRef.current.some(x => x.id === job.tab)) return pickTab(job.tab)
     try {
@@ -236,24 +306,15 @@ export function useOpenPapers({
     if (job) return
     const tabId = newTab(null, hit.title, true)
     setJobs(j => ({ ...j, [hit.id]: { tab: tabId } }))
+    if (opened) pickTab(tabId)
     const drop = () =>
       setJobs(j => {
         const { [hit.id]: _, ...rest } = j
         return rest
       })
     try {
-      // Fetches run one at a time, at least ARXIV_GAP apart, to stay polite to arXiv.
-      const fetched = arxivQueue.current.then(async () => {
-        const wait = lastArxiv.current + ARXIV_GAP - Date.now()
-        if (wait > 0) await new Promise(r => setTimeout(r, wait))
-        try {
-          return await api.openToRead(hit.id, hit.title)
-        } finally {
-          lastArxiv.current = Date.now()
-        }
-      })
-      arxivQueue.current = fetched.catch(() => {})
-      const meta = await fetched
+      const meta = await fetchHit(hit)
+      opened?.(meta.id)
       drop()
       // Its text is made ready behind the list, one paper after another; showing the tab reads it at once.
       textQueue.current = textQueue.current.then(async () => {
@@ -272,7 +333,31 @@ export function useOpenPapers({
   }
 
   /** Shows where a piece held in its own window is in its paper. */
-  const goToPiece = (docId: string, from: string) => {
+  const goToPiece = (docId: string, from: string): void => {
+    // A cited paper held in a window: `cite:beside:` or `cite:tab:`, and its entry in the bibliography.
+    const cite = /^cite:(beside|tab):([\s\S]*)$/.exec(from)
+    if (cite) {
+      const there = tabsRef.current.find(x => x.docId === docId)
+      if (there) pickTab(there.id)
+      return void api
+        .referenceCard(cite[2]!)
+        .then(card => card && openReference(card, cite[1] as OpenRef['how']))
+        .catch(err => setError(errorText(err)))
+    }
+    // Into Anchor View, which holds a place in the PDF.
+    if (from.startsWith('beside:')) {
+      const to = from.slice('beside:'.length)
+      const there = tabsRef.current.find(x => x.id === activeTab.current && x.docId === docId) ?? tabsRef.current.find(x => x.docId === docId)
+      if (!there) return goToPiece(docId, to)
+      const drawn = there.id === activeTab.current && there.view === 'doc' && there.paperView === 'pdf' && !there.splitOpen
+      pickTab(there.id)
+      patchTab(there.id, () => ({ view: 'doc', paperView: 'pdf', splitOpen: false }))
+      window.setTimeout(() => {
+        startAnchor(docId)
+        setJumpTo(prev => ({ id: to, seq: (prev?.seq ?? 0) + 1 }))
+      }, drawn ? 0 : 900)
+      return
+    }
     // A part of a page and a link are places in the PDF.
     const inPdf = /^(area|dest):/.test(from)
     const at = tabsRef.current.find(x => x.id === activeTab.current && x.docId === docId) ?? tabsRef.current.find(x => x.docId === docId)

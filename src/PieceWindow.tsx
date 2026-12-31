@@ -5,7 +5,10 @@ import type { PIECE_WINDOW } from './appWindow'
 import { BAR } from './floatPieces'
 import { Glyph } from './Glyph'
 import { t, useT } from './i18n'
+import { SplitPaneIcon } from './AppIcons'
 import { useOwnWindow } from './ownWindow'
+import { useRefCard } from './refCards'
+import { RefCardBody } from './RefCardBody'
 
 const close = () => void getCurrentWindow().close().catch(() => {})
 type Opened = NonNullable<typeof PIECE_WINDOW>
@@ -59,8 +62,9 @@ export function PieceWindow({ opened: { piece, onTop: wasOnTop, again } }: { ope
   const [error, setError] = useState<string | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const caption = useRef<HTMLDivElement>(null)
-  const { docId, label, block, spot } = piece
-  const live = block === undefined
+  const { docId, label, block, spot, ref } = piece
+  const live = block === undefined && !ref
+  const card = useRefCard(ref?.text ?? null)
   useOwnWindow(close)
 
   const ready = useCallback((height: number) => void api.pieceReady(again ? null : Math.ceil(height) + BAR).catch(() => {}), [again])
@@ -87,20 +91,23 @@ export function PieceWindow({ opened: { piece, onTop: wasOnTop, again } }: { ope
   const told = useRef(false)
   useLayoutEffect(() => {
     const el = body.current
-    if (live || told.current || !el || (!content && !error)) return
+    if (live || told.current || !el || (ref ? card === undefined : !content && !error)) return
     told.current = true
     void Promise.all([...el.querySelectorAll('img')].map(i => i.decode().catch(() => {}))).then(() => {
       const last = el.lastElementChild
       const tall = last ? last.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop : 90
       ready(tall + (caption.current?.scrollHeight ?? 0) + 1)
     })
-  }, [live, content, error, ready])
+  }, [live, content, error, ready, ref, card])
 
   const pin = () => {
     const next = !onTop
     void api.pieceOnTop(next).then(() => setOnTop(next)).catch(() => {})
   }
-  const from = live ? (spot ? `area:${spot.pageIndex}:${spot.rect.join(',')}` : null) : `block:${content?.index ?? block}`
+  const from = ref ? (ref.num === null ? null : `ref:${ref.num}`) : live ? (spot ? `area:${spot.pageIndex}:${spot.rect.join(',')}` : null) : `block:${content?.index ?? block}`
+  /** Beside the place that is read: in Split View for another paper, in Anchor View for this one. */
+  const beside = ref ? `cite:beside:${ref.text}` : from && `beside:${from}`
+  const besideName = ref ? t('Split View: read it beside this paper') : t('Anchor View: read there, beside this place')
   const math = useMemo(() => Object.assign([] as string[], content?.math), [content])
   const shown = content?.block
   const words = shown?.kind === 'figure' || shown?.kind === 'table' ? [shown.caption?.sentences.join(' ') ?? '', content!.translated.join(' ')].filter(s => s.trim()) : []
@@ -108,6 +115,16 @@ export function PieceWindow({ opened: { piece, onTop: wasOnTop, again } }: { ope
     <div className="piece-window">
       <div className="float-head" data-tauri-drag-region>
         <span className="float-name" data-tauri-drag-region>{label}</span>
+        {beside && (
+          <button type="button" className="ico" onClick={() => void api.pieceGoTo(beside).catch(() => {})} title={besideName} aria-label={besideName}>
+            {ref ? <SplitPaneIcon /> : <Glyph name="anchorView" size={14} />}
+          </button>
+        )}
+        {ref && card && (
+          <button type="button" className="ico" onClick={() => void api.pieceGoTo(`cite:tab:${ref.text}`).catch(() => {})} title={t('Open in a new tab')} aria-label={t('Open in a new tab')}>
+            <Glyph name="open" size={14} />
+          </button>
+        )}
         {from && (
           <button type="button" className="ico" onClick={() => void api.pieceGoTo(from).catch(() => {})} title={t('Go to its place in the paper')} aria-label={t('Go to its place in the paper')}>
             <Glyph name="target" size={14} />
@@ -118,7 +135,9 @@ export function PieceWindow({ opened: { piece, onTop: wasOnTop, again } }: { ope
         </button>
       </div>
       <div ref={body} className={`float-body${spot || shown?.kind === 'figure' ? ' paper' : ''}`}>
-        {live ? (
+        {ref ? (
+          <RefCardBody card={card} text={ref.text} />
+        ) : live ? (
           <Suspense>{spot && <LiveArea docId={docId} spot={spot} onSize={ready} />}</Suspense>
         ) : error ? <p className="float-block">{error}</p> : content && <Shown content={content} label={label} math={math} render={content.render} />}
       </div>

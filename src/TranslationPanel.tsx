@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { flushSync } from 'react-dom'
 import type { Annotation, Doc, Lang, UpdateAnnotationInput } from './api'
 import { gotoLink, hoverLink, pdfPictures, viewLink } from './pdfLink'
+import { linkedTo } from './HoverPreview'
 import { loadPos } from './position'
 import { Reader, SidePictures } from './Reader'
 import { t, useT } from './i18n'
@@ -234,11 +235,12 @@ export function TranslationPanel({
             className="tr-panel-scroll split-scroll-pane"
             onPointerLeave={() => hoverLink.emit('', 'panel')}
             onClickCapture={e => {
-              const link = (e.target as HTMLElement).closest<HTMLElement>('.cite-link[data-ref], .int-link[data-block]')
-              if (!link) return
+              const link = (e.target as HTMLElement).closest<HTMLElement>('.cite-link, .int-link')
+              const to = link ? linkedTo(link, doc) : {}
+              if (to.ref === undefined && to.block === undefined) return
               e.preventDefault()
               e.stopPropagation()
-              onJump(link.dataset.ref ? `ref:${link.dataset.ref}` : `block:${link.dataset.block}`)
+              onJump(to.ref !== undefined ? `ref:${to.ref}` : `block:${to.block}`)
             }}
             onClick={e => {
               const target = e.target as HTMLElement

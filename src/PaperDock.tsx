@@ -276,8 +276,8 @@ export function PaperDock({
       type="button"
       className={`dock-btn dock-icon-btn${piecesOpen ? ' active' : ''}`}
       aria-pressed={piecesOpen}
-      aria-label="Popups"
-      title={t('Popups of this paper')}
+      aria-label="Float View"
+      title={t('Float View: what you keep in sight of this paper')}
       onClick={() => {
         setDockPop(null)
         setPiecesOpen(!piecesOpen)

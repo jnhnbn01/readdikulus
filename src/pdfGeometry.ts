@@ -21,7 +21,12 @@ export type PdfIndex = {
   regions: Region[]
   /** Block index of a matched passage. */
   sentenceKeys: Set<string>
+  /** The figures and tables the PDF itself shows, with their numbers: also those the paper's text doesn't have. */
+  floats: Float[]
 }
+
+/** `name`: "f3" for Figure 3, as `floatName` has it. */
+export type Float = { name: string; label: string; pageIndex: number; rect: Rect }
 
 export type AlignInput = { key: string; text: string; block: number }
 
@@ -229,7 +234,13 @@ export function buildPdfIndex(doc: Doc, inputs: AlignInput[], aligned: PdfAligne
   }
 
   const sentenceKeys = new Set([...byKey.keys()].filter(k => /^\d+:\d+$/.test(k)))
-  return { byKey, onPage, regions, sentenceKeys }
+  const floats = (areas ?? []).flatMap(p =>
+    p.floats.flatMap(f => {
+      const name = floatName(f.caption)
+      return name ? [{ name, label: /^[\s*]*([A-Za-z. ]*?[A-Za-z]+\.?\s*[\w.-]*\d[a-z]?|[A-Za-z]+\.?\s+[IVX]+)/.exec(f.caption)?.[1]?.trim() ?? '', pageIndex: p.pageIndex, rect: f.rect }] : []
+    })
+  )
+  return { byKey, onPage, regions, sentenceKeys, floats }
 }
 
 function overlaps(a: Rect, b: Rect): boolean {
@@ -272,7 +283,13 @@ export function firstSentenceBelow(index: PdfIndex, pageIndex: number, y: number
 }
 
 /** What a link inside the PDF points at: a bibliography entry, or a block of the paper. */
-export type LinkTarget = { ref?: number; block?: number }
+export type LinkTarget = { ref?: number; block?: number; float?: Float }
+
+/** The figure or table with this name, when there is just one. */
+export function floatNamed(index: PdfIndex, name: string | null): Float | undefined {
+  const all = name ? index.floats.filter(f => f.name === name) : []
+  return all.length === 1 ? all[0] : undefined
+}
 
 export function targetAt(index: PdfIndex, doc: Doc, pageIndex: number, x: number | null, y: number | null, name: string | null): LinkTarget {
   // "table.3" names Table 3 itself, wherever its caption was found.
@@ -281,6 +298,8 @@ export function targetAt(index: PdfIndex, doc: Doc, pageIndex: number, x: number
     const label = new RegExp(`^\\W*(?:${named[1] === 'figure' ? 'fig(?:ure)?' : 'tab(?:le)?'})\\.?\\s*${named[2]}(?![\\d.]*\\d)`, 'i')
     const block = doc.blocks.findIndex(b => (b.kind === 'figure' || b.kind === 'table') && b.kind === named[1] && label.test(b.caption?.sentences[0] ?? ''))
     if (block >= 0) return { block }
+    const float = floatNamed(index, named[1]![0] + named[2]!)
+    if (float) return { float }
   }
   if (y === null) return {}
   const kind = name ? /^(cite|bib|figure|table|equation|section|subsection|subsubsection|appendix)/i.exec(name)?.[1]?.toLowerCase() : undefined
@@ -317,6 +336,12 @@ export function targetAt(index: PdfIndex, doc: Doc, pageIndex: number, x: number
         best = { block: r.blocks[0] }
       }
     }
+  }
+  if (best.block === undefined && (kind === 'figure' || kind === 'table')) {
+    // The text has no such figure, but the page does: the one the link is at.
+    const gap = (r: Rect) => (y > r[3] ? y - r[3] : y < r[1] ? r[1] - y : 0) + (x !== null && (x < r[0] - 60 || x > r[2] + 20) ? 60 : 0)
+    const near = index.floats.filter(f => f.pageIndex === pageIndex && f.name[0] === kind[0]).sort((a, b) => gap(a.rect) - gap(b.rect))[0]
+    if (near && gap(near.rect) < 60) return { float: near }
   }
   return best
 }

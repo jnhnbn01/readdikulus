@@ -21,6 +21,8 @@ export type Piece = {
   block?: number
   /** Where it is in the PDF; without it, it is shown as in the text view. */
   spot?: Spot
+  /** A cited paper instead: its number in the bibliography, if it has one there, and the entry as it is printed. */
+  ref?: { num: number | null; text: string }
 }
 /** Set in the window of a piece. `again`: it was open before, so its size is the reader's. */
 export const PIECE_WINDOW = (window as unknown as { __READDIKULUS_PIECE__?: { piece: Piece; onTop: boolean; again: boolean } }).__READDIKULUS_PIECE__ ?? null
