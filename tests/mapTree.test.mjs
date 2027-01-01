@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { layTree } from '../src/mapTree.ts'
+import { across, layTree } from '../src/mapTree.ts'
 
 const node = (id, p = {}) => ({ id, title: id, arxiv: '', year: null, seed: false, docId: null, distill: null, ...p })
 const link = (a, b, after = null) => ({ a, b, why: '', by: 'roadmap', after })
@@ -37,9 +37,28 @@ test('both sides are used even when everything is read before', () => {
   assert.ok(right >= 2 && right <= 5, `${right}`)
 })
 
-test('a solid line joins two distilled papers, and what is not drawn is counted', () => {
+test('a solid line joins two distilled papers', () => {
   const placed = layTree(nodes, links, 's0')
   assert.equal(of(placed, 's3').from.solid, true)
   assert.equal(of(placed, 's1').from.solid, false)
-  assert.equal(of(placed, 's1').more, 4)
+})
+
+test('every paper is on the map, whichever is in the middle, and every link too', () => {
+  const apart = [node('x0', { seed: true }), node('x1'), node('x2'), node('x3'), node('alone')]
+  const all = [...nodes, ...apart]
+  const every = [...links, link('x0', 'x1'), link('x1', 'x2'), link('x2', 'x3'), link('i1', 'i2'), link('x0', 'x2')]
+  for (const middle of ['s0', 'i7', 'x3', 'alone']) {
+    const placed = layTree(all, every, middle)
+    assert.equal(placed.length, all.length)
+    assert.equal(placed.filter(p => p.from).length + across(placed, every).length, every.length)
+    for (const [i, a] of placed.entries())
+      for (const b of placed.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2, `${a.node.id} on ${b.node.id}`)
+  }
+})
+
+test('the whole of it is wider than high, as a window is', () => {
+  const placed = layTree(nodes, links, 's0')
+  const span = (f, s) => Math.max(...placed.map(p => p[f] + p[s] / 2)) - Math.min(...placed.map(p => p[f] - p[s] / 2))
+  const shape = span('x', 'w') / span('y', 'h')
+  assert.ok(shape > 1.1 && shape < 3.2, `${shape}`)
 })

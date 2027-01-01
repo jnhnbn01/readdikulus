@@ -8,6 +8,8 @@ import { Making, Note } from './GuidePanel'
 import { t, useT } from './i18n'
 import { LiveMarkdown } from './LiveMarkdown'
 import { newHistory, type LivePage } from './liveEditor'
+import { insertBlock } from './markdownLines'
+import { openNoteTarget } from './noteTarget'
 
 const KINDS: Record<Distill['comments'][number]['kind'], string> = { wrong: 'Look again', missing: 'Missing', yours: 'Only you saw this' }
 
@@ -52,6 +54,19 @@ export function DistillPanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJu
   useEffect(() => {
     if (loaded) page.current?.adopt(distill.text)
   }, [loaded, distill.text])
+  // A note like the others: while it is open, what is picked in the paper goes into it.
+  const text = useRef('')
+  text.current = distill.text
+  useEffect(() => {
+    if (!loaded) return
+    return openNoteTarget({
+      insert: block => {
+        if (page.current) page.current.insert(block)
+        else change(doc.id, { text: insertBlock(text.current, text.current.length, block).text, updatedAt: Date.now() })
+        return true
+      },
+    })
+  }, [loaded, doc.id])
   if (!loaded) return <section className="dst">{error && <p className="ann-error" role="alert">{error}</p>}</section>
 
   const written = !!distill.text.trim()

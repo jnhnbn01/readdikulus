@@ -332,7 +332,6 @@ export function PreviewCard({ shown, onHold, onClose, onBeside }: { shown: Previ
         <>
           <div className="hp-head">
             <span className="hp-num">{shown.label}</span>
-            <span className="hp-hint">{t('Click to jump')}</span>
             {(float || (jump && onBeside)) && (
               <span className="hp-actions">
                 {float}

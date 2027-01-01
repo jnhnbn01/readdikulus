@@ -1686,5 +1686,15 @@
   "No notes yet": "ノートはまだありません",
   "Select text in the paper to mark it": "論文の文章を選んで印を付けましょう",
   "What you hold over the paper stays here": "浮かべた図がここに残ります",
-  "Reading the papers": "論文を読んでいます"
+  "Reading the papers": "論文を読んでいます",
+  "Appendix": "付録",
+  "Linked on the Mind Map": "Mind Mapでつながる論文",
+  "{arrows} next paper · {enter} open": "{arrows} 次の論文 · {enter} 開く",
+  "Abstract": "概要",
+  "Cited here": "ここで引用された論文",
+  "The figures, equations and papers this page speaks of show here": "このページが触れる図・数式・論文がここに出ます",
+  "Read on": "続きを読む",
+  "{n} pages left": "残り{n}ページ",
+  "The whole map": "全体を表示",
+  "Focus mode": "集中モード"
 }

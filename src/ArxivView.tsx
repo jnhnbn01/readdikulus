@@ -1,3 +1,4 @@
+import { peeks, usePeekKey } from './peek'
 import { FoundPage } from './FirstPage'
 import { Blank } from './Blank'
 import { useEffect, useRef, useState } from 'react'
@@ -183,6 +184,7 @@ export function ArxivView({
     }
   )
   const morph = useMorphDockWidth(ask.open)
+  const peekKey = usePeekKey()
   useEffect(() => {
     const focusAi = () => ask.setOpen(true)
     window.addEventListener('readdikulus-focus-ai', focusAi)
@@ -212,8 +214,8 @@ export function ArxivView({
               onOpen(h, setActionError)
             }
             return (
-              <article key={h.id} className="hit">
-                <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" onClick={open}><FoundPage arxivId={h.id} /></button>
+              <article key={h.id} className={`hit${peekKey === h.id ? ' peeked' : ''}`} {...peeks({ key: h.id, title: h.title, authors: h.authors, where: [h.category, dayLabel(h.published)], summary: h.summary, arxivId: h.id, open, add: zoteroConnected && !have && !isAdding ? () => onAddZotero(h, setActionError) : undefined, web: () => onWeb(h) })}>
+                <button type="button" className="page-open" tabIndex={-1} aria-hidden="true"><FoundPage arxivId={h.id} /></button>
                 <h2 className="hit-title" lang="en">
                   <button type="button" onClick={open}>{h.title}</button>
                 </h2>

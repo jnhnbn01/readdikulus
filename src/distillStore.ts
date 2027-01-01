@@ -51,9 +51,22 @@ const draft = {
   },
   drop: (docId: string) => localStorage.removeItem(DRAFT + docId),
 }
+/** What a draft is for: all but the name, and the note it is kept in. */
+const words = (d: Distill) => JSON.stringify([d.text, d.compared, d.comments, d.hints])
 /** Another window saved the Distill of a paper. */
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('readdikulus.distill') : null
 channel?.addEventListener('message', e => now(String(e.data)).loaded && void loadDistill(String(e.data)))
+
+/** It is a note as well: the list of notes shows it, and Zotero gets it. */
+let onSaved: ((docId: string) => void) | null = null
+export const whenDistillSaved = (f: (docId: string) => void) => {
+  onSaved = f
+  return () => {
+    if (onSaved === f) onSaved = null
+  }
+}
+/** The notes of a paper were read again: one of them may be this, changed in Zotero or another window. */
+export const distillNoteSeen = (docId: string) => void (now(docId).loaded && !now(docId).dirty && loadDistill(docId))
 
 /** Reads what is saved, unless something written here is newer. What an earlier run could not save any more is saved now. */
 export async function loadDistill(docId: string) {
@@ -61,7 +74,7 @@ export async function loadDistill(docId: string) {
     const distill = await api.distillGet(docId)
     if (now(docId).dirty || now(docId).comparing) return
     const left = draft.read(docId)
-    if (left && left.updatedAt >= distill.updatedAt && JSON.stringify({ ...left, title: '' }) !== JSON.stringify({ ...distill, title: '' })) {
+    if (left && left.updatedAt >= distill.updatedAt && words(left) !== words(distill)) {
       patch(docId, { loaded: true, error: null })
       change(docId, left)
     } else {
@@ -84,12 +97,13 @@ export async function saveDistill(docId: string): Promise<void> {
   const { distill, dirty } = now(docId)
   if (!dirty) return
   const run = api.distillSave(docId, distill).then(
-    () => {
+    kept => {
       channel?.postMessage(docId)
+      onSaved?.(docId)
       // What was written meanwhile is still to be saved.
       if (now(docId).distill !== distill) return patch(docId, { failed: false, error: null })
       draft.drop(docId)
-      patch(docId, { dirty: false, failed: false, error: null })
+      patch(docId, { distill: { ...distill, text: kept.text === distill.text.trim() ? distill.text : kept.text, updatedAt: kept.updatedAt, note: kept.note }, dirty: false, failed: false, error: null })
     },
     e => {
       patch(docId, { failed: true, error: errorText(e) })

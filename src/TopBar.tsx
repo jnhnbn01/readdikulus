@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { RightSidebarIcon, SearchIcon } from './AppIcons'
 import { Glyph } from './Glyph'
 import { QuickModelMenu } from './Model'
@@ -6,7 +6,6 @@ import { TabStrip } from './TabStrip'
 import { DETACHED, inTauri } from './appWindow'
 import { inPt } from './appearance'
 import { t } from './i18n'
-import { BrandMark, BrandWord } from './logos/BrandMark'
 import { shortcut } from './platform'
 import { useUpdate, watchForUpdates } from './update'
 import type { DialogsState } from './useDialogs'
@@ -21,7 +20,7 @@ import type { SplitViewState } from './useSplitView'
 import type { TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 
-/** The bar at the top: the brand, the tabs, the text size badge, updates, search and the model menu. */
+/** The bar at the top: the tabs, something to take the window by, search and the model menu. */
 export function TopBar({
   library,
   tabs,
@@ -34,6 +33,8 @@ export function TopBar({
   opener,
   finder,
   loader,
+  places,
+  menu,
 }: {
   library: PapersState
   tabs: TabsState
@@ -46,6 +47,9 @@ export function TopBar({
   opener: OpenPapersState
   finder: FinderState
   loader: PaperLoaderState
+  /** Where one can go, and what can be done anywhere. */
+  places: ReactNode
+  menu: ReactNode
 }) {
   const { open } = loader
   const { papers } = library
@@ -64,14 +68,7 @@ export function TopBar({
 
   return (
     <header className="bar tab-bar" data-tauri-drag-region="deep">
-      <div className="topbar-left">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <BrandMark size={20} />
-          </span>
-          <BrandWord />
-        </div>
-      </div>
+      {places}
       <TabStrip
         tabs={tabState.tabs}
         active={tab.id}
@@ -101,6 +98,8 @@ export function TopBar({
         onDetach={inTauri ? detachTab : null}
         onCloseOthers={closeOtherTabs}
       />
+      {/* Always something to take the window by, however many tabs there are. */}
+      <div className="bar-grip" aria-hidden="true" />
       <div className="bar-right">
         {zoomShown && view === 'doc' && doc && (
           <div key={zoomShown.n} className="zoom-badge" role="status" aria-label={t('Text size')}>
@@ -124,6 +123,7 @@ export function TopBar({
           <kbd>{shortcut('K')}</kbd>
         </button>
         <QuickModelMenu status={llm} role={aiRole} onOpenSettings={() => setSettingsTab('model')} onChanged={checkLlm} />
+        {menu}
         {view === 'doc' && doc && (
           <button
             type="button"

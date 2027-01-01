@@ -1,3 +1,4 @@
+import { peek, usePeekKey, type Peeked } from './peek'
 import { Blank } from './Blank'
 import { FirstPage } from './FirstPage'
 import { Glyph } from './Glyph'
@@ -1518,7 +1519,7 @@ function shortVenue(venue: string | undefined, arxivId: string | null): string {
 }
 
 /** Height of a list row at a text size; `.zotero-items.virtual` in styles/library.css sets the same. */
-const rowHeight = (compact: boolean, fz: number) => (compact ? 19 + 21 * fz : 56 + 40 * fz)
+const rowHeight = (compact: boolean, fz: number) => (compact ? 19 + 21 * fz : 44 + 40 * fz)
 
 type CachedPage = { items: ZoteroItem[]; total: number; fetchedAt: number }
 
@@ -1825,6 +1826,7 @@ function ZoteroItemEditDialog({
         </div>
         <p className="modal-sub">{t('Changes sync directly to your Zotero library.')}</p>
 
+        <FirstPage docId={`zotero-${item.key.toLowerCase()}`} attachment={item.attachmentKey} large />
         <form className="zotero-edit-form" onSubmit={e => void save(e)}>
           <div className="field">
             <label htmlFor="ze-title">{t('Title')}</label>
@@ -2415,6 +2417,17 @@ export function ZoteroLibrary({
     void loadItems(selectedCol, activeQuery, 0, !!cached || here.length > 0)
   }, [connected, userId, selectedCol, activeQuery, refreshToken, loadItems, isSmart, isTrash])
 
+  const peekKey = usePeekKey()
+  const peekOf = (item: ZoteroItem): Peeked => ({
+    key: item.key,
+    title: item.title,
+    authors: item.authors,
+    where: [item.publicationTitle ?? '', item.year],
+    docId: `zotero-${item.key.toLowerCase()}`,
+    attachment: item.attachmentKey,
+    arxivId: item.arxivId,
+    open: () => void openOrImport(item, false),
+  })
   const openOrImport = async (item: ZoteroItem, forceResync = false, inNewTab = false) => {
     const docId = `zotero-${item.key.toLowerCase()}`
     if (!forceResync && byId.has(docId)) {
@@ -3106,7 +3119,7 @@ export function ZoteroLibrary({
               return (
                 <li
                   key={item.key}
-                  className={`zotero-item${localMeta?.read ? ' read' : ''}${isSelected ? ' selected' : ''}`}
+                  className={`zotero-item${localMeta?.read ? ' read' : ''}${isSelected ? ' selected' : ''}${peekKey === item.key ? ' peeked' : ''}`}
                   draggable={!isTrash}
                   onDragStart={e => {
                     if (isTrash) return
@@ -3128,10 +3141,14 @@ export function ZoteroLibrary({
                     if (e.metaKey || e.ctrlKey || e.shiftKey || selectedKeys.size > 0) {
                       e.preventDefault()
                       toggleSelectItem(item.key, e.shiftKey)
-                    } else if (!importing) {
-                      void openOrImport(item, false)
+                    } else if (!window.getSelection()?.toString()) {
+                      peek(peekOf(item))
                     }
                   }}
+                  onDoubleClick={e => {
+                    if (!isTrash && !importing && !(e.target as HTMLElement).closest('button, input, a, .zotero-cite-pop')) void openOrImport(item, false)
+                  }}
+                  data-peek={isTrash ? undefined : item.key}
                 >
                   {!isTrash && (
                     <label className="zotero-sel-wrap" onClick={e => e.stopPropagation()}>
@@ -3269,18 +3286,22 @@ export function ZoteroLibrary({
                             <CiteIcon size={13} />
                           </button>
                           {citeItemKey === item.key && (
-                            <div className="zotero-cite-pop" role="menu">
-                              <div className="zotero-cite-pop-head">{t('Copy citation')}</div>
-                              {CITE_STYLES.map(st => (
-                                <button
-                                  key={st.id}
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => void handleCopyCite([item], st.id)}
-                                >
-                                  {st.label}
-                                </button>
-                              ))}
+                            <div
+                              ref={el => {
+                                if (el && el.getBoundingClientRect().bottom > window.innerHeight - 16) el.classList.add('up')
+                              }}
+                              className="zotero-cite-pop"
+                              role="menu"
+                            >
+                              <button type="button" role="menuitem" onClick={() => void handleCopyCite([item], 'bibtex')}>
+                                <Glyph name="quote" size={15} />
+                                {t('Copy BibTeX')}
+                              </button>
+                              <div className="dock-cite-styles" role="group" aria-label={t('Copy citation')}>
+                                {CITE_STYLES.filter(st => st.id !== 'bibtex').map(st => (
+                                  <button key={st.id} type="button" onClick={() => void handleCopyCite([item], st.id)}>{st.label}</button>
+                                ))}
+                              </div>
                               <div className="zotero-cite-sep" />
                               <div className="zotero-cite-keyfmt">
                                 <span>{t('Citekey')}</span>
@@ -3453,19 +3474,18 @@ export function ZoteroLibrary({
                   className="zotero-batch-pop-item primary-item"
                   onClick={() => void handleExportBib(selectedItems, `${viewTitle}-selected`)}
                 >
+                  <Glyph name="download" size={15} />
                   {t('Export .bib file…')}
                 </button>
-                <div className="zotero-cite-sep" />
-                {CITE_STYLES.map(st => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    className="zotero-batch-pop-item"
-                    onClick={() => void handleCopyCite(selectedItems, st.id)}
-                  >
-                    {t('Copy {style}', { style: st.label })}
-                  </button>
-                ))}
+                <button type="button" className="zotero-batch-pop-item" onClick={() => void handleCopyCite(selectedItems, 'bibtex')}>
+                  <Glyph name="quote" size={15} />
+                  {t('Copy BibTeX')}
+                </button>
+                <div className="dock-cite-styles" role="group" aria-label={t('Copy citation')}>
+                  {CITE_STYLES.filter(st => st.id !== 'bibtex').map(st => (
+                    <button key={st.id} type="button" onClick={() => void handleCopyCite(selectedItems, st.id)}>{st.label}</button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -3490,6 +3510,7 @@ export function ZoteroLibrary({
                       )
                     }
                   >
+                    <Glyph name="folder" size={15} />
                     {t('Remove from collection')}
                   </button>
                 )}
@@ -3498,7 +3519,9 @@ export function ZoteroLibrary({
                   className="zotero-batch-pop-item danger"
                   onClick={() => void runBatchDelete()}
                 >
-                  {t('Move to Trash')} ({selectedKeys.size})
+                  <Glyph name="trash" size={15} />
+                  {t('Move to Trash')}
+                  <b>{selectedKeys.size}</b>
                 </button>
               </div>
             )}

@@ -30,13 +30,19 @@ export function ContinueReading({ papers, onOpen }: { papers: Meta[]; onOpen: (i
   return (
     <section className="continue-strip" aria-label={t('Continue reading')}>
       <div className="continue-cards">
-        {list.map(({ id, info }) => {
+        {list.map(({ id, info }, i) => {
           const title = known.get(id)?.title ?? info.title ?? id
           const pct = Math.round((info.progress ?? 0) * 100)
+          // Up to the references, which is as far as `progress` counts.
+          const share = info.progress ?? 0
+          const left = info.page && share > 0.04 ? Math.round(info.page / share - info.page) : 0
+          const first = i === 0
           return (
-            <button key={id} type="button" className="continue-card" onClick={() => onOpen(id, title)} title={`${title} · ${ago(info.openedAt)}`}>
-              <FirstPage docId={id} large />
+            <button key={id} type="button" className="continue-card" onClick={() => onOpen(id, title)} title={first ? undefined : `${title} · ${ago(info.openedAt)}`}>
+              {/* The last one lies open where one stopped. */}
+              <FirstPage docId={id} large page={first ? info.page : undefined} />
               <span className="continue-words">
+                {first && <span className="continue-when">{[ago(info.openedAt), info.section].filter(Boolean).join(' · ')}</span>}
                 <span className="continue-card-title">{title}</span>
                 <span className="continue-meta">
                   <span className="continue-bar" aria-hidden="true">
@@ -44,6 +50,7 @@ export function ContinueReading({ papers, onOpen }: { papers: Meta[]; onOpen: (i
                   </span>
                   <span>{pct}%</span>
                 </span>
+                {first && <span className="continue-go">{pct > 0 ? t('Read on') : t('Start reading')}{left > 0 && <small>{t('{n} pages left', { n: left })}</small>}</span>}
               </span>
             </button>
           )
@@ -159,6 +166,7 @@ export function ReadingBoard({
                         onOpen(p.id, p.title)
                       }}
                     >
+                      <FirstPage docId={p.id} />
                       <button
                         type="button"
                         className="board-card-title"

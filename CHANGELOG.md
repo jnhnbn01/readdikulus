@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.2
+- **More Room for the Paper**: the strip of buttons at the left and the bar at the bottom are gone. Library, Mind Map, AI Survey, arXiv and AI Ranking stand in a small bar left of the tabs, the tab you are in is one piece with its page as in a browser, and a paper opens over the whole width of the window. The Library button or ⌘B opens the sidebar, and the app remembers it for papers and for the library apart. Settings, opening a PDF, light and dark, Zotero and the rest are under the gear at the top right.
+- **A New Icon, and a Look from It**: an R in the letters papers are set in, selected as you select a word. Titles of papers are set in such letters everywhere, what you pick looks like selected text, and one blue stands for everything you press.
+- **Peek**: click a paper in any list to see its first page large, with how far you read, what you marked and its links in the Mind Map. Move with ↑ and ↓; a double click or Return opens it.
+- **Context**: a new tab beside the paper with the figures, tables, equations and papers the page in front of you speaks of. It follows as you read.
+- **Distill Is a Note Too**: what you distill stands among the paper's notes and goes to Zotero with them. Put figures, tables and equations of the paper into it, as in any note. What you wrote before becomes a note when you open the paper.
+- **The Whole Mind Map**: every paper a Roadmap has linked is on the map, in groups, with a small overview to move by. The citation graph shares its tab: the dock switches between them.
+- **Picks Up Where You Stopped**: the library opens with the page you were on, its section and how many pages are left. How far you have read runs along the foot of the dock.
+- **Popups, One by One**: selecting text shows colors, your note and the question to the AI on one sheet. More in the dock has what you use most on top. Copying a citation, layouts, graph settings and quick open are easier to read.
+- **Outline with Pictures**: figures and tables as pictures, equations as they are printed, and the appendix folded away.
+- **Lists That Use the Window**: arXiv and Hot Papers in two columns, and a Roadmap with its steps at the left and their papers beside them.
+- **Fixed**: the menu of Translate in the text view that opened outside the window, and the citation menu that was cut off at the foot of the window.
+
 ## 1.6.1
 - **Papers You Can See**: every list shows the real first page of each paper: the library, the Mind Map, Hot Papers, arXiv, AI Survey and Roadmap. What you read last lies open at the top of the library. Pages of papers you don't have yet come from alphaXiv, which is asked for them by arXiv number.
 - **Shown, Not Only Told**: when an answer, a Distill comment, a note or an Auto Highlight names a figure or a table, it stands right below. In Code, each link has the paper's equation above and the lines that carry it out below.

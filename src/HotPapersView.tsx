@@ -1,3 +1,4 @@
+import { peeks, usePeekKey } from './peek'
 import { FoundPage } from './FirstPage'
 import { Blank } from './Blank'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -70,6 +71,7 @@ export function HotPapersView({
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
+  const peekKey = usePeekKey()
 
   const load = useCallback(async (iv: IntervalOption, force = false) => {
     const cached = feedCache.get(iv)
@@ -196,9 +198,26 @@ export function HotPapersView({
               const externalUrl = item.arxivUrl || item.alphaxivUrl || item.huggingfaceUrl
 
               return (
-                <article key={item.id} className="hot-card">
+                <article
+                  key={item.id}
+                  className={`hot-card${peekKey === item.id ? ' peeked' : ''}`}
+                  {...peeks({
+                    key: item.id,
+                    title: item.title,
+                    authors: item.authors,
+                    where: [item.organizations[0] ?? '', item.published ? shortDate(item.published) : ''],
+                    summary: item.summary,
+                    arxivId: bareArxiv,
+                    open: () => {
+                      setActionErr(null)
+                      onOpen(item)
+                    },
+                    add: bareArxiv && !isSaved && !isAdding ? () => onAddZotero(item) : undefined,
+                    web: externalUrl ? () => onOpenWeb(externalUrl) : undefined,
+                  })}
+                >
                   <span className="hot-rank-num">{idx + 1}</span>
-                  <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" disabled={isWorking} onClick={() => { setActionErr(null); onOpen(item) }}><FoundPage arxivId={item.arxivId} /></button>
+                  <button type="button" className="page-open" tabIndex={-1} aria-hidden="true"><FoundPage arxivId={item.arxivId} /></button>
                   <div className="hot-card-body">
                     <h3 className="hot-card-title" lang="en">
                       <button

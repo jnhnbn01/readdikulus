@@ -132,9 +132,9 @@
 
 /* The list itself: rules between rows, no boxes. Hover pads out past the text edge. */
 .zotero-items { list-style: none; margin: 0 -14px 0 -28px; padding: 0; display: flex; flex-direction: column; }
-.zotero-item { position: relative; display: flex; align-items: center; gap: 20px; min-height: 96px; padding: 8px 14px 8px 28px; border-radius: 12px; cursor: default; }
+.zotero-item { position: relative; display: flex; align-items: center; gap: 18px; min-height: 84px; padding: 8px 14px 8px 28px; border-radius: 12px; cursor: default; }
 .zotero-item.read > .page1 { opacity: .55; }
-.zotero-item::after { content: ''; position: absolute; left: 106px; right: 14px; bottom: 0; height: 1px; background: var(--line); }
+.zotero-item::after { content: ''; position: absolute; left: 98px; right: 14px; bottom: 0; height: 1px; background: var(--line); }
 .zotero-item:last-child::after { display: none; }
 .zotero-item:hover { background: var(--side); }
 .zotero-item.selected { background: var(--accent-soft); }
@@ -182,7 +182,7 @@ button.zotero-tag:hover { color: var(--accent); }
 .zotero-items.compact .zotero-item-title-btn { width: 100%; font-size: var(--fs-4); line-height: 1.35; }
 .zotero-items.compact .zotero-title-text, .zotero-items.virtual .zotero-title-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Long lists draw only the rows on screen, so every row must be exactly this tall (rowHeight in Zotero.tsx). */
-.zotero-items.virtual .zotero-item { flex: none; height: calc(56px + 40px * var(--fz, 1)); min-height: 0; }
+.zotero-items.virtual .zotero-item { flex: none; height: calc(44px + 40px * var(--fz, 1)); min-height: 0; }
 .zotero-items.virtual.compact .zotero-item { height: calc(19px + 21px * var(--fz, 1)); }
 .zotero-items.virtual .zotero-item-meta { flex-wrap: nowrap; overflow: hidden; }
 .zotero-virt-spacer { flex: none; list-style: none; padding: 0 !important; margin: 0 !important; border: 0 !important; pointer-events: none; }

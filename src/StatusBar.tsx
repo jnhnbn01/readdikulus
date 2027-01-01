@@ -1,7 +1,7 @@
 import { Glyph } from './Glyph'
 import { useEffect, useRef, useState } from 'react'
 import { api, type UsageTotals } from './api'
-import { CloseIcon } from './Icons'
+import { CloseIcon, GearIcon } from './Icons'
 import { t, useT } from './i18n'
 import { formatCombo, useKeymap } from './keymap'
 import type { LayoutPreset } from './layouts'
@@ -11,6 +11,20 @@ export function formatTokens(n: number): string {
   if (n < 1000) return String(n)
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`
   return `${(n / 1_000_000).toFixed(1)}M`
+}
+
+/** A layout as it looks: the window, and what stands in it. */
+function LayoutPicture({ of }: { of: LayoutPreset['state'] }) {
+  const [left, right] = [of.sidebar ? 9 : 2, of.inspector ? 23 : 30]
+  return (
+    <svg className="layout-pic" width="32" height="22" viewBox="0 0 32 22" aria-hidden="true">
+      <rect x=".5" y=".5" width="31" height="21" rx="3.5" />
+      {of.sidebar && <path d="M3.500 5h3M3.500 8h3M3.500 11h3" />}
+      {of.inspector && <path d="M25.500 5h3M25.500 8h3M25.500 11h3" />}
+      {of.split ? <path d="M16 1v20" /> : null}
+      <path className="page" d={of.split ? 'M4 5h9M4 8h9M4 11h6M19 5h9M19 8h9M19 11h6' : `M${left + 2} 5H${right - 2}M${left + 2} 8H${right - 2}M${left + 2} 11H${right - 5}`} />
+    </svg>
+  )
 }
 
 /** A small menu that opens upward from the status bar and closes on an outside click or Escape. */
@@ -34,14 +48,19 @@ function Popover({ anchor, onClose, children, className = '' }: { anchor: DOMRec
     }
   }, [onClose])
   const left = Math.max(8, Math.min(anchor.left, window.innerWidth - 300))
+  const under = anchor.top < window.innerHeight / 2
   return (
-    <div ref={box} className={`sb-pop ${className}`} role="menu" style={{ left, bottom: window.innerHeight - anchor.top + 6 }}>
+    <div ref={box} className={`sb-pop ${className}`} role="menu" style={{ left, ...(under ? { top: anchor.bottom + 6 } : { bottom: window.innerHeight - anchor.top + 6 }) }}>
       {children}
     </div>
   )
 }
 
 export type StatusBarProps = {
+  /** What can be done from anywhere: the first rows. */
+  actions: React.ReactNode
+  /** The AI cannot be reached. */
+  modelProblem: boolean
   /** Current paper: its outline and the section chain the view is in. */
   paper: { title: string; outline: OutlineItem[]; path: OutlineItem[] } | null
   onJumpBlock: (blockIndex: number) => void
@@ -71,6 +90,21 @@ export function StatusBar(p: StatusBarProps) {
   const [usage, setUsage] = useState<UsageTotals | null>(null)
   const [menu, setMenu] = useState<{ kind: 'crumb'; item: OutlineItem; rect: DOMRect } | { kind: 'layout'; rect: DOMRect } | null>(null)
   const [naming, setNaming] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => {
+      if (!host.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', down)
+    window.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', down)
+      window.removeEventListener('keydown', key)
+    }
+  }, [open])
 
   // Session usage estimate: refreshed every few seconds while the window is visible.
   useEffect(() => {
@@ -102,7 +136,22 @@ export function StatusBar(p: StatusBarProps) {
     : ''
 
   return (
-    <footer className="status-bar" role="status" aria-label={t('Status bar')}>
+    <div ref={host} className={`sb-host${p.problems > 0 || p.zotero.error || tr?.error || p.modelProblem ? ' warn' : ''}${open ? ' held' : ''}`}>
+    <button type="button" className={`side-fold sb-sign${open ? ' on' : ''}`} onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open} title={t('Settings')} aria-label={t('Settings')}>
+      <GearIcon size={17} />
+      {p.zotero.syncing || tr?.running ? <span className="sb-spin" aria-hidden="true" /> : <span className="sb-dot" aria-hidden="true" />}
+    </button>
+    <footer
+      className="status-bar"
+      role="status"
+      aria-label={t('Status bar')}
+      onClick={e => {
+        // A row does its thing and the menu is gone, but for those that open a menu of their own.
+        const row = (e.target as HTMLElement).closest('.sb-btn')
+        if (row && !row.hasAttribute('aria-haspopup')) setOpen(false)
+      }}
+    >
+      <div className="sb-acts">{p.actions}</div>
       <div className="sb-left">
         {p.paper && (
           <nav className="sb-crumbs" aria-label={t('Breadcrumb')}>
@@ -128,12 +177,13 @@ export function StatusBar(p: StatusBarProps) {
       <div className="sb-right">
         {tr && tr.total > 0 && (tr.running || tr.error || tr.done < tr.total) && (
           <span className={`sb-item${tr.error ? ' warn' : ''}`} title={tr.error ?? t('Translation progress')}>
-            {tr.running && <span className="sb-spin" aria-hidden="true" />}
+            {tr.running ? <span className="sb-spin" aria-hidden="true" /> : <Glyph name="translate" size={15} />}
             {t('Translation {done}/{total}', { done: tr.done, total: tr.total })}
           </span>
         )}
         {p.readingStatusLabel && (
           <button type="button" className="sb-item sb-btn" onClick={p.onOpenReadingBoard} title={t('Open the reading board')}>
+            <Glyph name="columns" size={15} />
             {p.readingStatusLabel}
           </button>
         )}
@@ -147,7 +197,7 @@ export function StatusBar(p: StatusBarProps) {
             <path d="M8 2.2 14.3 13.4H1.7z" strokeLinejoin="round" />
             <path d="M8 6.5v3.2M8 11.6v.1" strokeLinecap="round" />
           </svg>
-          {p.problems > 0 && p.problems}
+          {t('Problems')}{p.problems > 0 && <b>{p.problems}</b>}
         </button>
         {p.zotero.connected && (
           <button type="button" onClick={p.onOpenTasks} className={`sb-item sb-btn${p.zotero.error ? ' warn' : ''}`} title={p.zotero.error ?? (p.zotero.syncing ? t('Syncing with Zotero…') : t('Zotero connected'))}>
@@ -172,11 +222,13 @@ export function StatusBar(p: StatusBarProps) {
           {t('Library Q&A')}
         </button>
         <button type="button" className="sb-item sb-btn" onClick={p.onOpenActivity} title={usageTitle}>
+          <Glyph name="spark" size={15} />
           {usage ? `${formatTokens(usage.tokensIn + usage.tokensOut)} tok` : p.modelLabel}
         </button>
         <button
           type="button"
           className="sb-item sb-btn"
+          aria-haspopup="menu"
           onClick={e => setMenu({ kind: 'layout', rect: e.currentTarget.getBoundingClientRect() })}
           title={t('Layout presets')}
           aria-label={t('Layout presets')}
@@ -185,6 +237,7 @@ export function StatusBar(p: StatusBarProps) {
             <rect x="2" y="2.5" width="12" height="11" rx="2" />
             <path d="M6 2.5v11M6 8h8" />
           </svg>
+          {t('Layout presets')}
         </button>
         <button
           type="button"
@@ -195,6 +248,7 @@ export function StatusBar(p: StatusBarProps) {
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
           </svg>
+          {t('Focus mode')}
         </button>
       </div>
 
@@ -238,6 +292,7 @@ export function StatusBar(p: StatusBarProps) {
                   p.onApplyLayout(l.id)
                 }}
               >
+                <LayoutPicture of={l.state} />
                 <span className="sb-pop-label">{l.builtin ? t(l.name) : l.name}</span>
               </button>
               {!l.builtin && (
@@ -271,5 +326,6 @@ export function StatusBar(p: StatusBarProps) {
         </Popover>
       )}
     </footer>
+    </div>
   )
 }

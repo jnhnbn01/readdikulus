@@ -50,7 +50,7 @@ export function useOpenPapers({
   const { activeTab, backgroundTabs, closedTabsRef, closeTab, patchTab, pickTab, previewTabsRef, setTabState, showPaper, tabsRef, viewRef } = tabs
   const { loadedRef, mode, pendingJumpRef, refreshActiveTranslations, setDoc, setJumpTo } = paper
   const { setSplitPdf, startAnchor } = split
-  const { setFolded } = sides
+  const { unfoldLibrary } = sides
   const { setComparePapers } = dialogs
   const { allZoteroItems, setAllZoteroItems, setZoteroRefresh, zoteroArxivIds, zoteroConnected } = zotero
   const { arxivQueue, jobsRef, lastArxiv, setJobs, textQueue } = arxiv
@@ -218,10 +218,7 @@ export function useOpenPapers({
     else backgroundTabs.current.clear()
     if (docId || background) return next.id
     // Like a browser's address bar: the sidebar search takes the typing.
-    setFolded(f => {
-      if (f) localStorage.setItem('openpaper.sideFolded', '0')
-      return false
-    })
+    unfoldLibrary()
     setFocusSide(n => n + 1)
     return next.id
   }, [])

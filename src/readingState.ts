@@ -13,6 +13,11 @@ export type ReadingInfo = {
   progress?: number
   openedAt?: number
   title?: string
+  /** The page one was on, from 0, and how many there are; only where the PDF was read. */
+  page?: number
+  pages?: number
+  /** The section one was in. */
+  section?: string
 }
 
 const KEY = 'readdikulus.reading.v1'
@@ -84,11 +89,15 @@ export function noteOpened(id: string, title: string) {
   patch(id, { openedAt: Date.now(), title, status: cur?.status ?? 'reading' }, true)
 }
 
-export function noteProgress(id: string, progress: number) {
+export function noteProgress(id: string, progress: number, page?: number, pages?: number) {
   const p = Math.max(0, Math.min(1, progress))
-  const cur = data[id]?.progress ?? 0
-  if (Math.abs(cur - p) < 0.01) return
-  patch(id, { progress: p })
+  const cur = data[id]
+  if (Math.abs((cur?.progress ?? 0) - p) < 0.01 && (page === undefined || cur?.page === page)) return
+  patch(id, page === undefined ? { progress: p } : { progress: p, page, pages })
+}
+
+export function noteSection(id: string, section: string) {
+  if (data[id]?.section !== section) patch(id, { section })
 }
 
 export function useReading(): Record<string, ReadingInfo> {

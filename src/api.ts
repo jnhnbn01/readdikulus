@@ -768,7 +768,7 @@ export const api = {
   guideMake: (docId: string, lang: Lang, request: string) =>
     trackAi({ kind: 'guide', doc: docId, title: '' }, () => withText(docId, () => invoke<Guide>('guide_make', { docId, lang, request })), g => g.gist),
   distillGet: (docId: string) => invoke<Distill>('distill_get', { docId }),
-  distillSave: (docId: string, distill: Distill) => invoke<void>('distill_save', { docId, distill }),
+  distillSave: (docId: string, distill: Distill) => invoke<Distill>('distill_save', { docId, distill }),
   distilledGet: (docId: string, lang: Lang) => invoke<Distilled | null>('distilled_get', { docId, lang }),
   // What it wrote is not told to the list of AI jobs: it is hidden until the reader has written theirs.
   distilledMake: (docId: string, lang: Lang, request: string) =>
@@ -905,7 +905,7 @@ export const api = {
   piecesSort: (docId: string, ids: number[]) => invoke<void>('pieces_sort', { docId, ids }),
   /** Small pictures of parts of pages. */
   /** The first page of a paper, small; null when its PDF is not on this Mac. */
-  paperPage: (docId: string, attachment: string | null, width: number) => invoke<string | null>('paper_page', { docId, attachment, width }),
+  paperPage: (docId: string, attachment: string | null, width: number, page?: number) => invoke<string | null>('paper_page', { docId, attachment, width, page }),
   /** The first page of an arXiv paper that is not on this Mac; null when there is no picture of it. */
   paperFront: (arxivId: string) => invoke<string | null>('paper_front', { arxivId }),
   /** "Figure 3" or "Table 4" as the PDF prints it; null when it isn't found or the PDF is not on this Mac. */
@@ -980,6 +980,8 @@ export type Distill = {
   compared: string
   comments: { kind: 'wrong' | 'missing' | 'yours'; text: string; quote: string; at: AidSpot | null; place: string; evidence: string; done: boolean }[]
   hints: number
+  /** The note it is kept as as well, among the paper's notes; empty before there is one. */
+  note?: string
 }
 /** What the AI distilled, with its hints to the reader. */
 export type Distilled = {

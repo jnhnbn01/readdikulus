@@ -1686,5 +1686,15 @@
   "No notes yet": "ui",
   "Select text in the paper to mark it": "ui",
   "What you hold over the paper stays here": "ui",
-  "Reading the papers": "ui"
+  "Reading the papers": "ui",
+  "Appendix": "ui",
+  "Linked on the Mind Map": "ui",
+  "{arrows} next paper · {enter} open": "ui",
+  "Abstract": "ui",
+  "Cited here": "ui",
+  "The figures, equations and papers this page speaks of show here": "ui",
+  "Read on": "ui",
+  "{n} pages left": "ui",
+  "The whole map": "ui",
+  "Focus mode": "ui"
 }

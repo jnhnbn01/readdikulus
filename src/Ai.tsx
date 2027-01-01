@@ -1,3 +1,4 @@
+import { peeks, usePeekKey } from './peek'
 import { FoundPage } from './FirstPage'
 import { useEffect, useRef, useState } from 'react'
 import type { Hit, Lang, PromptId } from './api'
@@ -54,6 +55,7 @@ export function AiChat({
 }: Props) {
   useT()
   const [text, setText] = useState('')
+  const peekKey = usePeekKey()
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const { messages, loading } = state
@@ -104,8 +106,8 @@ export function AiChat({
                     const isInZotero = inZotero.has(hit.id)
                     const isAddingZotero = !!addingZotero?.has(hit.id)
                     return (
-                      <div key={hit.id} className="pick">
-                        <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" onClick={() => onTranslate(hit)}><FoundPage arxivId={hit.id} /></button>
+                      <div key={hit.id} className={`pick${peekKey === hit.id ? ' peeked' : ''}`} {...peeks({ key: hit.id, title: hit.title, authors: hit.authors, where: [hit.published.slice(0, 4)], summary: hit.summary, arxivId: hit.id, open: () => onTranslate(hit), add: zoteroConnected && onAddZotero && !isInZotero && !isAddingZotero ? () => onAddZotero(hit) : undefined, web: () => onWeb(hit) })}>
+                        <button type="button" className="page-open" tabIndex={-1} aria-hidden="true"><FoundPage arxivId={hit.id} /></button>
                         <div className="pick-title">{hit.title}</div>
                         <div className="pick-meta">
                           <span className="pick-id">arXiv:{hit.id}</span>

@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react'
+import { Glyph, type GlyphName } from './Glyph'
 import { api, arxivIdOf, errorText } from './api'
 import { ArxivIcon, BibtexIcon, PaperViewIcon } from './AppIcons'
 import { copyToClipboard } from './citations'
 import { t } from './i18n'
-import { CheckIcon, ExternalIcon } from './Icons'
+import { CheckIcon } from './Icons'
 import type { AnnotationsState } from './useAnnotations'
 import type { DialogsState } from './useDialogs'
 import type { DockMenusState } from './useDockMenus'
@@ -12,6 +14,26 @@ import type { PaperState } from './usePaper'
 import type { PaperLoaderState } from './usePaperLoader'
 import type { SplitViewState } from './useSplitView'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
+
+/** One thing to do, by its name; what it does in full is told when the pointer rests on it. */
+function Row({ icon, name, about, disabled, onClick }: { icon: GlyphName; name: string; about: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" className="dock-refresh-link" title={about} disabled={disabled} onClick={onClick}>
+      <Glyph name={icon} size={15} />
+      <span>{name}</span>
+    </button>
+  )
+}
+
+/** What is used often, side by side: its drawing over a word. */
+function Tile({ name, about, done = false, disabled, onClick, children }: { name: string; about: string; done?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" role="menuitem" className={`dock-tile${done ? ' copied' : ''}`} title={about} aria-label={about} disabled={disabled} onClick={onClick}>
+      {done ? <CheckIcon size={18} /> : children}
+      <span>{name}</span>
+    </button>
+  )
+}
 
 /** Refreshing one paper: its annotations, its text or PDF, its translation, and how it is translated. */
 export function DockRefreshMenu({
@@ -39,70 +61,60 @@ export function DockRefreshMenu({
   const busy = isRight ? secondary.reloading : reloadingDoc
   return (
     <div className="dock-refresh-pop dock-floating-pop" role="menu">
-      <button
-        type="button"
-        role="menuitem"
+      <Row
+        icon="refresh"
+        name={annSyncing ? t('Syncing annotations…') : t('Sync annotations')}
+        about={!isRight && !zoteroLink ? t('Add this paper to Zotero to sync its highlights and notes') : t('Sends highlights and notes to Zotero and brings in what changed there')}
         disabled={annSyncing || (!isRight && !zoteroLink)}
         onClick={() => {
           setDockPop(null)
           const id = isRight ? secondary.docId : doc.id
           if (id) void syncAnnotations(id, false).then(flashAnnUndo)
         }}
-      >
-        <b>{annSyncing ? t('Syncing annotations…') : t('Sync annotations')}</b>
-        <span>
-          {!isRight && !zoteroLink
-            ? t('Add this paper to Zotero to sync its highlights and notes')
-            : t('Sends highlights and notes to Zotero and brings in what changed there')}
-        </span>
-      </button>
+      />
       {inPdf || pdfPane[side] ? (
-        <button
-          type="button"
-          role="menuitem"
+        <Row
+          icon="file"
+          name={t('Reload PDF')}
+          about={t('Opens the PDF file again at this spot')}
           onClick={() => {
             setDockPop(null)
             if (isRight) setPdfReloadR(n => n + 1)
             else setPdfReload(n => n + 1)
           }}
-        >
-          <b>{t('Reload PDF')}</b>
-          <span>{t('Opens the PDF file again at this spot')}</span>
-        </button>
+        />
       ) : (
         // These rebuild the text view; the PDF shows the file itself.
         <>
-          <button
-            type="button"
-            role="menuitem"
+          <Row
+            icon="cards"
+            name={t('Reload components')}
+            about={t('Refreshes figures, math, and formatting while keeping translations')}
             disabled={busy}
             onClick={() => {
               setDockPop(null)
               if (isRight) void secondary.reloadComponents()
               else void reloadDocComponents(doc.id)
             }}
-          >
-            <b>{t('Reload components')}</b>
-            <span>{t('Refreshes figures, math, and formatting while keeping translations')}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
+          />
+          <Row
+            icon="download"
+            name={t('Re-fetch original paper')}
+            about={t('Syncs annotations first, then downloads the original paper fresh from source')}
             disabled={busy}
             onClick={() => {
               setDockPop(null)
               if (isRight) void secondary.refetchSource()
               else void refetchDocSource(doc.id)
             }}
-          >
-            <b>{t('Re-fetch original paper')}</b>
-            <span>{t('Syncs annotations first, then downloads the original paper fresh from source')}</span>
-          </button>
+          />
         </>
       )}
-      <button
-        type="button"
-        role="menuitem"
+      <div className="dock-refresh-sep" />
+      <Row
+        icon="translate"
+        name={t('Retranslate with current model')}
+        about={t('Reloads components first, then retranslates from scratch')}
         disabled={busy}
         onClick={() => {
           setDockPop(null)
@@ -115,33 +127,25 @@ export function DockRefreshMenu({
             })()
           }
         }}
-      >
-        <b>{t('Retranslate with current model')}</b>
-        <span>{t('Reloads components first, then retranslates from scratch')}</span>
-      </button>
-      <div className="dock-refresh-sep" />
-      <button
-        type="button"
-        role="menuitem"
+      />
+      <Row
+        icon="guide"
+        name={t('Paper glossary…')}
+        about={t('Lock consistent translations for domain terms')}
         onClick={() => {
           setDockPop(null)
           setGlossaryTarget(side)
         }}
-      >
-        <b>{t('Paper glossary…')}</b>
-        <span>{t('Lock consistent translations for domain terms')}</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
+      />
+      <Row
+        icon="pencil"
+        name={t('Prompt feedback…')}
+        about={t('Tune translation style & rules')}
         onClick={() => {
           setDockPop(null)
           setPromptFeedbackTarget(side)
         }}
-      >
-        <b>{t('Prompt feedback…')}</b>
-        <span>{t('Tune translation style & rules')}</span>
-      </button>
+      />
     </div>
   )
 }
@@ -181,104 +185,63 @@ export function DockCiteMenu({
     : zItem?.url || (zItem?.doi ? `https://doi.org/${zItem.doi}` : targetDoc.source.startsWith('http') ? targetDoc.source : null)
   return (
     <div className="dock-refresh-pop dock-cite-pop dock-floating-pop" role="menu">
-      <button
-        type="button"
-        role="menuitem"
-        className={`dock-refresh-link${bibtexState === 'copied' ? ' copied' : ''}`}
-        disabled={bibtexState === 'copying'}
-        onClick={() => void copyBibtex(targetDoc.id)}
-      >
-        <span className="dock-refresh-link-left">
-          <BibtexIcon size={14} />
-          <span>
-            {bibtexState === 'copied'
-              ? t('BibTeX copied')
-              : bibtexState === 'copying'
-                ? t('Copying BibTeX…')
-                : t('Copy BibTeX')}
-          </span>
-        </span>
-        <span aria-hidden="true">{bibtexState === 'copied' ? <CheckIcon size={13} /> : null}</span>
-      </button>
+      <div className="dock-tiles">
+        <Tile name="BibTeX" about={bibtexState === 'copied' ? t('BibTeX copied') : t('Copy BibTeX')} done={bibtexState === 'copied'} disabled={bibtexState === 'copying'} onClick={() => void copyBibtex(targetDoc.id)}>
+          <BibtexIcon size={18} />
+        </Tile>
+        {shareUrl && (
+          <Tile
+            name="URL"
+            about={linkCopied ? t('Link copied') : effectiveArxiv ? t('Copy arXiv link') : t('Copy paper link')}
+            done={linkCopied}
+            onClick={() => {
+              void copyToClipboard(shareUrl).then(() => {
+                setLinkCopied(true)
+                window.setTimeout(() => setLinkCopied(false), 1800)
+              })
+            }}
+          >
+            <Glyph name="link" size={18} />
+          </Tile>
+        )}
+        {effectiveArxiv && (
+          <Tile
+            name="arXiv"
+            about={t('Open on arXiv')}
+            onClick={() => {
+              setDockPop(null)
+              openWeb(effectiveArxiv)
+            }}
+          >
+            <ArxivIcon size={18} />
+          </Tile>
+        )}
+        {(inPdf || pdfPane[side]) && (
+          <Tile
+            name={t('Preview')}
+            about={t('Open in Preview')}
+            onClick={() => {
+              setDockPop(null)
+              void api.paperPdfOpenExternal(targetDoc.id).catch(e => flashAnnUndo(errorText(e)))
+            }}
+          >
+            <PaperViewIcon view="pdf" />
+          </Tile>
+        )}
+      </div>
       <div className="dock-cite-styles" role="group" aria-label={t('Copy citation')}>
         {(['apa', 'ieee', 'chicago', 'mla'] as const).map(st => (
           <button
             key={st}
             type="button"
             className={copiedCiteStyle === st ? 'copied' : ''}
+            title={t('Copy {style}', { style: st.toUpperCase() })}
             onClick={() => void copyFormattedCitation(targetDoc, st)}
           >
-            {copiedCiteStyle === st ? <CheckIcon size={13} /> : st.toUpperCase()}
+            {copiedCiteStyle === st ? <CheckIcon size={13} /> : st === 'chicago' ? 'Chicago' : st.toUpperCase()}
           </button>
         ))}
       </div>
-      {(inPdf || pdfPane[side]) && (
-        <>
-          <div className="dock-refresh-sep" />
-          <button
-            type="button"
-            role="menuitem"
-            className="dock-refresh-link"
-            onClick={() => {
-              setDockPop(null)
-              void api.paperPdfOpenExternal(targetDoc.id).catch(e => flashAnnUndo(errorText(e)))
-            }}
-          >
-            <span className="dock-refresh-link-left">
-              <PaperViewIcon view="pdf" />
-              <span>{t('Open in Preview')}</span>
-            </span>
-            <ExternalIcon />
-          </button>
-        </>
-      )}
-      {(effectiveArxiv || shareUrl) && (
-        <>
-          <div className="dock-refresh-sep" />
-          {effectiveArxiv && (
-            <button
-              type="button"
-              role="menuitem"
-              className="dock-refresh-link"
-              onClick={() => {
-                setDockPop(null)
-                openWeb(effectiveArxiv)
-              }}
-            >
-              <span className="dock-refresh-link-left">
-                <ArxivIcon size={14} />
-                <span>{t('Open on arXiv')}</span>
-              </span>
-              <ExternalIcon />
-            </button>
-          )}
-          {shareUrl && (
-            <button
-              type="button"
-              role="menuitem"
-              className={`dock-refresh-link${linkCopied ? ' copied' : ''}`}
-              onClick={() => {
-                void copyToClipboard(shareUrl).then(() => {
-                  setLinkCopied(true)
-                  window.setTimeout(() => setLinkCopied(false), 1800)
-                })
-              }}
-            >
-              <span className="dock-refresh-link-left">
-                <ArxivIcon size={14} />
-                <span>
-                  {linkCopied
-                    ? t('Link copied')
-                    : effectiveArxiv
-                      ? t('Copy arXiv link')
-                      : t('Copy paper link')}
-                </span>
-              </span>
-              <span aria-hidden="true">{linkCopied ? <CheckIcon size={13} /> : null}</span>
-            </button>
-          )}
-        </>
-      )}
     </div>
   )
 }

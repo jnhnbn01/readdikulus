@@ -1686,5 +1686,15 @@
   "No notes yet": "아직 노트가 없어요",
   "Select text in the paper to mark it": "논문에서 문장을 드래그해 표시해 보세요",
   "What you hold over the paper stays here": "띄워 본 figure가 여기에 남아요",
-  "Reading the papers": "논문을 읽는 중"
+  "Reading the papers": "논문을 읽는 중",
+  "Appendix": "부록",
+  "Linked on the Mind Map": "Mind Map에서 이어진 논문",
+  "{arrows} next paper · {enter} open": "{arrows} 다음 논문 · {enter} 열기",
+  "Abstract": "초록",
+  "Cited here": "여기서 인용한 논문",
+  "The figures, equations and papers this page speaks of show here": "이 쪽에서 말하는 그림, 수식, 논문이 여기 나와요",
+  "Read on": "이어 읽기",
+  "{n} pages left": "{n}쪽 남음",
+  "The whole map": "전체 보기",
+  "Focus mode": "집중 모드"
 }

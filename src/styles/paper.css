@@ -51,9 +51,12 @@
 .cl-link > b { padding: 11px 13px 0; font-size: var(--fs-3); font-weight: 620; letter-spacing: -.01em; }
 .cl-link > code { padding: 2px 13px 10px; }
 .printed-eq { display: flex; align-items: center; min-height: 58px; padding: 10px 14px; overflow: hidden; border-bottom: 1px solid var(--line); background: #fff; color: #17171a; font-size: calc(14px * var(--fz, 1)); white-space: nowrap; }
-.printed-eq > span { flex: 0 1 auto; min-width: 0; margin: auto; padding-right: 22px; overflow: hidden; -webkit-mask-image: linear-gradient(to left, transparent, #000 22px); mask-image: linear-gradient(to left, transparent, #000 22px); }
+.printed-eq > span { flex: 0 1 auto; min-width: 0; margin: auto; overflow: hidden; }
+.printed-eq > span.cut { -webkit-mask-image: linear-gradient(to left, transparent, #000 26px); mask-image: linear-gradient(to left, transparent, #000 26px); }
 .printed-eq img { max-width: 100%; max-height: 64px; margin: auto; object-fit: contain; }
-:root[data-theme='dark'] .printed-eq { background: #e9e9ec; }
+:root[data-theme='dark'] .printed-eq:not(.pic) { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+:root[data-theme='dark'] .printed-eq.pic { background: #e9e9ec; }
+:root[data-theme='dark'][data-reader-light='1'] .tr-shell .printed-eq:not(.pic) { background: #fff; color: #17171a; }
 .cl-first { display: block; padding: 8px 0 9px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 3.5%, transparent); font: calc(11.5px * var(--fz, 1))/1.65 var(--mono); color: var(--text-2); }
 .cl-first > span { display: flex; overflow: hidden; white-space: pre; }
 .cl-first i { flex: none; width: 40px; padding-right: 12px; font-style: normal; text-align: right; color: var(--placeholder); }
@@ -101,3 +104,59 @@
 .ann-card .shown img { max-height: 130px; }
 .note-card .shown { margin: 12px 0 2px; }
 .note-card .shown img { max-height: 150px; }
+
+/* ---- Outline ---- */
+.ol-item.depth-1 > .ol-link .ol-label { font-size: calc(13.5px * var(--fz, 1)); font-weight: 560; }
+.ol-item { min-height: 30px; }
+.ol-item.active { background: none; }
+.ol-item.active::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--accent); }
+.ol-item { position: relative; }
+.ol-appendix { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 8px 0 7px; border: 0; background: none; font: inherit; text-align: left; color: var(--muted); }
+.ol-appendix .ol-count { margin-left: auto; }
+.ol-appendix:hover { background: var(--hover); }
+.ol-group + .ol-group { margin-top: 18px; }
+.ol-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; padding: 6px 8px 2px; }
+.ol-pic { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; height: 82px; padding: 6px; overflow: hidden; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--text) 4%, transparent); text-align: left; transition: box-shadow .15s ease; }
+.ol-pic.drawn { background: #fff; box-shadow: 0 0 0 .5px var(--rule), 0 1px 2px rgb(0 0 0 / .06); }
+.ol-pic:hover { box-shadow: 0 0 0 1.5px var(--accent); }
+.ol-pic img { position: absolute; inset: 6px 6px 19px; width: calc(100% - 12px); height: calc(100% - 25px); object-fit: contain; }
+.ol-pic small { font: 500 calc(10px * var(--fz, 1))/1 var(--sans); color: #55555e; }
+.ol-pic:not(.drawn) small { color: var(--muted); }
+.ol-pic .ol-sub { display: -webkit-box; flex: 1; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
+:root[data-theme='dark'] .ol-pic.drawn { background: #e9e9ec; }
+:root[data-theme='dark'] .ol-pic.drawn img { mix-blend-mode: multiply; }
+.ol-thing .printed-eq { min-height: 0; padding: 7px 10px; border: 0; border-radius: 8px; box-shadow: 0 0 0 .5px var(--rule); font-size: calc(11.5px * var(--fz, 1)); }
+
+/* ---- A mark looks the way it does on the page ---- */
+.ann-card, .ann-card.selected { padding: 14px 0 15px; }
+.ann-card::before { display: none; }
+.ann-card .ann-quote { display: inline; padding: 1px 2px; margin: 0 -2px; border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; background: color-mix(in srgb, var(--ann-color, #ffd400) 30%, transparent); font-size: calc(14px * var(--fz, 1)); line-height: 1.72; }
+.ann-card.auto .ann-quote { background: color-mix(in srgb, var(--ann-color) 15%, transparent); }
+.ann-card .ann-card-head { margin-bottom: 5px; }
+.ann-card .ann-comment { margin-top: 8px; }
+:root[data-theme='dark'] .ann-card .ann-quote { background: color-mix(in srgb, var(--ann-color, #ffd400) 26%, transparent); }
+
+/* ---- More at once where the window is wide ---- */
+.hot-scroll { container: feed / inline-size; }
+@container feed (min-width: 1120px) {
+  .arxiv-list, .hot-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 52px; max-width: 1360px; }
+  .arxiv-list > :not(.hit) { grid-column: 1 / -1; }
+  .hot-page-head:not(.rank-view *) { max-width: 1360px; }
+  .hot-list { --sheet: 104px; }
+  .hot-card { grid-template-columns: 38px var(--sheet) minmax(0, 1fr); column-gap: 14px; }
+  .hot-card > .hot-votes { position: absolute; left: 14px; top: 46px; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; padding: 0; }
+  .hot-card > .hot-votes > span { gap: 4px; }
+  .hot-card-summary { -webkit-line-clamp: 3; }
+}
+.hot-list { --sheet: 104px; }
+.hot-card, .hit { padding-block: 16px; }
+.hit { --sheet: 100px; grid-template-columns: 100px minmax(0, 1fr); column-gap: 18px; }
+
+/* ---- Ranking: the darker, the nearer to the best of that area ---- */
+.rank-row:not(.rank-head) > .rank-area { --tint: calc(var(--h, 0) * 34%); justify-self: stretch; padding: 3px 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent) var(--tint), transparent); color: var(--text-2); }
+.rank-row { padding: 5px 0; }
+.rank-head { padding-right: 0; }
+.rank-head > .rank-area { padding-right: 7px; }
+
+/* ---- Settings: room for what is in them ---- */
+.settings-dialog { grid-template-columns: calc(200px * var(--fz)) minmax(0, 1fr); width: min(calc(900px * var(--fz)), calc(100vw - 48px)); height: min(calc(760px * var(--fz)), calc(100vh - 48px)); }

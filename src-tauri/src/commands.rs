@@ -10,7 +10,7 @@ use crate::library::{Folder, Library, Meta};
 use crate::model::{self, Doc};
 use crate::translate::Mode;
 use crate::{
-    arxiv, ask, coderepo, distill, graph, hotpapers, hybrid, llm, mindmap, pdf, prompts,
+    arxiv, ask, coderepo, distill, distill_note, graph, hotpapers, hybrid, llm, mindmap, pdf, prompts,
     recommend, resources, roadmap, satellite, search, storage, translate, update, zotero,
 };
 use serde::{Deserialize, Serialize};
@@ -576,7 +576,7 @@ pub async fn distill_get(state: State<'_, Arc<AppState>>, doc_id: String) -> Res
     let state = state.inner().clone();
     blocking(move || {
         let id = state.library.current_id(&doc_id);
-        let d = state.library.distill(&id);
+        let d = distill_note::together(&state.library, &id).unwrap_or_else(|_| state.library.distill(&id));
         Ok(match state.library.doc(&id) {
             Ok(doc) => distill::fit_comments(d, &doc),
             Err(_) => d,
@@ -586,13 +586,13 @@ pub async fn distill_get(state: State<'_, Arc<AppState>>, doc_id: String) -> Res
 }
 
 #[tauri::command]
-pub async fn distill_save(state: State<'_, Arc<AppState>>, doc_id: String, distill: distill::Distill) -> Result<(), String> {
+pub async fn distill_save(state: State<'_, Arc<AppState>>, doc_id: String, distill: distill::Distill) -> Result<distill::Distill, String> {
     let state = state.inner().clone();
     blocking(move || {
         let id = state.library.current_id(&doc_id);
         // Its name stays with it: the paper's own files may go.
         let title = state.library.meta(&id).map(|m| m.title).unwrap_or_else(|| distill.title.clone());
-        state.library.set_distill(&id, &distill::Distill { title, ..distill })
+        distill_note::save(&state.library, &id, distill::Distill { title, ..distill })
     })
     .await
 }
@@ -636,7 +636,7 @@ pub async fn distill_compare(state: State<'_, Arc<AppState>>, doc_id: String, te
         let doc = state.library.doc(&doc_id)?;
         let _usage = crate::usage::scope(Some(&doc_id), "distill");
         let written = state.library.distilled(&doc_id, lang).ok_or("The AI has not read the paper yet")?;
-        distill::compare(&state.backend("guide")?, &doc, &text, &written, lang, running.cancel())
+        distill::compare(&state.backend("guide")?, &doc, &zotero::without_pictures(&text), &written, lang, running.cancel())
     })
     .await
 }
@@ -2385,6 +2385,18 @@ pub async fn paper_float(state: State<'_, Arc<AppState>>, doc_id: String, label:
 #[cfg(test)]
 mod float_tests {
     #[test]
+    #[ignore = "times a PDF given as PDF_FILE"]
+    fn time_of_a_picture() {
+        let path = std::env::var("PDF_FILE").unwrap();
+        for _ in 0..4 {
+            let start = std::time::Instant::now();
+            let bytes = std::fs::read(&path).unwrap();
+            let jpeg = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.crop_at(1, [60., 400., 550., 700.], 1.55, false));
+            println!("{} ms, {} bytes", start.elapsed().as_millis(), jpeg.map_or(0, |j| j.len()));
+        }
+    }
+
+    #[test]
     fn a_figure_is_found_by_its_name() {
         let areas = serde_json::json!([
             { "pageIndex": 0, "floats": [{ "caption": "Fig. 12: Later", "rect": [1., 2., 3., 4.] }] },
@@ -2425,7 +2437,13 @@ pub async fn paper_notes_list(
     doc_id: String,
 ) -> Result<Vec<zotero::PaperNote>, String> {
     let state = state.inner().clone();
-    blocking(move || Ok(zotero::load_local_notes(&state.library, &state.library.current_id(&doc_id)))).await
+    blocking(move || {
+        let id = state.library.current_id(&doc_id);
+        // What was distilled is one of them.
+        let _ = distill_note::together(&state.library, &id);
+        Ok(zotero::load_local_notes(&state.library, &id))
+    })
+    .await
 }
 
 /// Brings the paper's notes and Zotero's together.
@@ -3341,10 +3359,10 @@ pub fn pieces_sort(app: tauri::AppHandle, state: State<'_, Arc<AppState>>, doc_i
 }
 
 /// Small pictures of parts of pages. None for a page that is shown turned.
-/// The first page of a paper, `width` pixels wide: how one knows it again. Drawn from the PDF that the app or Zotero
+/// The first page of a paper, or the one asked for, `width` pixels wide: how one knows it again. Drawn from the PDF that the app or Zotero
 /// (`attachment`) has on this Mac; nothing is fetched for it.
 #[tauri::command]
-pub async fn paper_page(state: State<'_, Arc<AppState>>, doc_id: String, attachment: Option<String>, width: f64) -> Result<Option<String>, String> {
+pub async fn paper_page(state: State<'_, Arc<AppState>>, doc_id: String, attachment: Option<String>, width: f64, page: Option<usize>) -> Result<Option<String>, String> {
     use base64::Engine;
     // One after another: a list asks for many at once, and the reader comes first.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -3353,7 +3371,7 @@ pub async fn paper_page(state: State<'_, Arc<AppState>>, doc_id: String, attachm
         let _one = ONE.held();
         let path = zotero::pdf_here(&state.library, &state.zotero, &doc_id).or_else(|| zotero::find_local_pdf(&state.zotero.settings().local_dir, &attachment?));
         let Some(bytes) = path.and_then(|p| std::fs::read(p).ok()) else { return Ok(None) };
-        let jpeg = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.page(0, width.clamp(60., 900.)));
+        let jpeg = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.page(page.unwrap_or(0), width.clamp(60., 900.)));
         Ok(jpeg.map(|j| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(j))))
     })
     .await

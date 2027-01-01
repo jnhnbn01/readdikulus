@@ -1,3 +1,4 @@
+import { FirstPage } from './FirstPage'
 import { Glyph } from './Glyph'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, type CompareRequestPaper, type Lang } from './api'
@@ -137,6 +138,7 @@ export function CompareDialog({
           {papers.map((p, i) => (
             <span key={p.id} className="compare-chip" title={p.title}>
               <b>{i + 1}</b>
+              <FirstPage docId={p.id} />
               <span>{p.title}</span>
               {p.year && <small>{p.year}</small>}
             </span>

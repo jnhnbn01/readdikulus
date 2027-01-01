@@ -1,3 +1,4 @@
+import { ReadLine } from './ReadLine'
 import { useState } from 'react'
 import { BibtexIcon, BilingualIcon, PaperViewIcon, RefreshIcon, SplitPaneIcon } from './AppIcons'
 import { DockAssistantBar, DockAssistantChat } from './Assistant'
@@ -164,9 +165,9 @@ export function PaperDock({
   const dockMenu = (side: 'left' | 'right') =>
     dockPop?.kind === 'more' ? (
       <div className="dock-more-pop">
-        <DockRefreshMenu side={side} notices={notices} paper={paper} split={split} dialogs={dialogs} marks={marks} loader={loader} dock={dock} />
-        <div className="dock-refresh-sep" />
         <DockCiteMenu side={side} notices={notices} paper={paper} split={split} zotero={zotero} marks={marks} dock={dock} opener={opener} />
+        <div className="dock-refresh-sep" />
+        <DockRefreshMenu side={side} notices={notices} paper={paper} split={split} dialogs={dialogs} marks={marks} loader={loader} dock={dock} />
       </div>
     ) : dockPop?.kind === 'refresh' ? (
       <DockRefreshMenu side={side} notices={notices} paper={paper} split={split} dialogs={dialogs} marks={marks} loader={loader} dock={dock} />
@@ -348,6 +349,7 @@ export function PaperDock({
       role="toolbar"
       aria-label={t('Columns')}
     >
+      {inPaper && !inSplit && <ReadLine />}
       {assistant.open && inPaper ? (
         <DockAssistantBar ask={assistant} docTitle={chatTitle} modelLogoId={activeLogo} />
       ) : (

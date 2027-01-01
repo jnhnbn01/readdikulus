@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Glyph } from './Glyph'
 import { ChevronDownIcon } from './Icons'
 import type { Mode } from './api'
 import { t, useT } from './i18n'
@@ -8,11 +10,13 @@ export function StartMenu({ label, title, onPick }: { label: string; title?: str
   useT()
   const [menuPos, setMenuPos] = useState<{ left: number; bottom: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const openMenu = menuPos !== null
   useEffect(() => {
     if (!openMenu) return
     const close = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setMenuPos(null)
+      const at = e.target as Node
+      if (!box.current?.contains(at) && !menu.current?.contains(at)) setMenuPos(null)
     }
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuPos(null)
     document.addEventListener('pointerdown', close)
@@ -43,21 +47,26 @@ export function StartMenu({ label, title, onPick }: { label: string; title?: str
         <span>{label}</span>
         <ChevronDownIcon size={12} className="caret" />
       </button>
-      {menuPos && (
+      {/* On the page itself: inside the dock, which is blurred, `fixed` counts from the dock and the menu opened outside the window. */}
+      {menuPos && createPortal(
         <div
+          ref={menu}
           className="start-menu start-menu-fixed"
           role="menu"
           style={{ left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }}
         >
           <button role="menuitem" onClick={() => pick('plain')}>
+            <Glyph name="translate" size={16} />
             <b>{t('Translate')}</b>
             <span>{t('Faithful, sentence by sentence')}</span>
           </button>
           <button role="menuitem" onClick={() => pick('easy')}>
+            <Glyph name="bulb" size={16} />
             <b>{t('Make easy version')}</b>
             <span>{t('Hard terms in plain words')}</span>
           </button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

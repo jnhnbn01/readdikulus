@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { BilingualIcon, PdfIcon } from './AppIcons'
 import { Glyph } from './Glyph'
 import { GearIcon, ThemeToggleSunIcon } from './Icons'
 import { t } from './i18n'
@@ -7,18 +6,17 @@ import { shortcut } from './platform'
 import { type Theme, applyTheme, initialTheme, subscribeTheme } from './theme'
 import type { DialogsState } from './useDialogs'
 import type { ImportsState } from './useImports'
-import type { ModelsState } from './useModels'
 import type { NoticesState } from './useNotices'
 import type { SidebarsState } from './useSidebars'
 import type { SurveyState } from './useSurvey'
-import { type TabsState, lastFeed } from './useTabs'
+import { type TabsState, lastFeed, lastMap } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 
 // v2: the order changed in 1.6, and one saved before would have hidden it.
 const RAIL_ORDER_KEY = 'readdikulus.railOrder.v2'
-type RailItemId = 'library' | 'mindmap' | 'ai' | 'arxiv' | 'ranking' | 'graph'
+type RailItemId = 'library' | 'mindmap' | 'ai' | 'arxiv' | 'ranking'
 /** The reader's own papers, then where new ones are found, then what has to do with neither. */
-const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'mindmap', 'graph', 'ai', 'arxiv', 'ranking']
+const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'mindmap', 'ai', 'arxiv', 'ranking']
 
 function loadRailOrder(): RailItemId[] {
   try {
@@ -38,42 +36,20 @@ function loadRailOrder(): RailItemId[] {
   }
 }
 
-/** The strip of buttons at the left edge; the ones at the top can be dragged into another order. */
+/** The places of the app, as a segmented bar left of the tabs, in an order one can change by dragging. */
 export function ActivityRail({
-  notices,
   tabs,
   sides,
-  models,
-  dialogs,
-  zotero,
-  imports,
   survey,
 }: {
-  notices: NoticesState
   tabs: TabsState
   sides: SidebarsState
-  models: ModelsState
-  dialogs: DialogsState
-  zotero: ZoteroLibraryState
-  imports: ImportsState
   survey: SurveyState
 }) {
-  const { busy } = notices
   const { setView, view } = tabs
   const { fold, folded, showSidebar } = sides
-  const { llm } = models
-  const { setSettingsTab } = dialogs
-  const { zoteroConnected } = zotero
-  const { pickPdf } = imports
   const { chat } = survey
 
-  const [theme, setTheme] = useState<Theme>(initialTheme)
-  useEffect(() => subscribeTheme(() => setTheme(initialTheme())), [])
-  const toggleAppTheme = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    applyTheme(next, true)
-    setTheme(next)
-  }
   const [railOrder, setRailOrder] = useState<RailItemId[]>(loadRailOrder)
   const [draggingRailId, setDraggingRailId] = useState<RailItemId | null>(null)
   const [dropRailIdx, setDropRailIdx] = useState<number | null>(null)
@@ -83,30 +59,30 @@ export function ActivityRail({
   railOrderRef.current = railOrder
   const startRailDrag = (id: RailItemId, e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return
-    const startY = e.clientY
+    const startX = e.clientX
     let dragging = false
     let latestDrop: number | null = null
 
-    const calcDropIdx = (clientY: number) => {
+    const calcDropIdx = (clientX: number) => {
       const container = railGroupRef.current
       if (!container) return 0
       const btns = Array.from(container.querySelectorAll<HTMLButtonElement>('button[data-rail-id]'))
       for (let i = 0; i < btns.length; i++) {
         const r = btns[i]!.getBoundingClientRect()
-        if (clientY < r.top + r.height / 2) return i
+        if (clientX < r.left + r.width / 2) return i
       }
       return btns.length
     }
 
     const onMove = (ev: PointerEvent) => {
-      if (!dragging && Math.abs(ev.clientY - startY) < 5) return
+      if (!dragging && Math.abs(ev.clientX - startX) < 5) return
       if (!dragging) {
         dragging = true
         didDragRailRef.current = true
         setDraggingRailId(id)
         document.body.classList.add('rail-dragging')
       }
-      latestDrop = calcDropIdx(ev.clientY)
+      latestDrop = calcDropIdx(ev.clientX)
       setDropRailIdx(latestDrop)
     }
 
@@ -154,28 +130,22 @@ export function ActivityRail({
     }
   > = {
     library: {
-      active: showSidebar,
+      active: view === 'zotero' || (showSidebar && !folded),
       title: showSidebar
         ? folded
           ? t('Show collections sidebar ({shortcut})', { shortcut: shortcut('B') })
           : t('Hide collections sidebar ({shortcut})', { shortcut: shortcut('B') })
-        : `${t('Zotero library')} (${shortcut('B')})`,
+        : t('Zotero library'),
       label: t('Zotero library'),
-      onClick: () => {
-        if (showSidebar) {
-          fold(!folded)
-        } else {
-          if (folded) fold(false)
-          setView('zotero')
-        }
-      },
-      icon: <BilingualIcon width={17} height={14} />,
+      // Beside the library or a paper it opens and closes the sidebar; from anywhere else it leads to the library.
+      onClick: () => (showSidebar ? fold(!folded) : setView('zotero')),
+      icon: <Glyph name="library" size={17} />,
     },
     mindmap: {
-      active: view === 'mindmap',
-      title: 'Mind Map',
+      active: view === 'mindmap' || view === 'graph',
+      title: `Mind Map · ${t('Citation lineage graph')}`,
       label: 'Mind Map',
-      onClick: () => setView('mindmap'),
+      onClick: () => setView(view === 'graph' ? 'graph' : lastMap()),
       icon: <Glyph name="mindmap" size={17} />,
     },
     ai: {
@@ -183,11 +153,7 @@ export function ActivityRail({
       title: t('AI Survey'),
       label: t('AI Survey'),
       onClick: () => setView('ai'),
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M8 2.2 9.4 6l3.8 1.4-3.8 1.4L8 12.6 6.6 8.8 2.8 7.4 6.6 6 8 2.2Z" />
-        </svg>
-      ),
+      icon: <Glyph name="survey" size={17} />,
       dot: chat.loading,
     },
     arxiv: {
@@ -195,40 +161,14 @@ export function ActivityRail({
       title: `arXiv · ${t('Hot Papers')}`,
       label: `arXiv · ${t('Hot Papers')}`,
       onClick: () => setView(view === 'hot' ? 'hot' : lastFeed()),
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M6.4 13.8H4a1.2 1.2 0 0 1-1.2-1.2V3.4A1.2 1.2 0 0 1 4 2.2h4.8l3.4 3.3v1.2" />
-          <path d="M5.4 5.6h2.2M5.4 8.4h1.2" />
-          <circle cx="10.2" cy="10.6" r="2.5" />
-          <path d="m12.1 12.5 1.7 1.7" />
-        </svg>
-      ),
+      icon: <Glyph name="feed" size={17} />,
     },
     ranking: {
       active: view === 'ranking',
       title: t('AI Ranking'),
       label: t('AI Ranking'),
       onClick: () => setView('ranking'),
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5.8 13.2V3.9a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v9.3" />
-          <path d="M5.8 6.6H3a1 1 0 0 0-1 1v5.6h12V10a1 1 0 0 0-1-1h-2.8" />
-        </svg>
-      ),
-    },
-    graph: {
-      active: view === 'graph',
-      title: t('Citation lineage graph'),
-      label: t('Citation lineage graph'),
-      onClick: () => setView('graph'),
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="3.8" cy="8" r="1.7" />
-          <circle cx="12" cy="4.2" r="1.7" />
-          <circle cx="12" cy="11.8" r="1.7" />
-          <path d="M5.4 7.3 10.4 4.9M5.4 8.7l5 2.4" />
-        </svg>
-      ),
+      icon: <Glyph name="podium" size={17} />,
     },
   }
 
@@ -264,38 +204,38 @@ export function ActivityRail({
           <span className="rail-drop-line tail" aria-hidden="true" />
         )}
       </div>
-      <div className="rail-group rail-bottom">
-        <button
-          type="button"
-          className="rail-btn"
-          onClick={pickPdf}
-          disabled={!!busy}
-          title={zoteroConnected ? t('Add a PDF file to Zotero and open it') : t('Open a PDF file')}
-          aria-label={zoteroConnected ? t('Add a PDF file to Zotero and open it') : t('Open a PDF file')}
-        >
-          <PdfIcon />
-        </button>
-        <button
-          type="button"
-          className="rail-btn"
-          onClick={toggleAppTheme}
-          aria-pressed={theme === 'dark'}
-          title={theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode')}
-          aria-label={theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode')}
-        >
-          <ThemeToggleSunIcon size={17} />
-        </button>
-        <button
-          type="button"
-          className="rail-btn"
-          onClick={() => setSettingsTab('general')}
-          title={`${t('Settings')} (${shortcut(',')})`}
-          aria-label={t('Settings')}
-        >
-          <GearIcon size={17} />
-          {llm?.problem && !llm.backup && <span className="settings-dot warn rail-warn" aria-hidden="true" />}
-        </button>
-      </div>
     </nav>
+  )
+}
+
+/** What can be done from anywhere, as rows of the menu at the right end of the bar. */
+export function AppActions({ notices, dialogs, zotero, imports }: { notices: NoticesState; dialogs: DialogsState; zotero: ZoteroLibraryState; imports: ImportsState }) {
+  const [theme, setTheme] = useState<Theme>(initialTheme)
+  useEffect(() => subscribeTheme(() => setTheme(initialTheme())), [])
+  const dark = theme === 'dark'
+  return (
+    <>
+      <button type="button" className="sb-item sb-btn" onClick={() => dialogs.setSettingsTab('general')}>
+        <GearIcon size={15} />
+        {t('Settings')}
+        <kbd>{shortcut(',')}</kbd>
+      </button>
+      <button type="button" className="sb-item sb-btn" onClick={imports.pickPdf} disabled={!!notices.busy} title={zotero.zoteroConnected ? t('Add a PDF file to Zotero and open it') : undefined}>
+        <Glyph name="addFile" size={15} />
+        {t('Open a PDF file')}
+      </button>
+      <button
+        type="button"
+        className="sb-item sb-btn"
+        aria-pressed={dark}
+        onClick={() => {
+          applyTheme(dark ? 'light' : 'dark', true)
+          setTheme(dark ? 'light' : 'dark')
+        }}
+      >
+        <ThemeToggleSunIcon size={15} />
+        {dark ? t('Switch to light mode') : t('Switch to dark mode')}
+      </button>
+    </>
   )
 }

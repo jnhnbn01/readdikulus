@@ -71,7 +71,6 @@
 .topbar-left { flex: none; display: flex; align-items: center; height: 100%; width: calc(var(--rail-w) + var(--side-w) - 14px - 10px); }
 :root.mac .topbar-left { width: calc(var(--rail-w) + var(--side-w) - 86px - 10px); }
 .app.folded .topbar-left { width: auto; }
-.app.folded .brand-word { display: none; }
 .brand-word { font-size: calc(14px * var(--fz)); font-weight: 650; letter-spacing: -.025em; }
 .brand-read { color: var(--text); }
 .brand { display: flex; align-items: center; gap: 7px; font-size: var(--fs-3); font-weight: 600; letter-spacing: -.012em; color: var(--text); white-space: nowrap; }

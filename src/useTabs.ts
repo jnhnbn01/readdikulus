@@ -16,6 +16,13 @@ const isFeed = (v: View): v is Feed => v === 'arxiv' || v === 'hot'
 const FEED_KEY = 'readdikulus.feed'
 /** The one looked at last. */
 export const lastFeed = (): Feed => (localStorage.getItem(FEED_KEY) === 'hot' ? 'hot' : 'arxiv')
+/** Two maps of one's papers, which share a tab and a button in the same way. */
+export type MapKind = 'mindmap' | 'graph'
+const isMap = (v: View): v is MapKind => v === 'mindmap' || v === 'graph'
+const MAP_KEY = 'readdikulus.map'
+export const lastMap = (): MapKind => (localStorage.getItem(MAP_KEY) === 'graph' ? 'graph' : 'mindmap')
+/** What shares a tab with this view. */
+const pairOf = (v: View) => (isFeed(v) ? isFeed : isMap(v) ? isMap : null)
 export type PaperView = 'reader' | 'roadmap' | 'pdf'
 const WORKSPACE_KEY = 'readdikulus.workspace.v1'
 
@@ -95,8 +102,13 @@ export function useTabs({ notices }: { notices: NoticesState }) {
           roadmapSeed: t.roadmapSeed ?? null,
           pinned: !!t.pinned,
         }))
-        const idx = Math.max(0, Math.min(restored.length - 1, raw.activeIndex ?? 0))
-        return { tabs: restored, active: restored[idx]!.id }
+        const at = restored[Math.max(0, Math.min(restored.length - 1, raw.activeIndex ?? 0))]!
+        // Two that share a tab now may both have been open: the one in front stays, or else the first.
+        const tabs = restored.filter(x => {
+          const pair = pairOf(x.view)
+          return !pair || x === (pair(at.view) ? at : restored.find(y => pair(y.view)))
+        })
+        return { tabs, active: at.id }
       }
     } catch {
       /* ignore corrupted workspace storage */
@@ -143,8 +155,10 @@ export function useTabs({ notices }: { notices: NoticesState }) {
   const openView = (v: Exclude<View, 'doc'>): number => {
     const at = tabsRef.current.find(x => x.id === activeTab.current)
     if (isFeed(v)) localStorage.setItem(FEED_KEY, v)
+    if (isMap(v)) localStorage.setItem(MAP_KEY, v)
     if (at?.view === v) return at.id
-    const both = isFeed(v) ? (at && isFeed(at.view) ? at : tabsRef.current.find(x => isFeed(x.view))) : undefined
+    const pair = pairOf(v)
+    const both = pair ? (at && pair(at.view) ? at : tabsRef.current.find(x => pair(x.view))) : undefined
     const existing = both ?? tabsRef.current.find(x => x.view === v)
     if (existing) {
       if (existing.view !== v) patchTab(existing.id, () => ({ view: v }))

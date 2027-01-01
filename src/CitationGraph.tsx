@@ -1,3 +1,5 @@
+import { MapDock, MapSwitch } from './MapSwitch'
+import type { MapKind } from './useTabs'
 import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -539,7 +541,10 @@ export function CitationGraphView({
   collections = [],
   onOpenPaper,
   onBuildRoadmap,
+  onMap,
 }: {
+  /** Goes to the Mind Map, which has the same tab. */
+  onMap: (map: MapKind) => void
   lang?: Lang
   modelLogoId?: LogoId
   allZoteroItems?: ZoteroItem[]
@@ -2213,8 +2218,8 @@ export function CitationGraphView({
     return () => window.removeEventListener('readdikulus-focus-ai', focusAi)
   }, [graphAsk.setOpen])
 
-  if (err) return <div className="workspace-view"><div className="prompt-status err">{err}</div></div>
-  if (!graph) return <div className="workspace-view"><div className="split-empty-state muted">{t('Loading…')}</div></div>
+  if (err) return <div className="workspace-view"><div className="prompt-status err">{err}</div><MapDock map="graph" onMap={onMap} /></div>
+  if (!graph) return <div className="workspace-view"><div className="split-empty-state muted">{t('Loading…')}</div><MapDock map="graph" onMap={onMap} /></div>
 
   const hoverImpactPct = hoveredNode ? Math.round((hoveredNode.inDegree / maxInDegree) * 100) : 0
   const hoveredGroup = hoveredNode
@@ -2381,6 +2386,7 @@ export function CitationGraphView({
                 <span>{t('Repulsion')}</span>
                 <input
                   type="range"
+                style={{ '--at': `${((Number(repulsion) - 1200) / (18000 - 1200)) * 100}%` } as React.CSSProperties}
                   min={1200}
                   max={18000}
                   step={200}
@@ -2412,9 +2418,10 @@ export function CitationGraphView({
                       </button>
                     </div>
                     <label className="graph-slider-row">
-                      <span>{t('Repulsion')} ({repulsion})</span>
+                      <span>{t('Repulsion')}<b>{repulsion}</b></span>
                       <input
                         type="range"
+                style={{ '--at': `${((Number(repulsion) - 1200) / (18000 - 1200)) * 100}%` } as React.CSSProperties}
                         min={1200}
                         max={18000}
                         step={200}
@@ -2423,9 +2430,10 @@ export function CitationGraphView({
                       />
                     </label>
                     <label className="graph-slider-row">
-                      <span>{t('Link distance')} ({linkDist})</span>
+                      <span>{t('Link distance')}<b>{linkDist}</b></span>
                       <input
                         type="range"
+                style={{ '--at': `${((Number(linkDist) - 100) / (460 - 100)) * 100}%` } as React.CSSProperties}
                         min={100}
                         max={460}
                         step={10}
@@ -2434,9 +2442,10 @@ export function CitationGraphView({
                       />
                     </label>
                     <label className="graph-slider-row">
-                      <span>{t('Cluster attraction')} ({Math.round(clusterForce * 1000)})</span>
+                      <span>{t('Cluster attraction')}<b>{Math.round(clusterForce * 1000)}</b></span>
                       <input
                         type="range"
+                style={{ '--at': `${((Number(clusterForce) - 0) / (0.08 - 0)) * 100}%` } as React.CSSProperties}
                         min={0}
                         max={0.08}
                         step={0.004}
@@ -2448,6 +2457,7 @@ export function CitationGraphView({
                       <span>{t('Center force')}</span>
                       <input
                         type="range"
+                style={{ '--at': `${((Number(centerForce) - 0.002) / (0.04 - 0.002)) * 100}%` } as React.CSSProperties}
                         min={0.002}
                         max={0.04}
                         step={0.002}
@@ -2670,6 +2680,7 @@ export function CitationGraphView({
                 />
               ) : (
                 <DockScroll className="dock-tools">
+                  <MapSwitch map="graph" onMap={onMap} />
                   <div className="view-switch" role="group" aria-label={t('Graph layout')}>
                     <button
                       type="button"

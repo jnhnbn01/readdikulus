@@ -1686,5 +1686,15 @@
   "No notes yet": "还没有笔记",
   "Select text in the paper to mark it": "在论文中选取文字即可标注",
   "What you hold over the paper stays here": "悬浮过的图表会留在这里",
-  "Reading the papers": "正在阅读论文"
+  "Reading the papers": "正在阅读论文",
+  "Appendix": "附录",
+  "Linked on the Mind Map": "Mind Map 上相连的论文",
+  "{arrows} next paper · {enter} open": "{arrows} 下一篇 · {enter} 打开",
+  "Abstract": "摘要",
+  "Cited here": "此处引用的论文",
+  "The figures, equations and papers this page speaks of show here": "本页提到的图、公式和论文会显示在这里",
+  "Read on": "继续阅读",
+  "{n} pages left": "还剩 {n} 页",
+  "The whole map": "查看全图",
+  "Focus mode": "专注模式"
 }

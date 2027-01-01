@@ -9,6 +9,7 @@ import { t, tError, useT } from './i18n'
 import { LiveMarkdown } from './LiveMarkdown'
 import { newHistory, type EditHistory, type LivePage } from './liveEditor'
 import { insertBlock } from './markdownLines'
+import { loadDistill, useDistill } from './distillStore'
 import { noteDrafts } from './noteDrafts'
 import { withoutPictures } from './notePictures'
 import { openNoteTarget } from './noteTarget'
@@ -143,6 +144,7 @@ export function NotesPanel({
   onSave,
   onRest,
   onDelete,
+  onDistill,
   onOrganize,
   organizing = false,
   onCopy,
@@ -163,6 +165,8 @@ export function NotesPanel({
   /** The writing is done for now: Zotero can have it. */
   onRest: (docId: string) => void
   onDelete: (noteId: string) => Promise<void>
+  /** Opens what was distilled, which is one of the notes, where it is written. */
+  onDistill?: () => void
   /** Has AI make one note of the highlights and notes; `organizing` while it does. */
   onOrganize?: () => void
   organizing?: boolean
@@ -173,6 +177,9 @@ export function NotesPanel({
 }) {
   useT()
   useNoteWindows()
+  const { distill } = useDistill(docId)
+  const isDistill = (n: PaperNote) => !!onDistill && !alone && (n.id === distill.note || (!!distill.note && n.zoteroKey === distill.note))
+  useEffect(() => void (onDistill && loadDistill(docId)), [docId, !onDistill])
   const [windowError, setWindowError] = useState<string | null>(null)
   const [, redraw] = useState(0)
   const [sizing, setSizing] = useState(false)
@@ -207,6 +214,7 @@ export function NotesPanel({
   const show = async (n: PaperNote | null) => {
     const elsewhere = n && !alone && noteWindows.of(docId, n.id)
     if (elsewhere) return noteWindows.focus(elsewhere)
+    if (n && isDistill(n)) return onDistill!()
     if (opened.has(docId) && !(await save())) return
     opened.set(docId, openNote(docId, n, onSave, refresh))
     refresh()
@@ -415,8 +423,8 @@ export function NotesPanel({
           const { title, rest } = brief(n.markdown)
           const away = !!noteWindows.of(docId, n.id)
           return (
-            <article key={n.id} className={`note-card${away ? ' away' : ''}`} data-note={n.id} onClick={() => void show(n)}>
-              <button type="button" className="note-card-title">{title || t('Empty note')}</button>
+            <article key={n.id} className={`note-card${away ? ' away' : ''}${isDistill(n) ? ' distill' : ''}`} data-note={n.id} onClick={() => void show(n)}>
+              <button type="button" className="note-card-title">{isDistill(n) && <Glyph name="distill" size={14} />}{title || t('Empty note')}</button>
               {rest && <p className="note-card-rest">{rest}</p>}
               <Shown doc={doc} labels={namedIn(n.markdown, 1)} />
               <div className="note-card-head">
@@ -454,7 +462,7 @@ export function NotesPanel({
             </article>
           )
         })}
-        {notes.length === 0 && <Blank icon="file" title={t('No notes yet')}><button type="button" className="ui-btn primary" onClick={() => void show(null)}>{t('New note')}</button></Blank>}
+        {notes.length === 0 && <Blank icon="note" title={t('No notes yet')}><button type="button" className="ui-btn primary" onClick={() => void show(null)}>{t('New note')}</button></Blank>}
       </div>
     </section>
   )

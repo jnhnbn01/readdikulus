@@ -35,10 +35,6 @@
 .mm-node.d0 b { -webkit-line-clamp: 3; font-size: var(--fs-4); font-weight: 650; line-height: 1.28; letter-spacing: -.02em; }
 .mm-node.d0:not(.distilled) b { -webkit-line-clamp: 5; }
 .mm-node.on { box-shadow: 0 0 0 2px var(--accent); }
-/* How many more there are beyond it */
-.mm-node i { position: absolute; top: 50%; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-1); font-style: normal; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; color: var(--muted); }
-.mm-node.right i { right: 0; transform: translate(50%, -50%); }
-.mm-node.left i { left: 0; transform: translate(-50%, -50%); }
 
 .mm-choice { position: absolute; top: 54px; left: 12px; width: 340px; max-height: min(440px, calc(100% - 80px)); margin: 0; padding: 5px; box-sizing: border-box; overflow-y: auto; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); list-style: none; }
 .mm-choice button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; overflow: hidden; border: 0; border-radius: var(--r-2); background: none; font: inherit; font-size: var(--fs-2); text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
@@ -83,3 +79,32 @@
 
 .mm-toast { position: absolute; top: 60px; left: 12px; display: flex; align-items: center; gap: 12px; max-width: 420px; padding: 8px 14px; border-radius: 12px; background: var(--ink); font-size: var(--fs-2); color: var(--on-ink); box-shadow: var(--shadow); }
 .mm-toast button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-decoration: underline; color: inherit; }
+
+/* From one island to another, and links between two papers that hang elsewhere */
+.mm-lines path.bridge { stroke: color-mix(in srgb, var(--accent) 42%, transparent); stroke-width: 2; stroke-dasharray: none; }
+.mm-lines path.bridge.solid { stroke: var(--accent); stroke-width: 2.6; }
+.mm-lines path.across { stroke: color-mix(in srgb, var(--text) 7%, transparent); stroke-width: 1.2; stroke-dasharray: none; }
+/* The paper in the middle of an island */
+.mm-node.hub.hub { flex-direction: row; gap: 14px; padding: 0 16px 0 11px; border-radius: 15px; background: var(--paper); box-shadow: 0 0 0 1px var(--line-2), 0 14px 34px -18px rgb(20 24 40 / .38); text-align: left; color: var(--text); }
+.mm-node.hub .page1 { width: 54px; height: 70px; border-radius: 4px; }
+.mm-node.hub b { -webkit-line-clamp: 3; font-size: var(--fs-3); font-weight: 650; line-height: 1.3; letter-spacing: -.016em; }
+.mm-node.hub > div:only-child { padding: 0 0 0 6px; }
+.mm-node.hub.distilled { box-shadow: 0 0 0 1.5px var(--accent), 0 14px 34px -18px color-mix(in srgb, var(--accent) 60%, transparent); }
+/* All of it, in the corner */
+.mm-over { position: absolute; left: 14px; bottom: 14px; padding: 10px; box-sizing: content-box; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); cursor: pointer; touch-action: none; overflow: hidden; }
+.mm-over rect { fill: color-mix(in srgb, var(--text) 24%, transparent); }
+.mm-over rect.distilled, .mm-over rect.mid { fill: var(--accent); }
+.mm-over rect.window { fill: color-mix(in srgb, var(--accent) 9%, transparent); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.mm-count { padding: 0 6px; font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+/* From afar the islands tell themselves apart by the paper in their middle; the others are shapes. */
+.mm.far .mm-node:not(.hub, .d0) { background: color-mix(in srgb, var(--text) 8%, transparent); box-shadow: none; }
+.mm.far .mm-node:not(.hub, .d0) > * { opacity: .28; }
+.mm.far .mm-node:is(.hub, .d0) .page1 { display: none; }
+.mm.far .mm-node:is(.hub, .d0) b { -webkit-line-clamp: 3; font-size: 25px; line-height: 1.14; letter-spacing: -.035em; }
+.mm.far .mm-node.hub p, .mm.far .mm-node.d0 p { display: none; }
+.mm.far .mm-node.hub.hub { padding: 0 12px; }
+
+/* An island is a sheet of its own on the ground */
+.mm-island { position: absolute; top: 0; left: 0; border-radius: 26px; background: color-mix(in srgb, var(--bg) 62%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent); pointer-events: none; }
+.mm-island.mid { background: var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent), 0 30px 80px -40px color-mix(in srgb, var(--accent) 55%, transparent); }
+.mm.far .mm-island { background: color-mix(in srgb, var(--bg) 88%, transparent); }

@@ -5842,7 +5842,7 @@ pub fn load_local_notes(library: &Library, doc_id: &str) -> Vec<PaperNote> {
 }
 
 /// A note by its id here, or by its key in Zotero.
-fn place_of(notes: &[PaperNote], id: &str) -> Option<usize> {
+pub(crate) fn place_of(notes: &[PaperNote], id: &str) -> Option<usize> {
     notes.iter().position(|n| n.id == id).or_else(|| notes.iter().position(|n| n.zotero_key.as_deref() == Some(id)))
 }
 
@@ -5922,7 +5922,7 @@ pub struct NotesSync {
 }
 
 /// The same words and marks, whatever the line breaks and spaces: those don't survive the way to Zotero and back.
-fn same_text(a: &str, b: &str) -> bool {
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
     a.chars().filter(|c| !c.is_whitespace()).eq(b.chars().filter(|c| !c.is_whitespace()))
 }
 

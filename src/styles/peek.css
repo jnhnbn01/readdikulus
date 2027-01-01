@@ -1,0 +1,65 @@
+/* Peek: a paper beside the list it is in. The list gives up room for it; where there is none, it lies over the list. */
+.main-col { --peek-w: clamp(380px, 40%, 600px); }
+.main-col:has(> .peek) > .main { margin-right: var(--peek-w); }
+.peek { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: var(--peek-w); border-left: 1px solid var(--line); background: var(--side); animation: peek-in .2s var(--ease-out); }
+.main-col:has(> .bottom-panel) > .peek { bottom: var(--bottom-h); }
+@keyframes peek-in { from { opacity: 0; transform: translateX(18px); } }
+@media (prefers-reduced-motion: reduce) { .peek { animation: none; } }
+.peek-head { display: flex; align-items: center; gap: 6px; flex: none; padding: 10px 12px 10px 20px; }
+.peek-head .ui-btn { height: 30px; padding: 0 13px; border-radius: 9px; }
+.peek-gap { flex: 1; }
+.peek-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 40px 20px; }
+.peek-page { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.peek-page .page1 { width: 100%; height: auto; aspect-ratio: 1 / 1.16; border-radius: 10px; }
+.peek-page .page1 img { padding: 20px 22px 0; }
+.peek-page .page1:not(.drawn) { aspect-ratio: 16 / 5; }
+.peek h2 { margin: 20px 0 0; font-size: calc(21px * var(--fz, 1)); font-weight: 700; line-height: 1.25; letter-spacing: -.03em; text-wrap: balance; color: var(--text); user-select: text; }
+.peek-facts { margin: 7px 0 0; font-size: var(--fs-2); line-height: 1.55; color: var(--muted); }
+.peek-progress { display: flex; align-items: center; gap: 10px; max-width: 240px; margin: 12px 0 0; font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+.peek section { margin-top: 24px; }
+.peek h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px; font-size: var(--fs-3); font-weight: 650; letter-spacing: -.01em; color: var(--text); }
+.peek h3 small { font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+.peek-summary, .peek-distill { margin: 0; font-size: var(--fs-3); line-height: 1.68; color: var(--text-2); user-select: text; }
+.peek-distill { white-space: pre-wrap; font-size: var(--fs-4); color: var(--text); }
+.peek-marks, .peek-linked { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.peek-marks { gap: 14px; }
+.peek-marks q { quotes: none; padding: 1px 2px; border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; background: color-mix(in srgb, var(--ann-color, #ffd400) 30%, transparent); font-family: var(--serif); font-size: calc(14px * var(--fz, 1)); line-height: 1.68; }
+.peek-marks p { margin: 5px 0 0; font-size: var(--fs-3); line-height: 1.55; color: var(--text-2); }
+.peek-linked { gap: 2px; margin: 0 -8px; }
+.peek-linked button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.peek-linked button:hover { background: var(--hover); }
+.peek-linked .page1 { width: 36px; height: 46px; }
+.peek-linked b { display: block; font-size: var(--fs-3); font-weight: 560; line-height: 1.35; color: var(--text); }
+.peek-linked small { display: -webkit-box; margin-top: 2px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-2); line-height: 1.45; color: var(--muted); }
+.peek-keys { margin: 28px 0 0; font-size: var(--fs-1); color: var(--muted); }
+.peek-keys kbd { padding: 1px 5px; border-radius: 5px; background: var(--hover); font: 500 var(--fs-1)/1.4 var(--mono); }
+/* The row that is looked at */
+:is(.zotero-item, .hit, .hot-card, .pick, .rm-card).peeked { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+[data-peek] { cursor: default; }
+.page-open { cursor: default; }
+@media (max-width: 1080px) { .main-col:has(> .peek) > .main { margin-right: 0; } .main-col { --peek-w: min(460px, 88%); } .peek { box-shadow: -18px 0 50px -20px rgb(0 0 0 / .35); } }
+.main-col:has(> .peek) > .reader-dock-wrap { right: var(--peek-w); }
+
+/* ---- Context: what this page speaks of ---- */
+.cx { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 16px 40px; }
+.cx-thing { display: block; width: 100%; margin-bottom: 14px; padding: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 1px var(--line-2); text-align: left; transition: box-shadow .16s ease; }
+.cx-thing:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.cx-thing.lit { box-shadow: 0 0 0 2px var(--accent); }
+.cx-pic { display: block; padding: 12px; background: #fff; }
+.cx-pic img { display: block; width: 100%; max-height: 300px; object-fit: contain; }
+:root[data-theme='dark'] .cx-pic { background: #e9e9ec; }
+:root[data-theme='dark'] .cx-pic img { mix-blend-mode: multiply; }
+.cx-words { display: block; max-height: calc(21px + 3 * 1.55em); padding: 9px 13px 0; overflow: hidden; border-top: 1px solid var(--line); border-bottom: 11px solid var(--paper); font-size: var(--fs-2); line-height: 1.55; color: var(--text-2); }
+.cx-words b { margin-right: 7px; font-weight: 650; color: var(--text); }
+.cx-thing .printed-eq { border-bottom: 0; }
+.cx section { margin-top: 22px; }
+.cx h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: var(--fs-3); font-weight: 650; }
+.cx h3 small { font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+.cx ul { margin: 0 -8px; padding: 0; list-style: none; }
+.cx-ref { display: flex; gap: 12px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.cx-ref:hover { background: var(--hover); }
+.cx-ref.lit { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cx-ref .page1 { width: 34px; height: 44px; }
+.cx-ref i { flex: none; display: grid; place-items: center; width: 34px; height: 44px; border-radius: 4px; background: color-mix(in srgb, var(--text) 5%, transparent); font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+.cx-ref b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-3); font-weight: 560; line-height: 1.38; color: var(--text); }
+.cx-ref small { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; font-size: var(--fs-2); color: var(--muted); }

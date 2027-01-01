@@ -1,3 +1,4 @@
+import { FirstPage } from './FirstPage'
 import { Glyph, type GlyphName } from './Glyph'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type HybridHit, type Lang, type Meta, type ZoteroItem } from './api'
@@ -51,7 +52,7 @@ export type PaletteAction =
 
 /** What stands before a command; the same drawing as on its button, where it has one. */
 const SIGNS: Partial<Record<PaletteCommandId, GlyphName>> = {
-  'ai-survey': 'spark', arxiv: 'search', hot: 'rising', ranking: 'rising', mindmap: 'mindmap', graph: 'link', 'quick-open': 'search', 'go-symbol': 'outline', distill: 'distill', guide: 'autoMarker', code: 'code',
+  'ai-survey': 'survey', arxiv: 'feed', hot: 'feed', ranking: 'podium', mindmap: 'mindmap', graph: 'graph', 'quick-open': 'search', 'go-symbol': 'outline', distill: 'distill', guide: 'autoMarker', code: 'code',
   zen: 'fit', 'bottom-panel': 'window', 'ai-activity': 'spark', 'reading-board': 'columns', 'mark-done': 'check', 'mark-revisit': 'refresh', 'new-window': 'open', 'layout-reading': 'onePage', 'layout-notes': 'pencil',
   'layout-compare': 'columns', 'layout-review': 'sidebar', 'toggle-library-qa': 'library', 'toggle-glossary-terms': 'translate', 'toggle-preview-tabs': 'eye', split: 'columns', 'dock-ai': 'sidebar', 'toggle-theme': 'eye',
   'toggle-reader-light': 'onePage', 'reopen-tab': 'undo', 'add-pdf': 'plus', unfiled: 'folder', duplicates: 'copy', 'new-tab': 'plus', shortcuts: 'selectAll', settings: 'more', about: 'info',
@@ -290,10 +291,12 @@ export function CommandPalette({
   }
 
   let lastGroup = ''
+  const on = items[cursor]
+  const seen = on && on.action.kind !== 'command' && 'docId' in on.action ? (on.action.docId as string) : null
 
   return (
     <div className="modal-back cmd-back" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal cmd-palette" role="dialog" aria-modal="true" aria-label={t('Quick search')} onKeyDown={onKeyDown}>
+      <div className={`modal cmd-palette${seen ? ' with-page' : ''}`} role="dialog" aria-modal="true" aria-label={t('Quick search')} onKeyDown={onKeyDown}>
         <div className="cmd-head">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <circle cx="7" cy="7" r="4.8" />
@@ -308,6 +311,7 @@ export function CommandPalette({
           />
           {searching && <span className="cmd-spin" aria-hidden="true" />}
         </div>
+        <div className="cmd-body">
         <div className="cmd-list" role="listbox">
           {items.map((item, idx) => {
             const showGroup = item.group !== lastGroup
@@ -337,6 +341,12 @@ export function CommandPalette({
           {!searching && items.length === 0 && (
             <div className="cmd-empty">{t('No matching papers, passages, or notes')}</div>
           )}
+        </div>
+        {seen && (
+          <div className="cmd-page" aria-hidden="true">
+            <FirstPage key={seen} docId={seen} large />
+          </div>
+        )}
         </div>
       </div>
     </div>

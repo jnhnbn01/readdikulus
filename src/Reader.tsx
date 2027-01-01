@@ -1,3 +1,4 @@
+import { setReadAt } from './ReadLine'
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, type Annotation, type Block, type Doc, type Lang, type PaperResource, type Unit, type UpdateAnnotationInput } from './api'
 import { matchAnnotationsToDoc, renderAnnotatedSentence, type DocAnnotationMap } from './Annotations'
@@ -1384,6 +1385,7 @@ export const Reader = memo(function Reader({
       const ratio = maxScroll > 40 ? Math.min(1, Math.max(0, main.scrollTop / maxScroll)) : 0
       bar.style.transform = `scaleX(${ratio.toFixed(4)})`
       bar.style.opacity = ratio > 0.005 ? '1' : '0'
+      if (!el.closest('.split-scroll-pane')) setReadAt(ratio)
     }
     paintProgress()
     const savePos = () => {

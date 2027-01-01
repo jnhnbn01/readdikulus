@@ -1,3 +1,4 @@
+import { setReadAt } from './ReadLine'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
@@ -259,7 +260,7 @@ export function PdfViewer({
   sharedTool?: { tool: PdfTool | null; set: (tool: PdfTool | null) => void }
   reloadKey: number
   onJumped: () => void
-  onProgress: (ratio: number) => void
+  onProgress: (ratio: number, page?: number, pages?: number) => void
   onActiveBlock: (blockIndex: number) => void
   onOpenAnnotationSidebar?: (id: string) => void
   /** A sticky note, a text box or an area put on a page of `docId`. */
@@ -1257,6 +1258,7 @@ export function PdfViewer({
       const one = ready.view.scrollMode === SCROLL_PAGE
       if (one) ratio = Math.min(1, (ready.view.currentPageNumber - 1 + (max > 40 ? ratio : 1)) / Math.max(1, ready.pages.length))
       if (progressBar.current) progressBar.current.style.transform = `scaleX(${ratio.toFixed(4)})`
+      if (!el.closest('.split-scroll-pane')) setReadAt(ratio)
     }
     /** How much of the paper lies above, up to its references. */
     const readTo = (at: Place): number => {
@@ -1298,7 +1300,7 @@ export function PdfViewer({
       // Looked up, not read: where the paper is read stays as it is.
       const spot = spotAt(at)
       if (!rest(trailOf, spot)) return
-      live.current.onProgress(readTo(at))
+      live.current.onProgress(readTo(at), at.pageIndex, ready.pages.length)
       if (idx === null && !key) return
       const top = el.scrollTop < 24 && (ready.view.scrollMode !== SCROLL_PAGE || at.pageIndex === 0)
       localStorage.setItem(placeKey(doc.id), JSON.stringify({ ...spot.pdf, s: top ? null : key }))

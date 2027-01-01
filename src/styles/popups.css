@@ -1,0 +1,116 @@
+/*
+ * Everything that opens over the page, of one make: the same sheet, the same rows, a drawing at the left of each, what it is set to
+ * or its keys at the right. Imported last.
+ */
+:is(.sb-pop, .ctx-menu, .quick-model-menu, .zotero-cite-pop, .zotero-batch-pop, .dock-refresh-pop.dock-floating-pop, .dock-more-pop, .start-menu.start-menu-fixed, .mm-choice, .edge-toc-pop, .agent-dd-menu) {
+  padding: 6px; border: 0; border-radius: 14px; background: var(--paper); box-shadow: 0 0 0 .5px var(--rule), 0 2px 6px rgb(0 0 0 / .06), 0 18px 44px -14px rgb(0 0 0 / .32);
+}
+.dock-more-pop .dock-refresh-pop.dock-floating-pop { padding: 0; border-radius: 0; box-shadow: none; }
+
+/* Rows */
+:is(.sb-pop-item, .ctx-item, .zotero-batch-pop-item, .zotero-cite-pop > button, .zotero-item-actions .zotero-cite-pop > button, .mm-choice button, .dock-refresh-pop button.dock-refresh-link) {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 34px; padding: 6px 10px; border-radius: 9px; font-size: calc(13px * var(--fz)); font-weight: 450; line-height: 1.35; text-align: left; color: var(--text);
+}
+:is(.sb-pop-item, .ctx-item, .zotero-batch-pop-item, .zotero-cite-pop > button, .dock-refresh-pop button) > svg { flex: none; color: var(--text-3); }
+.dock-refresh-link-left { gap: 10px; }
+.ctx-item > kbd, .zotero-batch-pop-item > b { margin-left: auto; font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+.zotero-batch-pop .zotero-batch-pop-item.zotero-batch-pop-item.danger, .ctx-menu .ctx-item.ctx-item.danger, :is(.zotero-batch-pop-item.danger, .ctx-item.danger) > :is(svg, b) { color: var(--danger); }
+.dock-refresh-pop .dock-refresh-link > .dock-refresh-link-left ~ * { margin-left: auto; }
+:is(.sb-pop-sep, .ctx-sep, .zotero-cite-sep, .dock-refresh-sep) { height: 1px; margin: 6px 10px; background: var(--line); }
+:is(.sb-pop-head, .zotero-cite-pop-head) { padding: 7px 10px 5px; }
+
+/* What needs a word of explanation: the drawing beside both lines */
+:is(.dock-refresh-pop button:not(.dock-refresh-link):has(> b), .start-menu.start-menu-fixed button) { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 11px; row-gap: 2px; align-items: start; width: 100%; padding: 9px 10px; border-radius: 9px; }
+:is(.dock-refresh-pop, .start-menu.start-menu-fixed) button:has(> b) > svg { grid-row: 1 / 3; margin-top: 2px; color: var(--text-3); }
+:is(.dock-refresh-pop, .start-menu.start-menu-fixed) button > b { grid-column: 2; font-size: calc(13px * var(--fz)); font-weight: 550; }
+:is(.dock-refresh-pop, .start-menu.start-menu-fixed) button:has(> b) > span { grid-column: 2; font-size: calc(11.5px * var(--fz)); line-height: 1.45; color: var(--muted); }
+.start-menu.start-menu-fixed { width: 252px; }
+.dock-more-pop { width: 304px; }
+
+/* Styles of a citation, side by side */
+.dock-cite-styles { gap: 2px; margin: 4px 4px 6px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5.5%, transparent); }
+.dock-cite-styles button, .dock-refresh-pop .dock-cite-styles button { flex: 1; display: block; min-height: 0; padding: 6px 4px; border: 0; border-radius: 7px; background: none; font-size: calc(11.5px * var(--fz)); font-weight: 550; text-align: center; color: var(--text-2); }
+.dock-cite-styles button:hover:not(:disabled) { background: var(--paper); box-shadow: 0 1px 2px rgb(0 0 0 / .1); color: var(--text); }
+.zotero-cite-pop { z-index: 60; width: 264px; }
+.zotero-cite-pop.up { top: auto; bottom: calc(100% + 4px); }
+.zotero-cite-keyfmt { display: flex; align-items: center; gap: 12px; padding: 4px 6px 4px 10px; font-size: calc(12px * var(--fz)); white-space: nowrap; color: var(--text-3); }
+.zotero-cite-keyfmt select { flex: 1; min-width: 0; }
+
+/* Layouts */
+.sb-pop-layout { width: 272px; }
+.sb-pop-layout .sb-pop-item { min-height: 40px; gap: 13px; }
+.layout-pic { flex: none; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; color: var(--text-3); }
+.layout-pic rect { fill: color-mix(in srgb, var(--text) 4%, transparent); stroke: color-mix(in srgb, var(--text) 34%, transparent); }
+.layout-pic path { stroke: color-mix(in srgb, var(--text) 34%, transparent); }
+.layout-pic path.page { stroke: var(--text); stroke-width: 1.3; }
+
+/* The graph */
+.graph-controls-pop.settings-card { width: 292px; gap: 13px; padding: 14px 16px 12px; border: 0; border-radius: 14px; }
+.graph-slider-row { gap: 7px; }
+.graph-slider-row > span { display: flex; justify-content: space-between; }
+.graph-slider-row > span b { font: 500 var(--fs-1)/1.4 var(--mono); color: var(--muted); }
+.graph-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding-top: 13px; border-top: 1px solid var(--line); }
+.graph-toggles label { gap: 8px; white-space: nowrap; }
+
+/* Finding */
+.quick-open .cmd-item { display: flex; align-items: center; gap: 14px; min-height: 34px; padding: 6px 12px; }
+.quick-open .cmd-item-top { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+.quick-open .cmd-item-sub { flex: none; margin: 0; }
+.quick-open .cmd-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A look at a figure, table or equation */
+.hover-preview { border: 0; border-radius: 14px; box-shadow: 0 0 0 .5px var(--rule), 0 2px 6px rgb(0 0 0 / .06), 0 20px 50px -16px rgb(0 0 0 / .36); }
+.hp-head .hp-actions { margin-left: auto; }
+
+/* Contents at the edge */
+.edge-toc-pop :is(button, a).on, .edge-toc-pop .active { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+
+/* ---- Lists: what can be done with a paper lies over its row while the pointer is there, and holds no room when it is not ---- */
+.hit, .rm-card { align-items: start; }
+:is(.hit, .rm-card, .pick) > :is(.hit-actions, .pick-actions), .hot-card .hot-card-actions {
+  position: absolute; z-index: 2; right: 10px; bottom: 10px; flex-wrap: nowrap; gap: 2px; margin: 0; padding: 4px; border-radius: 11px; background: var(--paper); box-shadow: 0 0 0 .5px var(--rule), 0 8px 22px -10px rgb(0 0 0 / .35);
+}
+:is(.hit, .rm-card, .pick) > :is(.hit-actions, .pick-actions) button, .hot-card .hot-card-actions .ui-btn { height: 28px; padding: 0 10px; border-radius: 8px; text-decoration: none; }
+:is(.hit, .rm-card, .pick) > :is(.hit-actions, .pick-actions) button:hover:not(:disabled), .hot-card .hot-card-actions .ui-btn:hover:not(:disabled) { background: var(--hover); text-decoration: none; }
+/* No box for what is not shown; what is already in the library still says so. */
+:is(.hit, .hot-card, .pick, .rm-card):not(:hover, :focus-within, .peeked) :is(.hit-actions, .hot-card-actions, .pick-actions) { box-shadow: none; pointer-events: none; }
+:is(.hit, .hot-card, .pick, .rm-card):not(:hover, :focus-within, .peeked) :is(.hit-actions, .hot-card-actions, .pick-actions):not(:has(.done, .is-saved, .working-spin)) { opacity: 0; }
+:is(.hit, .hot-card, .pick, .rm-card):not(:hover, :focus-within, .peeked) :is(.hit-actions, .hot-card-actions, .pick-actions) > :not(.done, .is-saved, :has(.working-spin)) { display: none; }
+.hit-summary { -webkit-line-clamp: 4; margin-bottom: 0; }
+.hot-card-meta { margin-bottom: 2px; }
+
+/* A paper on the map without a picture is its title alone */
+.mm-node .page1:not(.drawn), .mm-card > .page1:not(.drawn) { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+
+/* ---- Over a selection: the colors, one's own words, and the question to the AI, on one sheet with a line between them ---- */
+.sel-ask { padding: 0; overflow: hidden; border-radius: 14px; box-shadow: 0 0 0 .5px var(--rule), 0 2px 6px rgb(0 0 0 / .06), 0 18px 44px -14px rgb(0 0 0 / .34); }
+.sel-ann-bar { gap: 8px; min-height: 42px; padding: 6px 8px; }
+.sel-ann-bar .sel-kind-switch { padding: 2px; border-radius: 9px; }
+.sel-ann-bar .sel-bm-btn { border-radius: 8px; color: var(--text-3); }
+.sel-note-form, .sel-ask-form { align-items: center; gap: 10px; min-height: 38px; margin: 0; padding: 4px 8px 4px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; transition: background .14s ease; }
+.sel-note-form { align-items: flex-start; }
+.sel-note-form > svg { margin-top: 7px; }
+:is(.sel-note-form, .sel-ask-form) > svg { flex: none; color: var(--muted); transition: color .14s ease; }
+:is(.sel-note-form, .sel-ask-form):focus-within { border-color: var(--line); background: color-mix(in srgb, var(--text) 3.5%, transparent); }
+:is(.sel-note-form, .sel-ask-form):focus-within > svg { color: var(--text); }
+.sel-note-form textarea, .sel-ask-form input { font-size: calc(13px * var(--fz)); }
+.sel-ask-form .sel-tool { border-radius: 8px; color: var(--text-3); }
+.sel-ask-form .sel-tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.sel-ask-send { border-radius: 8px; }
+.sel-ask-send:disabled { display: none; }
+.sel-gloss { gap: 4px; margin: 0; padding: 10px 14px 11px; border-top: 1px solid var(--line); }
+.sel-gloss b { font-size: calc(14px * var(--fz)); }
+.sel-ask.naming .sel-ann-bar { padding: 8px; }
+
+/* ---- The dock's more: what is used often as tiles, the rest as single rows ---- */
+.dock-more-pop { width: 276px; }
+.dock-tiles { display: flex; gap: 4px; padding: 2px 2px 0; }
+.dock-refresh-pop .dock-tiles button.dock-tile { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; height: 62px; padding: 0 2px; border-radius: 11px; color: var(--text-2); }
+.dock-refresh-pop .dock-tiles button.dock-tile:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.dock-refresh-pop .dock-tile > svg, .dock-refresh-pop .dock-tile > :first-child:not(span) { width: 18px; height: 18px; color: inherit; }
+.dock-refresh-pop .dock-tile > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--fz)); font-weight: 500; line-height: 1.2; color: inherit; }
+.dock-refresh-pop .dock-tile.copied { color: var(--ok); }
+.dock-refresh-pop button.dock-refresh-link { min-height: 32px; }
+.dock-refresh-pop button.dock-refresh-link > span { font-size: calc(13px * var(--fz)); }
+.dock-refresh-pop button:disabled { opacity: .42; }
+.dock-refresh-pop .dock-tiles > button.dock-tile:only-child { flex-direction: row; gap: 9px; height: 38px; }

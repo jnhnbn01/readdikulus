@@ -1,0 +1,137 @@
+/*
+ * One bar carries the window; the paper has the other three sides to itself. The app is grey and ink: what is chosen is a shade
+ * darker, never a colour, so the only colours on the screen are those of the papers and of the marks made in them.
+ */
+:root {
+  --marker: #dcdee3;
+  --on-marker: #17181c;
+  --ground: #e9eaec; --desk: #e9eaec; --side: #f5f5f6;
+  --accent: #17181c; --brand: #17181c;
+  /* How far one has read: in ink, like the rest. */
+  --read: var(--ink);
+  /* No warm colour in the app's own parts: what wants a look is darker, with its sign beside it. Red is for errors and deleting. */
+  --warn: #3d4150;
+  --accent-soft: color-mix(in srgb, var(--text) 8%, transparent);
+}
+:root[data-theme='dark'] {
+  --ground: #0c0c0d; --desk: #0c0c0d; --bg: #161618; --paper: #222225; --side: #1c1c1f;
+  --warn: #d5d8e2; --accent: #ececee; --brand: #ececee; --marker: #3a3b40; --on-marker: #f2f2f4;
+  --accent-soft: color-mix(in srgb, var(--text) 11%, transparent);
+}
+/* In a paper a link is blue, as in the PDF. */
+.reader, .pdf-viewer, .tr-panel, .hover-preview, .docked-ai-log .msg.bot, .dock-chat .msg.bot { --accent: #2f4fd0; --accent-soft: color-mix(in srgb, #2f4fd0 11%, transparent); }
+:root[data-theme='dark'] :is(.reader, .pdf-viewer, .tr-panel, .hover-preview, .docked-ai-log .msg.bot, .dock-chat .msg.bot) { --accent: #9db0ff; --accent-soft: color-mix(in srgb, #9db0ff 15%, transparent); }
+
+/*
+ * ---- The frame: one line, and the paper ----
+ * Along the top the places, what is open, and a few things to do. Under it everything is the paper's, from edge to edge.
+ */
+.app { --rail-w: 0px; --topbar-h: 44px; --status-h: 0px; --sheet-r: 0px; --sheet-gap: 0px; }
+.app > .main-col { margin: 0; border-radius: 0; box-shadow: none; }
+.bar.tab-bar { gap: 0; padding: 0 10px 0 12px; background: color-mix(in srgb, var(--bg) calc(100% - var(--glass, 0%)), transparent); box-shadow: inset 0 -1px var(--line); }
+:root.mac .bar.tab-bar { padding-left: 84px; }
+.activity-rail { flex: none; flex-direction: row; align-items: center; gap: 6px; margin-right: 10px; padding: 0; }
+.rail-top-group { flex-direction: row; gap: 0; width: auto; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.rail-slot { flex-direction: row; width: auto; }
+.rail-btn { width: 32px; height: 26px; border-radius: 8px; color: var(--text-3); }
+.rail-btn:hover { background: none; color: var(--text); }
+.rail-btn.active, :root[data-theme='dark'] .rail-btn.active { background: var(--bg); box-shadow: 0 0 0 .5px var(--rule), 0 1px 3px rgb(0 0 0 / .12); color: var(--text); }
+:root[data-theme='dark'] .rail-btn.active { background: #3a3a3f; }
+.rail-drop-line, .rail-drop-line.tail { width: 2px; height: 18px; margin: 0; }
+.side-fold.on { background: none; color: var(--text); }
+.bar-grip { flex: none; width: 36px; height: 100%; }
+.app:not(.zen) > .side { margin: 0; padding: 10px 12px 0; border-radius: 0; background: var(--side); box-shadow: inset -1px 0 var(--line); }
+.app.folded > .side { padding: 0; box-shadow: none; }
+.tr-shell, :root[data-theme='dark'] .tr-shell, .tr-shell.on-translation { margin-left: 0; border-radius: 0; background: var(--side); box-shadow: inset 1px 0 var(--line); }
+.main-col:has(> .peek) > .main { margin-right: var(--peek-w); border-radius: 0; }
+.peek { border-radius: 0; background: var(--side); box-shadow: inset 1px 0 var(--line); }
+/* Long, not tall: the tabs take all the room the bar has left: a title is what one picks a paper by. Each is a shape of its own, read or not. */
+.tabs-room { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; }
+.tabs-inline { flex: 0 1 auto; gap: 4px; margin: 0; padding: 0 2px; scroll-padding: 0 4px; }
+.tab-new { flex: none; width: 28px; height: 28px; border-radius: 9px; }
+.tab-slot { flex: 0 1 300px; min-width: 150px; }
+.tab-slot + .tab-slot::before { display: none; }
+.tab { width: 100%; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--text) 5.5%, transparent); color: var(--text-2); }
+.tab:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.tab.active, .tab.active:hover { background: var(--bg); box-shadow: var(--island); color: var(--text); }
+:root[data-theme='dark'] .tab.active, :root[data-theme='dark'] .tab.active:hover { background: #2a2a2e; }
+.tab-pick { padding: 0 11px; font-size: calc(12.5px * var(--fz)); font-weight: 500; letter-spacing: -.012em; color: inherit; }
+.tab-pick.is-split-pick { padding: 0 2px 0 10px; }
+.tab.active .tab-pick { font-weight: 600; }
+.tab.is-preview:not(.active) .tab-t { color: inherit; font-weight: 400; }
+/* The cross lies over the end of a title, and only while the pointer is there: it takes no room from it. */
+.tab:not(.is-split) .tab-x { position: absolute; right: 5px; width: 20px; height: 20px; margin: 0; border-radius: 6px; background: color-mix(in srgb, var(--text) 10%, var(--bg)); color: var(--text-2); }
+.tab:not(.is-split) .tab-x:hover { background: color-mix(in srgb, var(--text) 18%, var(--bg)); color: var(--text); }
+.bar-right { gap: 4px; }
+.bar-cmd-btn kbd { display: none; }
+
+/* What can be done anywhere and how everything is, under one sign */
+.sb-host { position: relative; display: grid; place-items: center; }
+.sb-sign { position: relative; }
+.sb-sign :is(.sb-dot, .sb-spin) { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--bg); }
+.sb-sign .sb-dot { display: none; }
+.sb-host.warn .sb-sign .sb-dot { display: block; background: var(--warn); }
+.status-bar.status-bar { position: absolute; z-index: 70; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; align-items: stretch; gap: 0; width: 272px; height: auto; max-height: calc(100vh - 70px); padding: 6px; overflow-y: auto; border-radius: 14px; background: var(--paper); box-shadow: 0 0 0 .5px var(--rule), 0 2px 6px rgb(0 0 0 / .06), 0 18px 44px -14px rgb(0 0 0 / .32); opacity: 0; visibility: hidden; transform: translateY(-5px); transition: opacity .14s ease, transform .18s var(--ease-out), visibility 0s .18s; }
+.sb-host.held .status-bar.status-bar { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.status-bar .sb-right > * { min-height: 30px; }
+.status-bar .sb-item > .sb-dot { flex: none; width: 7px; height: 7px; margin: 0 4px; }
+.status-bar .sb-item > .sb-spin { flex: none; margin: 0 1px; }
+.status-bar .sb-left { order: 2; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.status-bar .sb-left:not(:has(.sb-crumb)) { display: none; }
+.sb-acts { display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.status-bar .sb-acts .sb-item { padding: 0 11px; color: var(--text); }
+.status-bar .sb-item kbd { margin-left: auto; font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
+.status-bar .sb-item svg { flex: none; width: 15px; height: 15px; }
+.status-bar .sb-left, .status-bar .sb-right { flex-direction: column; align-items: stretch; opacity: 1 !important; }
+.status-bar .sb-left:empty { display: none; }
+.status-bar .sb-crumbs { flex-direction: column; align-items: stretch; margin: 0; padding: 2px 0 6px; white-space: normal; }
+.status-bar .sb-crumb-sep { display: none; }
+.status-bar .sb-crumb, .status-bar .sb-crumb-paper { display: block; width: 100%; max-width: none; padding: 5px 11px; text-align: left; font-size: var(--fs-2); }
+.status-bar .sb-crumb-paper { font-weight: 600; color: var(--text); }
+.status-bar .sb-right > * { opacity: 1 !important; max-width: none !important; padding: 0 11px !important; }
+.status-bar .sb-item { justify-content: flex-start; gap: 10px; height: 32px; border-radius: 10px; font-size: var(--fs-2); color: var(--text-2); }
+.status-bar .sb-item b { margin-left: auto; font: 600 var(--fs-1)/1 var(--mono); }
+.status-bar .sb-item.warn { color: var(--warn); }
+.status-bar .sb-item.on { background: var(--accent-soft); color: var(--text); }
+
+/* ---- What is chosen is marked ---- */
+.side-switch.panel-tabs::before, :root[data-theme='dark'] .side-switch.panel-tabs::before { background: var(--marker); box-shadow: none; }
+.panel-tabs button.on, .panel-tabs button.on svg { color: var(--on-marker); }
+.panel-tabs button.on svg .b { fill-opacity: .16; }
+:is(.zotero-col, .zotero-col-row).active, :is(.zotero-col, .zotero-col-row).active .zotero-col-icon { background-color: transparent; color: var(--text); }
+:is(.zotero-col, .zotero-col-row).active { background: var(--accent-soft); }
+:is(.zotero-item, .hit, .hot-card, .pick, .rm-card).peeked, .zotero-item.selected { background: color-mix(in srgb, var(--marker) 30%, transparent); }
+:root[data-theme='dark'] :is(.zotero-item, .hit, .hot-card, .pick, .rm-card).peeked, :root[data-theme='dark'] .zotero-item.selected { background: color-mix(in srgb, var(--marker) 12%, transparent); }
+.cmd-item.on, .quick-model-list button.on, .settings-nav-item.on, .sb-pop-item.on { background: var(--accent-soft); box-shadow: none; color: var(--text); }
+.cmd-item.on .cmd-item-icon { background: var(--ink); color: var(--on-ink); }
+.ol-item.active .ol-label.ol-label { padding: 1px 4px; margin-left: -4px; border-radius: 3px; background: var(--accent-soft); color: var(--text); }
+.ol-item.active::before { display: none; }
+.zotero-item:hover .zotero-item-title-btn:not(:disabled), .hit-title button:hover:not(:disabled), .hot-card-title button:hover:not(:disabled) { color: inherit; text-decoration: underline; text-decoration-color: var(--marker); text-decoration-thickness: .42em; text-underline-offset: -.18em; text-decoration-skip-ink: none; }
+:root[data-theme='dark'] :is(.zotero-item:hover .zotero-item-title-btn, .hit-title button:hover, .hot-card-title button:hover) { text-decoration-color: color-mix(in srgb, var(--marker) 38%, transparent); }
+.continue-when { align-self: flex-start; max-width: 100%; padding: 3px 9px; border-radius: 4px; background: var(--marker); color: var(--on-marker); font-weight: 600; }
+.continue-card:first-child:hover .continue-go { background: var(--ink); }
+.hot-card:nth-child(-n + 3) .hot-rank-num { align-self: start; justify-self: start; min-width: 24px; padding: 2px 5px; border-radius: 4px; background: var(--marker); color: var(--on-marker); text-align: center; }
+::selection { background: color-mix(in srgb, var(--marker) 75%, transparent); }
+:root[data-theme='dark'] ::selection { background: color-mix(in srgb, var(--marker) 34%, transparent); }
+.ui-switch.on { background: var(--ink); }
+:root[data-theme='dark'] .ui-switch.on { background: var(--marker); }
+.cx-thing.lit, .mm-node.d0 { box-shadow: 0 0 0 3px var(--marker), 0 18px 40px -22px rgb(0 0 0 / .5); }
+.cx-ref.lit { background: var(--accent-soft); }
+.mm-island.mid { box-shadow: 0 0 0 1px var(--line-2), 0 30px 70px -44px rgb(0 0 0 / .5); }
+.mm-lines path.bridge { stroke: color-mix(in srgb, var(--text) 34%, transparent); }
+.mm-over rect.mid, .mm-over rect.distilled { fill: var(--marker); stroke: var(--ink); stroke-width: 6; }
+.mm-over rect.window { fill: color-mix(in srgb, var(--marker) 16%, transparent); stroke: var(--ink); }
+.rank-row:not(.rank-head) > .rank-area { --tint: calc(var(--h, 0) * 78%); background: color-mix(in srgb, var(--marker) var(--tint), transparent); }
+:root[data-theme='dark'] .rank-row:not(.rank-head) > .rank-area { --tint: calc(var(--h, 0) * 34%); }
+.ai-edge.ai-edge:is(:focus-within, .busy), .reader-dock.is-ask:focus-within { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 6px color-mix(in srgb, var(--marker) 55%, transparent), 0 16px 40px -18px rgb(0 0 0 / .4); }
+:root[data-theme='dark'] :is(.ai-edge.ai-edge:is(:focus-within, .busy), .reader-dock.is-ask:focus-within) { box-shadow: 0 0 0 1.5px var(--marker), 0 0 0 6px color-mix(in srgb, var(--marker) 16%, transparent); }
+
+.app.zen { --topbar-h: 0px; --status-h: 0px; }
+
+.pdf-progress, .pdf-stage::before, .reader-progress-track { height: 2px; }
+/* Which model it is stands in its menu; the bar keeps its sign, and the tabs get the room. */
+.quick-model-btn > :not(svg, img, :has(svg, img)) { display: none; }
+
+/* Which half is being worked in: a line along its top, not a frame around the paper. */
+.split-pane-col.picked::after { inset: 0 0 auto; height: 2px; border: 0; background: var(--ink); }
+.anchor-stage.on > .split-left-col::after { inset: 0 0 auto; height: 2px; box-shadow: none; background: var(--ink); }

@@ -1,5 +1,6 @@
+import { PeekPane } from './PeekPane'
 import { useEffect } from 'react'
-import { ActivityRail } from './ActivityRail'
+import { ActivityRail, AppActions } from './ActivityRail'
 import { AppDialogs } from './AppDialogs'
 import { FloatingAssistant, SelectionAsk } from './Assistant'
 import { BottomPanel } from './BottomPanel'
@@ -137,18 +138,52 @@ export function App() {
         opener={opener}
         finder={finder}
         loader={loader}
+        places={DETACHED ? null : <ActivityRail tabs={tabs} sides={sides} survey={survey} />}
+        menu={<StatusBar
+          actions={<AppActions notices={notices} dialogs={dialogs} zotero={zotero} imports={imports} />}
+          modelProblem={!!llm?.problem && !llm.backup}
+          paper={view === 'doc' && doc ? { title: doc.title, outline, path: crumbPath } : null}
+          onJumpBlock={jumpToBlock}
+          translation={view === 'doc' && status ? { done: status.done, total: status.total, running: status.running, error: status.error } : null}
+          modelLabel={llm ? (llm.model ? `${llm.label} · ${llm.model}` : llm.label) : ''}
+          zotero={{ connected: zoteroConnected, syncing: offlineQueue.syncing, error: offlineQueue.syncError ?? (refusedByZotero ? t("{n} changes Zotero didn't take", { n: refusedByZotero }) : null), pending: offlineQueue.pending }}
+          onOpenTasks={() => {
+            setBottomTab('tasks')
+            setBottomOpen(true)
+          }}
+          problems={problems.length}
+          panelOpen={bottomOpen}
+          onTogglePanel={() => {
+            if (bottomOpen && bottomTab === 'problems') setBottomOpen(false)
+            else {
+              setBottomTab('problems')
+              setBottomOpen(true)
+            }
+          }}
+          onOpenActivity={() => {
+            setBottomTab('activity')
+            setBottomOpen(true)
+          }}
+          zen={zen}
+          onToggleZen={() => setZen(z => !z)}
+          layouts={allLayouts}
+          onApplyLayout={applyLayout}
+          onSaveLayout={saveLayout}
+          onDeleteLayout={deleteLayout}
+          readingStatusLabel={view === 'doc' && doc && reading[doc.id]?.status ? t(STATUS_LABEL[reading[doc.id]!.status!]) : null}
+          onOpenReadingBoard={() => setBoardOpen(true)}
+          libraryMode={libraryMode}
+          onToggleLibraryMode={() => {
+            const next = !libraryMode
+            setLibraryMode(next)
+            if (next && view === 'doc') {
+              setDockPop(null)
+              assistant.setOpen(true)
+            }
+          }}
+        />}
       />
 
-      <ActivityRail
-        notices={notices}
-        tabs={tabs}
-        sides={sides}
-        models={models}
-        dialogs={dialogs}
-        zotero={zotero}
-        imports={imports}
-        survey={survey}
-      />
       <SideBar
         notices={notices}
         library={library}
@@ -186,6 +221,13 @@ export function App() {
         imports={imports}
         survey={survey}
       />
+      {view !== 'doc' || tabs.paperView === 'roadmap' ? (
+        <PeekPane
+          lang={language.lang}
+          place={`${tabs.tab.id}:${view}:${tabs.paperView}`}
+          onOpenPaper={node => (node.docId ? opener.openPaperInTab(node.docId, node.title) : node.arxiv ? void opener.openHit({ id: node.arxiv, title: node.title, authors: [], summary: '', published: '', category: '' }, msg => notices.setError(msg)) : undefined)}
+        />
+      ) : null}
       <PaperDock
         notices={notices}
         tabs={tabs}
@@ -233,49 +275,6 @@ export function App() {
         </ViewBoundary>
       )}
       </div>
-      {!zen && (
-        <StatusBar
-          paper={view === 'doc' && doc ? { title: doc.title, outline, path: crumbPath } : null}
-          onJumpBlock={jumpToBlock}
-          translation={view === 'doc' && status ? { done: status.done, total: status.total, running: status.running, error: status.error } : null}
-          modelLabel={llm ? (llm.model ? `${llm.label} · ${llm.model}` : llm.label) : ''}
-          zotero={{ connected: zoteroConnected, syncing: offlineQueue.syncing, error: offlineQueue.syncError ?? (refusedByZotero ? t("{n} changes Zotero didn't take", { n: refusedByZotero }) : null), pending: offlineQueue.pending }}
-          onOpenTasks={() => {
-            setBottomTab('tasks')
-            setBottomOpen(true)
-          }}
-          problems={problems.length}
-          panelOpen={bottomOpen}
-          onTogglePanel={() => {
-            if (bottomOpen && bottomTab === 'problems') setBottomOpen(false)
-            else {
-              setBottomTab('problems')
-              setBottomOpen(true)
-            }
-          }}
-          onOpenActivity={() => {
-            setBottomTab('activity')
-            setBottomOpen(true)
-          }}
-          zen={zen}
-          onToggleZen={() => setZen(z => !z)}
-          layouts={allLayouts}
-          onApplyLayout={applyLayout}
-          onSaveLayout={saveLayout}
-          onDeleteLayout={deleteLayout}
-          readingStatusLabel={view === 'doc' && doc && reading[doc.id]?.status ? t(STATUS_LABEL[reading[doc.id]!.status!]) : null}
-          onOpenReadingBoard={() => setBoardOpen(true)}
-          libraryMode={libraryMode}
-          onToggleLibraryMode={() => {
-            const next = !libraryMode
-            setLibraryMode(next)
-            if (next && view === 'doc') {
-              setDockPop(null)
-              assistant.setOpen(true)
-            }
-          }}
-        />
-      )}
       {zen && (
         <button type="button" className="zen-exit ico" onClick={() => setZen(false)} title={t('Exit focus mode (Esc)')} aria-label={t('Exit focus mode')}><Glyph name="shrink" /></button>
       )}

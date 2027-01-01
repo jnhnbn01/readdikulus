@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type PaperNote, api, errorText } from './api'
 import { DETACHED, NOTE_WINDOW } from './appWindow'
-import { recoverDistills } from './distillStore'
+import { distillNoteSeen, recoverDistills, whenDistillSaved } from './distillStore'
 import { t } from './i18n'
 import { noteDrafts } from './noteDrafts'
 import { noteWindows } from './noteWindows'
@@ -30,6 +30,7 @@ export function usePaperNotes({
       if (loadedRef.current?.id !== docId) return
       if (seen === noteEdits.current) setPaperNotes(notes)
     }
+    distillNoteSeen(docId)
   }, [])
   const syncNotesRef = useRef<(docId: string) => Promise<void>>(async () => {})
 
@@ -78,10 +79,17 @@ export function usePaperNotes({
     if (!DETACHED && !NOTE_WINDOW) recoverDistills()
     const off = noteDrafts.onOtherWindow(show)
     // A note's window that was closed right after a key may have left what was typed last.
+    const offDistill = whenDistillSaved(id => {
+      noteEdits.current++
+      show(id)
+      noteDrafts.tellOthers(id)
+      sendNotes(id)
+    })
     const offGone = noteWindows.onGone(() => window.setTimeout(recover, 400))
     return () => {
       off()
       offGone()
+      offDistill()
     }
   }, [showNotes, sendNotes])
 

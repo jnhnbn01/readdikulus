@@ -1,3 +1,4 @@
+import { ContextPanel } from './ContextPanel'
 import { lazy, Suspense } from 'react'
 import { DockedAssistantPane } from './Assistant'
 import { DistillPanel } from './Distill'
@@ -23,8 +24,8 @@ import type { TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 
 const CodePanel = lazy(() => import('./CodePanel').then(m => ({ default: m.CodePanel })))
-const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', code: 'code', note: 'file', distill: 'distill' }
-const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', code: 'Code', note: 'Note', distill: 'Distill' }
+const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', context: 'context', ai: 'spark', code: 'code', note: 'note', distill: 'distill' }
+const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', context: 'Context', ai: 'AI', code: 'Code', note: 'Note', distill: 'Distill' }
 
 /** The panel to the right of the paper: translation, AI chat, code, note and Distill. */
 export function RightPanel({
@@ -57,7 +58,7 @@ export function RightPanel({
   const { annSyncError } = notices
   const { showPaper } = tabs
   const { lang, langName } = language
-  const { doc, docResources, jumpInPaper, mode, otherHas, remaining, setJumpTo, status, tr, translated } = paper
+  const { crumbPath, doc, docResources, jumpInPaper, mode, otherHas, remaining, setJumpTo, status, tr, translated } = paper
   const { sideFont } = textLook
   const { assistant } = assist
   const { resizeTranslation, rightShown, rightTabNow, rightTabs, setRightTab, setTrSideW, showRight } = sides
@@ -82,13 +83,15 @@ export function RightPanel({
         }}
       />
       <div className="tr-shell-head">
-        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'note' || m === 'distill' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
+        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'context' || m === 'note' || m === 'distill' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
         <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
           <CloseIcon size={12} />
         </button>
       </div>
       <ViewBoundary resetKey={`${doc.id}:${rightTabNow}`}>
-      {rightTabNow === 'ai' ? (
+      {rightTabNow === 'context' ? (
+        <ContextPanel key={doc.id} doc={doc} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpInPaper} />
+      ) : rightTabNow === 'ai' ? (
         <DockedAssistantPane
           ask={assistant}
           doc={doc}
@@ -119,6 +122,7 @@ export function RightPanel({
           onSave={savePaperNote}
           onRest={docId => sendNotes(docId, 300)}
           onDelete={deletePaperNote}
+          onDistill={() => setRightTab('distill')}
           onOrganize={
             annotations.length > 0
               ? () => void organize(doc.id, lang)

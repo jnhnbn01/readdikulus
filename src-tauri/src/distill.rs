@@ -26,6 +26,10 @@ pub struct Distill {
     pub comments: Vec<Comment>,
     /// How many hints were asked for.
     pub hints: usize,
+    /// The note it is kept as as well, among the paper's notes. Empty before there is one.
+    pub note: String,
+    /// What that note said when the two were last the same.
+    pub note_text: String,
 }
 
 impl Distill {

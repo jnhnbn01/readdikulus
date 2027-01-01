@@ -1686,5 +1686,15 @@
   "No notes yet": "Aún no hay notas",
   "Select text in the paper to mark it": "Selecciona texto del artículo para marcarlo",
   "What you hold over the paper stays here": "Lo que sostienes sobre el artículo queda aquí",
-  "Reading the papers": "Leyendo los artículos"
+  "Reading the papers": "Leyendo los artículos",
+  "Appendix": "Apéndice",
+  "Linked on the Mind Map": "Enlazados en el Mind Map",
+  "{arrows} next paper · {enter} open": "{arrows} siguiente artículo · {enter} abrir",
+  "Abstract": "Resumen",
+  "Cited here": "Citados aquí",
+  "The figures, equations and papers this page speaks of show here": "Aquí aparecen las figuras, ecuaciones y artículos que menciona esta página",
+  "Read on": "Seguir leyendo",
+  "{n} pages left": "quedan {n} páginas",
+  "The whole map": "Ver todo el mapa",
+  "Focus mode": "Modo de concentración"
 }

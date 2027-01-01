@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { Glyph, type GlyphName } from './Glyph'
 import { CloseIcon, PlusIcon } from './Icons'
 import { ZoteroIcon } from './Zotero'
 import { t, useT } from './i18n'
@@ -151,16 +152,19 @@ export function TabStrip({
 
   return (
     <div
-      ref={stripRef}
-      className="tabs-inline"
-      role="tablist"
-      aria-label={t('Tabs')}
+      className="tabs-room"
       data-tauri-drag-region
       onMouseDown={keepFromZoom}
       onMouseUp={keepFromZoom}
       onDoubleClick={e => {
         if (e.target === e.currentTarget) onNew()
       }}
+    >
+    <div
+      ref={stripRef}
+      className="tabs-inline"
+      role="tablist"
+      aria-label={t('Tabs')}
       onWheel={e => {
         // A mouse wheel only turns one way.
         if (!e.deltaX && e.deltaY) e.currentTarget.scrollLeft += e.deltaY
@@ -247,6 +251,7 @@ export function TabStrip({
         )
       })}
       {draggingId !== null && dropIdx === tabs.length && <span className="tab-drop-line" aria-hidden="true" />}
+      </div>
       <button className="tab-new" onClick={onNew} title={t('New tab ({shortcut})', { shortcut: shortcut('T') })} aria-label={t('New tab')}>
         <PlusIcon size={14} />
       </button>
@@ -254,7 +259,7 @@ export function TabStrip({
         (() => {
           const tab = tabs.find(x => x.id === menu.id)
           if (!tab) return null
-          const item = (labelText: string, run: () => void, hint?: string, disabled = false) => (
+          const item = (icon: GlyphName, labelText: string, run: () => void, hint?: string, disabled = false) => (
             <button
               type="button"
               role="menuitem"
@@ -266,18 +271,19 @@ export function TabStrip({
                 run()
               }}
             >
+              <Glyph name={icon} size={15} />
               <span>{labelText}</span>
               {hint && <kbd>{hint}</kbd>}
             </button>
           )
           return (
             <div className="ctx-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: menu.y + 4 }}>
-              {tab.preview && item(t('Keep open'), () => onKeep(tab.id))}
-              {item(tab.pinned ? t('Unpin tab') : t('Pin tab'), () => onPin(tab.id), shortcutFor('togglePinTab'))}
-              {onDetach && item(t('Move to new window'), () => onDetach(tab.id), shortcutFor('detachTab'), !(tab.docId && tab.view === 'doc'))}
+              {tab.preview && item('check', t('Keep open'), () => onKeep(tab.id))}
+              {item('pin', tab.pinned ? t('Unpin tab') : t('Pin tab'), () => onPin(tab.id), shortcutFor('togglePinTab'))}
+              {onDetach && item('window', t('Move to new window'), () => onDetach(tab.id), shortcutFor('detachTab'), !(tab.docId && tab.view === 'doc'))}
               <div className="ctx-sep" />
-              {item(t('Close other tabs'), () => onCloseOthers(tab.id), undefined, tabs.length < 2)}
-              {item(t('Close tab'), () => onClose(tab.id), shortcut('W'), tabs.length < 2 || !!tab.pinned)}
+              {item('pageOnly', t('Close other tabs'), () => onCloseOthers(tab.id), undefined, tabs.length < 2)}
+              {item('close', t('Close tab'), () => onClose(tab.id), shortcut('W'), tabs.length < 2 || !!tab.pinned)}
             </div>
           )
         })()}

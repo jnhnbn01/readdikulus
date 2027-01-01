@@ -1,0 +1,179 @@
+/*
+ * The look of the whole, from the icon: a letter as papers set it, selected as one selects a word while reading.
+ *   - What a paper is called stands in the letters of papers; what the app says, in the letters of the Mac.
+ *   - What is chosen looks like text that is selected: pale blue, a blue edge at either end.
+ *   - One blue for what is pressed and what runs. No other colour belongs to the app.
+ * Imported last.
+ */
+:root,
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell :is(.reader, .roadmap, .tr-shell, .split-scroll-pane:not(.is-pdf), .edge-toc) {
+  --blue: #3557ea; --select: #dce5ff;
+  --accent: var(--blue); --brand: var(--blue); --accent-soft: var(--select); --read: var(--blue);
+  --marker: #c9d6ff; --on-marker: #12141b;
+  --text: #12141b; --text-2: #3a3e4b; --text-3: #5a5f6e; --muted: #6a7080; --placeholder: #8d93a3;
+  --ink: #12141b; --on-ink: #fff;
+  --bg: #fff; --paper: #fff; --side: #f7f8fb; --ground: #edf0f6; --desk: #edf0f6;
+  --line: rgb(24 34 74 / .09); --line-2: rgb(24 34 74 / .16); --rule: rgb(24 34 74 / .2);
+  --hover: rgb(40 60 140 / .055); --press: rgb(40 60 140 / .1);
+  --r-1: 6px; --r-2: 8px; --r-3: 12px;
+  --lift: 0 0 0 .5px rgb(24 34 74 / .16), 0 2px 5px rgb(24 34 74 / .06), 0 16px 40px -14px rgb(24 34 74 / .3);
+}
+:root:root[data-theme='dark'] {
+  --blue: #8ea6ff; --select: rgb(112 142 255 / .22); --accent: #8ea6ff; --brand: #8ea6ff; --accent-soft: rgb(112 142 255 / .22); --read: #8ea6ff;
+  --marker: #33458f; --on-marker: #fff;
+  --text: #eff1f7; --text-2: #c3c8d6; --text-3: #a0a6b8; --muted: #8b91a4; --placeholder: #6c7285;
+  --ink: #eff1f7; --on-ink: #12141b;
+  --bg: #14161c; --paper: #1f222b; --side: #191b22; --ground: #0e1015; --desk: #0e1015;
+  --line: rgb(200 212 255 / .09); --line-2: rgb(200 212 255 / .17); --rule: rgb(200 212 255 / .22);
+  --hover: rgb(170 190 255 / .07); --press: rgb(170 190 255 / .12);
+  --lift: 0 0 0 .5px rgb(200 212 255 / .2), 0 18px 44px -12px rgb(0 0 0 / .8);
+}
+
+/* ---- Letters ---- */
+:is(.hit-title, .hot-card-title, .pick-title, .rm-card-head b, .zotero-title-text, .continue-card-title, .board-card-title, .peek-title, .peek h2, .cx-ref b, .peek-linked b, .cl-link > b, .mm-node, .mm-card h3, .mm-choice button, .hp-title, .quick-open .cmd-item-title, .zotero-dup-title, .graph-inspector h3, .float-name) { font-family: var(--serif); font-weight: 600; letter-spacing: -.008em; }
+:is(.hit-title, .hot-card-title) { font-size: calc(17px * var(--fz, 1)); line-height: 1.34; }
+.pick-title, .rm-card-head b { font-size: calc(16.5px * var(--fz, 1)); line-height: 1.34; }
+.zotero-title-text { font-size: calc(16px * var(--fz, 1)); }
+.zotero-item.read .zotero-title-text { font-weight: 500; }
+.continue-card:first-child .continue-card-title { font-weight: 600; letter-spacing: -.018em; }
+:is(.cx-ref b, .peek-linked b, .cl-link > b) { font-size: calc(13.5px * var(--fz, 1)); line-height: 1.36; }
+.peek :is(.peek-title, h2) { letter-spacing: -.014em; }
+.mm-node { letter-spacing: 0; }
+.quick-open .cmd-item-title { font-size: calc(14px * var(--fz, 1)); font-weight: 500; }
+:is(.zotero-lib-title, .workspace-view, .hot-page-head, .rank-head-line) h1, .workspace-view h1, .settings-pane-title, .settings-pane h2 { font-weight: 620; letter-spacing: -.022em; }
+
+/* ---- Chosen, as text is selected ---- */
+:is(.zotero-col, .zotero-col-row).active, .settings-nav-item.on, .cmd-item.on, .quick-model-list button.on, .sb-pop-item.on, .mm-choice button.on, .edge-toc-item.active, .ol-item.active > .ol-link .ol-label.ol-label, .agent-dd-menu button.on {
+  border-radius: 2px; background: var(--select); box-shadow: -2px 0 var(--blue), 2px 0 var(--blue); color: var(--text);
+}
+:is(.zotero-col, .zotero-col-row).active .zotero-col-icon, .settings-nav-item.on svg { color: var(--blue); }
+.ol-item.active > .ol-link .ol-label.ol-label { padding: 2px 5px; margin-left: -5px; font-weight: 600; }
+.edge-toc-item.active { color: var(--text); font-weight: 600; }
+:is(.zotero-item, .hit, .hot-card, .pick, .rm-card).peeked, .zotero-item.selected, :root[data-theme='dark'] :is(.zotero-item, .hit, .hot-card, .pick, .rm-card).peeked, :root[data-theme='dark'] .zotero-item.selected { border-radius: 2px; background: color-mix(in srgb, var(--select) 60%, transparent); box-shadow: -2px 0 var(--blue), 2px 0 var(--blue); }
+.zotero-item:hover .zotero-item-title-btn:not(:disabled), .hit-title button:hover:not(:disabled), .hot-card-title button:hover:not(:disabled), :root[data-theme='dark'] :is(.zotero-item:hover .zotero-item-title-btn, .hit-title button:hover, .hot-card-title button:hover) { color: var(--blue); text-decoration: none; }
+::selection, :root[data-theme='dark'] ::selection { background: color-mix(in srgb, var(--blue) 30%, transparent); }
+.continue-when { padding: 2px 7px; border-radius: 2px; background: var(--select); box-shadow: -2px 0 var(--blue), 2px 0 var(--blue); color: var(--text); font-weight: 500; }
+
+/* ---- Segments: the chosen one white, its drawing blue ---- */
+.side-switch.panel-tabs, .seg-control, .effort-pills, .rail-top-group, .ann-type-switch, .dock-cite-styles { border-radius: 9px; background: color-mix(in srgb, var(--blue) 7%, transparent); }
+.side-switch.panel-tabs::before, :root[data-theme='dark'] .side-switch.panel-tabs::before { border-radius: 7px; background: var(--paper); box-shadow: 0 0 0 .5px var(--rule), 0 1px 3px rgb(24 34 74 / .12); }
+.panel-tabs button.on { color: var(--text); }
+.panel-tabs button.on svg, .rail-btn.active, :root[data-theme='dark'] .rail-btn.active, .seg-control button.icon-seg.on { color: var(--blue); }
+.seg-control button, .effort-pill, .rail-btn, .rail-btn.active { border-radius: 7px; }
+
+/* ---- Buttons ---- */
+.ui-btn, .ui-btn.primary, button.primary { border-radius: 8px; font-weight: 550; }
+:is(.ui-btn.primary, button.primary, .zotero-add-pdf-btn, .continue-go, .reader-dock .progress > .start > button.primary):not(:disabled), .continue-card:first-child:hover .continue-go { border: 0; background: var(--blue); box-shadow: 0 1px 2px rgb(24 40 120 / .28); color: #fff; }
+:root[data-theme='dark'] :is(.ui-btn.primary, button.primary, .zotero-add-pdf-btn, .continue-go, .reader-dock .progress > .start > button.primary):not(:disabled) { color: #10131f; }
+:is(.ui-btn.primary, button.primary, .zotero-add-pdf-btn):hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 88%, #000); }
+.continue-go { border-radius: 9px; }
+.ui-switch.on, :root[data-theme='dark'] .ui-switch.on { background: var(--blue); }
+
+/* ---- Fields: a white line to write on, not a grey block ---- */
+.import input, .zotero-lib-head .zotero-search, .zotero-search, .ol-search input, .settings-select, .field input:not([type='checkbox'], [type='radio']), .field select, .field textarea, .storage-filter, .agent-dd-btn, .mm-search, .docked-ai-input { border: 0; border-radius: 8px; background-color: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); }
+:is(.import input, .settings-select, .field input:not([type='checkbox'], [type='radio']), .field select, .field textarea, .storage-filter):hover { background-color: var(--paper); box-shadow: inset 0 0 0 1px var(--rule); }
+:is(.import input, .ol-search input, .settings-select, .field input:not([type='checkbox'], [type='radio']), .field select, .field textarea, .storage-filter):focus, :is(.zotero-search, .docked-ai-input, .mm-search):focus-within { background-color: var(--paper); box-shadow: inset 0 0 0 1.5px var(--blue), 0 0 0 3.5px color-mix(in srgb, var(--blue) 16%, transparent); }
+
+.side .ol-search input, .main .zotero-lib-head .zotero-search { background-color: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); }
+.side .ol-search input:focus, .main .zotero-lib-head .zotero-search:focus-within { box-shadow: inset 0 0 0 1.5px var(--blue), 0 0 0 3.5px color-mix(in srgb, var(--blue) 16%, transparent); }
+.zotero-search input { background: none; box-shadow: none; }
+
+/* ---- What floats ---- */
+.reader-dock { border-radius: 13px; box-shadow: var(--lift); }
+.reader-dock :is(.dock-btn, .dock-icon-btn, .view-switch button, .cols-switch button) { border-radius: 8px; }
+.reader-dock :is(.dock-btn, .dock-icon-btn).on, .reader-dock .dock-split-btn.on, .reader-dock .dock-btn.active { background: var(--select); color: var(--blue); }
+:is(.sb-pop, .ctx-menu, .quick-model-menu, .zotero-cite-pop, .zotero-batch-pop, .dock-more-pop, .start-menu.start-menu-fixed, .mm-choice, .edge-toc-pop, .agent-dd-menu, .sel-ask, .ann-pop, .hover-preview, .graph-controls-pop.settings-card, .mark-colors-card, .auto-card), .status-bar.status-bar { border-radius: 12px; box-shadow: var(--lift); }
+.modal { border-radius: 14px; box-shadow: var(--lift), 0 40px 90px -30px rgb(24 34 74 / .5); }
+.tip { border-radius: 7px; background: #12141b; color: #fff; }
+.pdf-hud { border-radius: 10px; box-shadow: var(--lift); }
+
+/* ---- Where a strong mark is called for ---- */
+.hot-card:nth-child(-n + 3) .hot-rank-num { border-radius: 3px; background: var(--select); color: var(--blue); }
+.rank-row:not(.rank-head) > .rank-area { --tint: calc(var(--h, 0) * 42%); border-radius: 3px; background: color-mix(in srgb, var(--blue) var(--tint), transparent); }
+:root[data-theme='dark'] .rank-row:not(.rank-head) > .rank-area { --tint: calc(var(--h, 0) * 44%); }
+.cx-thing.lit, .mm-node.d0 { box-shadow: 0 0 0 2px var(--blue), 0 18px 40px -22px rgb(24 34 74 / .5); }
+.mm-over rect.window { fill: color-mix(in srgb, var(--blue) 12%, transparent); stroke: var(--blue); }
+.mm-over rect.mid, .mm-over rect.distilled { fill: var(--blue); stroke: none; }
+.ai-edge.ai-edge:is(:focus-within, .busy), .reader-dock.is-ask:focus-within, :root[data-theme='dark'] :is(.ai-edge.ai-edge:is(:focus-within, .busy), .reader-dock.is-ask:focus-within) { box-shadow: 0 0 0 1.5px var(--blue), 0 0 0 5px color-mix(in srgb, var(--blue) 16%, transparent), 0 16px 40px -18px rgb(24 34 74 / .4); }
+.split-pane-col.picked::after, .anchor-stage.on > .split-left-col::after { background: var(--blue); }
+
+.note-card.distill .note-card-title { display: inline-flex; align-items: center; gap: 6px; }
+.note-card.distill .note-card-title svg { color: var(--blue); }
+
+/* ---- Room used: a roadmap in a wide window has its steps down the left and their papers beside them ---- */
+.roadmap { container: roadmap / inline-size; }
+@media (min-width: 1040px) {
+  .main:not(:has(.with-tr)) .roadmap { max-width: 1120px; padding: 34px 44px 110px; }
+}
+@container roadmap (min-width: 860px) {
+  .rm-top { margin-bottom: 30px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .rm-stage { display: grid; grid-template-columns: 236px minmax(0, 1fr); column-gap: 52px; align-items: start; padding: 0 0 34px; }
+  .rm-stage + .rm-stage { padding-top: 28px; border-top: 1px solid var(--line); }
+  .rm-stage::before { display: none; }
+  .rm-stage-head { position: sticky; top: 24px; flex-direction: column; align-items: flex-start; gap: 12px; margin: 14px 0 0; }
+  .rm-stage-head h2 { font-size: calc(17px * var(--fz, 1)); line-height: 1.35; letter-spacing: -.014em; text-wrap: balance; }
+  .rm-stage-head p { margin-top: 6px; line-height: 1.6; }
+  .rm-seed-stage { grid-template-columns: minmax(0, 1fr); }
+  .rm-seed-stage .rm-stage-head { position: static; flex-direction: row; align-items: center; margin: 0; padding: 12px 16px; border-radius: 2px; background: var(--select); box-shadow: -2px 0 var(--blue), 2px 0 var(--blue); }
+  .rm-seed-stage .rm-stage-head p { margin: 0; font-family: var(--serif); font-weight: 600; color: var(--text); }
+}
+.rm-num { border-radius: 7px; background: var(--select); box-shadow: none; color: var(--blue); }
+.rm-seed-stage .rm-num { background: var(--blue); color: #fff; }
+
+/* ---- Settings: what was a grey block is a sheet with a line ---- */
+.model-list, .key-saved, .now-using, .ze-tags-box, .ze-cols-list { border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); }
+.reader-progress-track { background: transparent; }
+
+/* A button that leads on has room around its words, wherever it stands. */
+:where(button.primary:not(.ui-btn, .ico)) { min-height: 32px; padding: 0 14px; }
+.zotero-side-empty { padding: 14px 12px; }
+.zotero-side-empty p { margin: 0 0 12px; line-height: 1.6; }
+.zotero-side-empty button.primary { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; font-size: calc(13px * var(--fz, 1)); }
+
+/*
+ * ---- The bar: tabs as in a browser ----
+ * 34 px in all. The tab one is in stands on the page and is one piece with it; over the tabs 7 px are free, to take the window by.
+ * The middle of everything else is 16 px down, where macOS has the middle of the window's own three buttons.
+ */
+:root { --bar: #e3e8f4; --under: var(--bg); }
+:root:root[data-theme='dark'] { --bar: #0b0d12; }
+.app:not(.zen) { --topbar-h: 34px; }
+.activity-rail, .bar-right { margin-bottom: 2px; }
+.app:has(.mm-stage, .graph-stage) { --under: var(--bg); }
+.bar.tab-bar { background: color-mix(in srgb, var(--bar) calc(100% - var(--glass, 0%)), transparent); box-shadow: none; }
+.bar.tab-bar::after { content: ''; position: absolute; z-index: 0; inset: auto 0 0; height: 1px; background: var(--line); pointer-events: none; }
+.bar.tab-bar > * { position: relative; z-index: 1; }
+.rail-top-group { background: color-mix(in srgb, var(--blue) 9%, transparent); }
+.tabs-room { align-items: flex-end; gap: 2px; }
+.tabs-inline { align-items: flex-end; gap: 0; height: 100%; padding: 0 9px; scroll-padding: 0 12px; }
+.tab-slot { height: 27px; }
+.tab, .tab:hover { height: 27px; border-radius: 9px 9px 0 0; background: none; color: var(--text-2); }
+.tab::before { content: ''; position: absolute; inset: 1px 3px 4px; border-radius: 7px; background: transparent; transition: background .14s ease; pointer-events: none; }
+.tab:not(.active):hover::before { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tab > * { position: relative; }
+.tab.active, .tab.active:hover, :root[data-theme='dark'] .tab.active, :root[data-theme='dark'] .tab.active:hover { z-index: 2; background: var(--under); box-shadow: none; color: var(--text); }
+/* Its feet, turned outward into the page. */
+.tab.active::before { inset: auto -8px 0; height: 8px; border-radius: 0; background: radial-gradient(circle at 0 0, transparent 7.5px, var(--under) 8px) 0 0 / 8px 8px no-repeat, radial-gradient(circle at 100% 0, transparent 7.5px, var(--under) 8px) 100% 0 / 8px 8px no-repeat; }
+.tab-pick { padding: 0 11px 1px; }
+.tab-slot + .tab-slot::before { display: block; left: 0; top: 7px; height: 13px; margin: 0; background: var(--line-2); }
+.tab:not(.is-split) .tab-x { position: absolute; top: 3px; }
+.tab-new { width: 25px; height: 25px; margin-bottom: 1px; border-radius: 8px; }
+.tab-drop-line { align-self: center; }
+/* By night the page is hardly lighter than the bar: the tab is lit from above and goes over into the page. */
+:root:root[data-theme='dark'] .tab.active, :root:root[data-theme='dark'] .tab.active:hover { background: linear-gradient(#2b3145, var(--under) 94%); }
+
+/* ---- The Mind Map's dock, with the one of the citation graph at its side ---- */
+.mm-dock { z-index: 16; }
+.mm:has(> .mm-card) .mm-dock { left: calc(50% - 170px); }
+.mm-dock .mm-search { width: 190px; padding: 0 8px; box-shadow: none; background: none; }
+.mm-dock .mm-count { padding: 0 8px 0 4px; }
+.mm-dock .dock-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mm-choice { top: auto; bottom: 62px; left: 50%; max-height: min(440px, calc(100% - 90px)); transform: translateX(-50%); }
+.mm:has(> .mm-card) .mm-choice { left: calc(50% - 170px); }
+
+/* ---- How far one has read: along the foot of the dock, so that nothing comes between a tab and its page ---- */
+.read-line { position: absolute; z-index: 1; inset: auto 13px 0; height: 2px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--read) 15%, transparent); pointer-events: none; }
+.read-line > span { display: block; height: 100%; border-radius: inherit; background: var(--read); transform: scaleX(0); transform-origin: left center; }
+.app:has(.read-line):not(:has(.anchor-stage.on)) :is(.pdf-progress, .reader-progress-track), .app:has(.read-line):not(:has(.anchor-stage.on)) .pdf-stage::before { display: none; }
+.app:has(.anchor-stage.on) .read-line { display: none; }
+.app:not(:has(.reader-dock.is-split, .anchor-stage.on)) .bar.tab-bar::after { opacity: .6; }

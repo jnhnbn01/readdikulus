@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t, useT } from './i18n'
 import { ChevronRightIcon } from './Icons'
+import type { Doc } from './api'
 import type { OutlineItem, OutlineKind } from './paperIndex'
+import { PrintedEquation, usePicture } from './Shown'
 
 const GROUPS: { kind: Exclude<OutlineKind, 'section'>; title: string }[] = [
   { kind: 'figure', title: 'Figures' },
@@ -16,19 +18,40 @@ export function outlineLabel(item: OutlineItem): string {
   return t(`${m[1]} {n}`, { n: m[2]! })
 }
 
-/** The paper's structure in the explorer, like an IDE's outline view: sections as a tree, then figures, tables and equations. */
+/** Where the appendix begins: its own heading, or the first lettered section after the references. */
+function appendixFrom(sections: OutlineItem[]): number {
+  const refs = sections.findIndex(s => s.depth === 1 && /^(references|bibliography)\b/i.test(s.label))
+  const at = sections.findIndex((s, i) => s.depth === 1 && (/^(appendi|supplement)/i.test(s.label) || (refs >= 0 && i > refs && /^[A-Z](\.|\s)/.test(s.label))))
+  // A few lines are no burden.
+  return at >= 0 && sections.length - at > 3 ? at : sections.length
+}
+
+/** A figure or table as it looks, which is how one remembers it. Its name only, when the PDF is not on this Mac. */
+function Thing({ doc, item, onJump }: { doc: Doc; item: OutlineItem; onJump: (blockIndex: number) => void }) {
+  const { box, url } = usePicture(doc, item.label)
+  return (
+    <button ref={box} type="button" className={`ol-pic${url ? ' drawn' : ''}`} onClick={() => onJump(item.blockIndex)} title={item.sub}>
+      {url ? <img src={url} alt="" draggable={false} decoding="async" /> : <span className="ol-sub">{item.sub}</span>}
+      <small>{outlineLabel(item)}</small>
+    </button>
+  )
+}
+
+/** The paper's structure: its sections as a tree with the appendix folded away, then its figures and tables as pictures, and its equations. */
 export function OutlinePanel({
+  doc,
   items,
   activeBlock,
   onJump,
 }: {
+  doc: Doc
   items: OutlineItem[]
   activeBlock: number | null
   onJump: (blockIndex: number) => void
 }) {
   useT()
   const [query, setQuery] = useState('')
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(['equation']))
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(['equation', 'appendix']))
   const listRef = useRef<HTMLDivElement>(null)
   const q = query.trim().toLowerCase()
   const shown = useMemo(
@@ -60,6 +83,10 @@ export function OutlinePanel({
     visibleSections.push(s)
     if (!q && closed.has(`s${s.blockIndex}`)) hideBelow = s.depth
   }
+  const from = q ? Infinity : appendixFrom(sections)
+  const appendix = new Set(sections.slice(from))
+  const inAppendix = sections.findIndex(s => s.blockIndex === activeBlock) >= from
+  const appendixShut = closed.has('appendix') && !inAppendix
   const hasChildren = (s: OutlineItem) => {
     const i = sections.indexOf(s)
     return i >= 0 && i < sections.length - 1 && sections[i + 1]!.depth > s.depth
@@ -76,6 +103,16 @@ export function OutlinePanel({
           <div className="ol-group">
             <div className="ol-group-title">{t('Sections')}</div>
             {visibleSections.map(s => {
+              const last = appendix.has(s)
+              if (last && appendixShut && s !== sections[from]) return null
+              if (last && s === sections[from] && appendixShut)
+                return (
+                  <button key="appendix" type="button" className="ol-item depth-1 ol-appendix" aria-expanded={false} onClick={() => toggle('appendix')}>
+                    <ChevronRightIcon size={11} />
+                    <span className="ol-label">{t('Appendix')}</span>
+                    <span className="ol-count">{appendix.size}</span>
+                  </button>
+                )
               const key = `s${s.blockIndex}`
               const kids = hasChildren(s)
               return (
@@ -116,12 +153,14 @@ export function OutlinePanel({
                 {t(g.title)}
                 <span className="ol-count">{list.length}</span>
               </button>
+              {!isClosed && g.kind !== 'equation' && !q && <div className="ol-pics">{list.map(x => <Thing key={x.blockIndex} doc={doc} item={x} onJump={onJump} />)}</div>}
               {!isClosed &&
+                (g.kind === 'equation' || q) &&
                 list.map(x => (
                   <div key={`${g.kind}${x.blockIndex}`} className="ol-item ol-thing">
                     <button type="button" className="ol-link" onClick={() => onJump(x.blockIndex)} title={x.sub}>
                       <span className="ol-label">{outlineLabel(x)}</span>
-                      {x.sub && <span className={`ol-sub${g.kind === 'equation' ? ' mono' : ''}`}>{x.sub}</span>}
+                      {g.kind === 'equation' ? <PrintedEquation doc={doc} at={`b:${x.blockIndex}`} /> : x.sub && <span className="ol-sub">{x.sub}</span>}
                     </button>
                   </div>
                 ))}

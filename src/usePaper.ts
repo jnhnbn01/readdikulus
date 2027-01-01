@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { stepGuide } from './aids'
 import { type ActiveTranslation, type Doc, type Mode, type PaperResource, type Status, api } from './api'
 import { buildOutline, sectionPath } from './paperIndex'
-import { noteOpened, noteProgress } from './readingState'
+import { noteOpened, noteProgress, noteSection } from './readingState'
 import type { LanguageState } from './useLanguage'
 import type { TabsState } from './useTabs'
 
@@ -80,10 +80,16 @@ export function usePaper({ tabs, language }: { tabs: TabsState; language: Langua
   useEffect(() => {
     if (doc) noteOpened(doc.id, doc.title)
   }, [doc?.id])
-  const onReaderProgress = useCallback((ratio: number) => {
+  const onReaderProgress = useCallback((ratio: number, page?: number, pages?: number) => {
     const id = loadedRef.current?.id
-    if (id) noteProgress(id, ratio)
+    if (id) noteProgress(id, ratio, page, pages)
   }, [])
+  const section = crumbPath.length ? crumbPath[crumbPath.length - 1]!.label : ''
+  useEffect(() => {
+    if (doc?.id && section) noteSection(doc.id, section)
+    // The section belongs to the paper it was read in, not to one that is only just opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section])
   // Extract GitHub / Hugging Face / OpenReview / Project badges whenever active paper changes.
   useEffect(() => {
     if (!doc?.id) {

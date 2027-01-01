@@ -52,3 +52,7 @@ button.cv-ask:hover { background: color-mix(in srgb, var(--text) 5%, var(--paper
 :is(.storage-action-row, .storage-paper-btns, .key-saved, .field-head) > button.ico.ico.ico:last-child { margin-right: -6px; }
 .storage-paper-btns { gap: 2px; }
 .cl-actions { align-items: center; }
+
+/* The one that is on is filled, softly: it is seen before it is read. */
+svg .b { fill: currentColor; fill-opacity: 0; transition: fill-opacity .22s ease; }
+:is(button, [role='tab']):is(.on, .active, [aria-selected='true'], [aria-pressed='true']) svg .b { fill-opacity: .2; }

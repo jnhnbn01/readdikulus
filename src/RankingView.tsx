@@ -161,6 +161,10 @@ export function RankingView({
     return all
   }, [data, filter.venues, thisYear])
 
+  // The best of each area among those shown: the others are tinted by how near they come.
+  const best: Record<number, number> = {}
+  for (const a of areas) best[a.i] = Math.max(1, ...visible.map(p => p.areas[a.i] ?? 0))
+
   return (
     <section className="workspace-view hot-view rank-view">
       <div className="hot-scroll">
@@ -224,7 +228,7 @@ export function RankingView({
                       {place.country && <small>{country(place.country)}</small>}
                     </span>
                     {areas.map(a => (
-                      <span key={a.id} className={`rank-num rank-area${p.areas[a.i] ? '' : ' none'}`}>
+                      <span key={a.id} className={`rank-num rank-area${p.areas[a.i] ? '' : ' none'}`} style={{ '--h': ((p.areas[a.i] ?? 0) / best[a.i]!).toFixed(3) } as React.CSSProperties}>
                         {p.areas[a.i] ? p.areas[a.i]!.toFixed(1) : '–'}
                       </span>
                     ))}

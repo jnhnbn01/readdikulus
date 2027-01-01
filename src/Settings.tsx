@@ -324,6 +324,7 @@ function GeneralSettingsPane({
             <div className="settings-slider">
               <input
                 type="range"
+                style={{ '--at': `${((Number(look.glass) - APPEARANCE.glass.min) / (APPEARANCE.glass.max - APPEARANCE.glass.min)) * 100}%` } as React.CSSProperties}
                 min={APPEARANCE.glass.min}
                 max={APPEARANCE.glass.max}
                 step={5}

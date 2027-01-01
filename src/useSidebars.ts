@@ -23,7 +23,8 @@ const TR_SIDE_MIN = 200
 const TR_SIDE_MAX = 4000
 
 const PAPER_BESIDE_MIN_W = 340
-export type RightTab = 'translation' | 'ai' | 'code' | 'note' | 'distill'
+const FOLDED = { paper: 'readdikulus.sideFolded.paper', library: 'openpaper.sideFolded' }
+export type RightTab = 'translation' | 'context' | 'ai' | 'code' | 'note' | 'distill'
 export type SideTab = 'library' | 'outline' | 'notes' | 'pieces' | 'info'
 
 /** The two sidebars: which tab each shows, whether it is open, and its width. */
@@ -58,11 +59,25 @@ export function useSidebars({
   // The translation beside the PDF is read, not glanced at: it has a width of its own.
   const [trSideW, setTrSideW] = useState(() => stored(TR_SIDE_KEY, TR_SIDE_W, TR_SIDE_MIN, TR_SIDE_MAX))
   const [sideW, setSideW] = useState(() => stored('openpaper.sideWidth', SIDE_W, SIDE_MIN, SIDE_MAX))
-  const [folded, setFolded] = useState(() => localStorage.getItem('openpaper.sideFolded') === '1')
-  const fold = (f: boolean) => {
-    localStorage.setItem('openpaper.sideFolded', f ? '1' : '0')
-    setFolded(f)
-  }
+  // A paper has the whole window until its sidebar is asked for; the library keeps its collections beside it. Each is remembered.
+  const [foldedIn, setFoldedIn] = useState(() => ({ paper: localStorage.getItem(FOLDED.paper) !== '0', library: localStorage.getItem(FOLDED.library) === '1' }))
+  const place = useRef<'paper' | 'library'>('library')
+  place.current = view === 'doc' ? 'paper' : 'library'
+  const folded = foldedIn[place.current]
+  const setFolded = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    const at = place.current
+    setFoldedIn(prev => {
+      const f = typeof next === 'function' ? next(prev[at]) : next
+      localStorage.setItem(FOLDED[at], f ? '1' : '0')
+      return { ...prev, [at]: f }
+    })
+  }, [])
+  const fold = setFolded as (f: boolean) => void
+  /** The library's, from wherever one is. */
+  const unfoldLibrary = useCallback(() => {
+    localStorage.setItem(FOLDED.library, '0')
+    setFoldedIn(prev => ({ ...prev, library: false }))
+  }, [])
   const sidebarAllowed = useRef(true)
   sidebarAllowed.current = view === 'zotero' || view === 'doc'
   useEffect(() => {
@@ -70,16 +85,13 @@ export function useSidebars({
       if (matches(e, 'toggleSidebar')) {
         if (!sidebarAllowed.current) return
         e.preventDefault()
-        setFolded(f => {
-          localStorage.setItem('openpaper.sideFolded', f ? '0' : '1')
-          return !f
-        })
+        setFolded(f => !f)
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [])
-  const RAIL_W = 46
+  }, [setFolded])
+  const RAIL_W = 0
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
@@ -99,7 +111,6 @@ export function useSidebars({
         el.style.setProperty('--side-w', `${fold ? sideWNow : w}px`)
         el.classList.remove('folding')
         if (fold) {
-          localStorage.setItem('openpaper.sideFolded', '1')
           setFolded(true)
         } else {
           localStorage.setItem('openpaper.sideWidth', String(w))
@@ -167,7 +178,7 @@ export function useSidebars({
   const [cutSlot, setCutSlot] = useState<HTMLElement | null>(null)
   const [rightTab, setRightTab] = useState<RightTab>('translation')
   const rightShown = view === 'doc' && !!doc && (inPdf ? rightOpen : chatOpen)
-  const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'code', 'note', 'distill'] : inSplit ? ['ai', 'note', 'distill'] : ['ai', 'code', 'note', 'distill']
+  const rightTabs: RightTab[] = inPdf ? ['translation', 'context', 'ai', 'code', 'note', 'distill'] : inSplit ? ['ai', 'note', 'distill'] : ['context', 'ai', 'code', 'note', 'distill']
   const rightTabNow = rightTabs.includes(rightTab) ? rightTab : rightTabs[0]!
   /** The translation is beside the PDF. */
   const trSide = rightShown && rightTabNow === 'translation'
@@ -236,7 +247,7 @@ export function useSidebars({
 
   return {
     aiSide, annOpen, app, codeLinked, cutSlot, dockChat, fold, folded, openAid, openDistill, openNotesRef, openSideChat, paperW, pdfControls, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
-    rightShown, rightTabNow, rightTabs, setAnnOpen, setCutSlot, setFolded, setPdfControls,
+    rightShown, rightTabNow, rightTabs, setAnnOpen, setCutSlot, setFolded, unfoldLibrary, setPdfControls,
     setRightTab, setSideW, setTrSideW, showRight, showSidebar, sideHidden, sideTab, sideWNow,
     toggleTranslationSide, trSide,
   }

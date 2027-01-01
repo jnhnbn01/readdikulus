@@ -12,7 +12,8 @@ readdikulus/
 │   ├── use*.ts                 # The window's state, one hook per subject (useTabs, usePaper, useAnnotations, …).
 │   │                           # App calls them in order; each takes the results of earlier ones as named inputs
 │   ├── TopBar.tsx / TabStrip.tsx / ActivityRail.tsx / SideBar.tsx / AppDialogs.tsx
-│   │                           # The window around the paper; each takes only the hook results it uses
+│   │                           # The window around the paper; each takes only the hook results it uses. One bar: the places
+│   │                           # (ActivityRail), the tabs, and a menu with the rest (StatusBar)
 │   ├── MainView.tsx / PaperStage.tsx / SplitStage.tsx / RightPanel.tsx / PaperDock.tsx / DockMenus.tsx
 │   │                           # The main area, one paper or two side by side, the panel beside it and its dock
 │   ├── Reader.tsx              # Side-by-side original/translation reader, hover sync, citation jumps
@@ -26,6 +27,12 @@ readdikulus/
 │   │                           # Figures, tables, equations and cut-out areas held over the paper
 │   ├── PiecesPanel.tsx / PiecesDock.tsx
 │   │                           # The list of a paper's popups, in the left sidebar or over the dock: fold, show, reorder, remove
+│   ├── PeekPane.tsx / peek.ts  # A paper picked in a list, beside the list: first page, progress, marks, links on the map
+│   ├── ContextPanel.tsx / context.ts
+│   │                           # Figures, tables, equations and papers that the page on screen speaks of
+│   ├── MindMap.tsx / mapTree.ts # The map of papers, and where each of them stands on it. MapSwitch.tsx: it and the citation graph share a tab
+│   ├── Distill.tsx / distillStore.ts
+│   │                           # What the reader distills of a paper; distill_note.rs keeps it as a note as well
 │   ├── NoteWindow.tsx / noteWindows.ts
 │   │                           # A note in a window of its own, and what the windows tell each other
 │   ├── TranslationPanel.tsx    # Translation beside the PDF, linked sentence by sentence
@@ -48,7 +55,8 @@ readdikulus/
 │   │                           # Markdown + KaTeX, LaTeXML/xcolor macro sanitizer, clickable citations
 │   ├── api.ts                  # Typed Tauri IPC bridge
 │   ├── i18n.tsx + locales/     # 7 locales (ko, ja, zh, de, es, fr, pt) + .keys.json; English is the key
-│   └── style.css               # Liquid Glass design system (light & dark)
+│   ├── style.css + styles/     # tokens.css has the values; ink.css the frame, popups.css what opens over it, and type.css,
+│   │                           # imported last, the look of the whole
 ├── src-tauri/                  # Rust + Objective-C macOS backend
 │   ├── src/
 │   │   ├── main.rs             # Tauri entry, macOS menu, command registry
@@ -68,6 +76,8 @@ readdikulus/
 │   │   ├── model.rs / sentence.rs
 │   │   │                       # Doc/Block model, text cleanup (ligatures, soft hyphens, (cid:N)), sentence split
 │   │   ├── graph.rs            # Citation graph engine (see below)
+│   │   ├── distill.rs / distill_note.rs / mindmap.rs
+│   │   │                       # Distill with the AI's own and its comments, its note, and the links between papers
 │   │   ├── link.rs / roadmap.rs / recommend.rs / search.rs / hotpapers.rs / fronts.rs / hybrid.rs
 │   │   ├── llm.rs / translate.rs / ask.rs / prompts.rs / usage.rs
 │   │   │                       # CLI + HTTP LLM backends, batched translation, Q&A, prompt files, token ledger

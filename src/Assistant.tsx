@@ -990,6 +990,7 @@ export function DockedAssistantPane({
       >
         {messages.length === 0 && !loading ? (
           <div className="docked-ai-empty">
+            <Shown doc={doc} labels={['Figure 1']} onJump={to => onJumpRef?.(to.replace(/^ref:/, ''))} />
             <div className="docked-ai-presets">
               {[
                 t('Explain the core method and equations'),
@@ -1573,6 +1574,7 @@ export function SelectionAsk({
             if (noteText.trim()) createAnn(color)
           }}
         >
+          <Glyph name="note" size={15} />
           <textarea
             value={noteText}
             onChange={e => setNoteText(e.target.value)}
@@ -1593,7 +1595,7 @@ export function SelectionAsk({
           )}
         </form>
       )}
-      {gloss.state === 'done' && (
+      {gloss.state === 'done' && gloss.translation && (
         <div className="sel-gloss" aria-live="polite">
           <b>{gloss.translation}</b>
           {gloss.note && <span>{gloss.note}</span>}
@@ -1607,6 +1609,7 @@ export function SelectionAsk({
           go(text)
         }}
       >
+        <Glyph name="spark" size={15} />
         <input
           value={text}
           onChange={e => setText(e.target.value)}

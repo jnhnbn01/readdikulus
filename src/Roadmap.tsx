@@ -1,3 +1,4 @@
+import { peeks, usePeekKey } from './peek'
 import { FoundPage } from './FirstPage'
 import { Blank } from './Blank'
 import type { Lang, PromptId, Roadmap, RoadmapItem, RoadmapRelation, RoadmapStep } from './api'
@@ -83,6 +84,7 @@ export function RoadmapView({
 }: Props) {
   useT()
   const { data, step, error, seedTitle } = state
+  const peekKey = usePeekKey()
   const before = data?.stages.filter(s => !s.after) ?? []
   const after = data?.stages.filter(s => s.after) ?? []
   let n = 0
@@ -93,8 +95,8 @@ export function RoadmapView({
     const adding = !!addingZotero?.has(item.id) || !!addingZotero?.has(bareId)
     const opening = working.has(item.id)
     return (
-      <li key={item.id} className="rm-card">
-        <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)}><FoundPage arxivId={item.id} /></button>
+      <li key={item.id} className={`rm-card${peekKey === item.id ? ' peeked' : ''}`} {...peeks({ key: item.id, title: item.title, where: [item.year ? String(item.year) : '', relationText(item.relation)], summary: undefined, arxivId: bareId, open: () => onOpen(item), add: onAddZotero && !have && !adding ? () => onAddZotero(item) : undefined, web: () => onWeb(item.id) })}>
+        <button type="button" className="page-open" tabIndex={-1} aria-hidden="true"><FoundPage arxivId={item.id} /></button>
         <div className="rm-card-head">
           <b lang="en">{item.title}</b>
           <span className="rm-meta">

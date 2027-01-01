@@ -10,11 +10,12 @@ const subscribe = (f: () => void) => {
   listeners.add(f)
   return () => void listeners.delete(f)
 }
-function ask(key: string, docId: string, attachment: string | null, width: number, arxivId?: string) {
+function ask(key: string, docId: string, attachment: string | null, width: number, arxivId?: string, page?: number) {
   if (asked.has(key)) return
   asked.add(key)
-  const page = arxivId ? fromWeb(arxivId, 420) : docId ? api.paperPage(docId, attachment, width) : Promise.resolve(null)
-  page.then(
+  const web = () => (arxivId ? fromWeb(arxivId, width > 400 ? 900 : 420) : null)
+  const got = docId || attachment ? api.paperPage(docId, attachment, width, page).then(url => url ?? web()) : Promise.resolve(web())
+  got.then(
     url => {
       drawn.set(key, url)
       const oldest = drawn.size > KEEP ? drawn.keys().next().value : undefined
@@ -84,25 +85,25 @@ export const FoundPage = ({ arxivId }: { arxivId: string | null }) =>
  * A paper's first page, as one knows it: title, authors, teaser. Until it is there, and for a paper whose PDF is not on this Mac,
  * its place holds `mark`, such as the venue. Drawn only once it can be seen. `large` is for where it can be read.
  */
-export function FirstPage({ docId, attachment = null, mark = '', large = false, arxivId }: { docId: string; arxivId?: string; attachment?: string | null; mark?: string; large?: boolean }) {
-  const key = arxivId ? `arxiv:${arxivId}` : `${docId}|${large ? 'l' : 's'}`
+export function FirstPage({ docId, attachment = null, mark = '', large = false, arxivId, page }: { docId: string; arxivId?: string; /** Another page than the first. */ page?: number; attachment?: string | null; mark?: string; large?: boolean }) {
+  const key = `${docId}|${arxivId ?? ''}|${large ? 'l' : 's'}${page ? `p${page}` : ''}`
   const url = useSyncExternalStore(subscribe, () => drawn.get(key))
   const box = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (url || !box.current) return
     // It had no PDF then; it may have one now.
     if (drawn.get(key) === null) {
-      if (arxivId) return
+      if (!docId) return
       asked.delete(key)
     }
     const watch = new IntersectionObserver(seen => {
       if (!seen.some(s => s.isIntersecting)) return
       watch.disconnect()
-      ask(key, docId, attachment, large ? 640 : 240, arxivId)
+      ask(key, docId, attachment, large ? 640 : 240, arxivId, page)
     }, { rootMargin: '200px' })
     watch.observe(box.current)
     return () => watch.disconnect()
-  }, [key, docId, attachment, large, arxivId, !url])
+  }, [key, docId, attachment, large, arxivId, page, !url])
   return (
     <span ref={box} className={`page1${url ? ' drawn' : ''}`} aria-hidden="true">
       {url ? <img src={url} alt="" draggable={false} decoding="async" /> : <i>{mark}</i>}

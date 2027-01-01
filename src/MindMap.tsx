@@ -1,10 +1,13 @@
+import { MapDock, MapSwitch } from './MapSwitch'
+import type { MapKind } from './useTabs'
 import { FirstPage } from './FirstPage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, type Lang, type MapChange, type MapLink, type MapNode, type MapTaken, type ZoteroItem } from './api'
+import { withoutPictures } from './notePictures'
 import { Glyph } from './Glyph'
 import { Note } from './GuidePanel'
 import { t, useT } from './i18n'
-import { branch, layTree, type Placed } from './mapTree'
+import { across, branch, bridge, islands, layTree, type Placed } from './mapTree'
 import { RichMarkdown } from './RichMarkdown'
 
 /** Sent when a roadmap has joined the map behind it. */
@@ -23,8 +26,37 @@ type Data = { nodes: MapNode[]; links: MapLink[] }
 
 const MIDDLE_KEY = 'readdikulus.mapMiddle'
 
+/** The whole map, small, with the part that is in the window. A click or a drag goes there. */
+function Overview({ placed, bounds, view, stage, onGo }: { placed: Placed[]; bounds: { x: number; y: number; w: number; h: number }; view: { k: number; x: number; y: number }; stage: HTMLElement | null; onGo: (x: number, y: number) => void }) {
+  const go = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    onGo(bounds.x + ((e.clientX - r.left) / r.width) * bounds.w, bounds.y + ((e.clientY - r.top) / r.height) * bounds.h)
+  }
+  const k = Math.min(190 / bounds.w, 150 / bounds.h)
+  return (
+    <svg
+      className="mm-over"
+      width={bounds.w * k}
+      height={bounds.h * k}
+      viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`}
+      aria-hidden="true"
+      onPointerDown={e => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        go(e)
+      }}
+      onPointerMove={e => e.buttons === 1 && go(e)}
+    >
+      {placed.map(p => <rect key={p.node.id} x={p.x - p.w / 2} y={p.y - p.h / 2} width={p.w} height={p.h} rx={14} className={p.depth === 0 ? 'mid' : p.node.distill ? 'distilled' : ''} />)}
+      {stage && <rect className="window" x={-view.x / view.k} y={-view.y / view.k} width={stage.clientWidth / view.k} height={stage.clientHeight / view.k} rx={20} />}
+    </svg>
+  )
+}
+
 /** One map of the reader's papers that grows with every roadmap, seen from the paper in its middle. */
-export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, onDistill, onRoadmap }: {
+export function MindMapView({
+  onMap, lang, zoteroItems, onOpen, onOpenZotero, onFind, onDistill, onRoadmap }: {
+  /** Goes to the citation graph, which has the same tab. */
+  onMap: (map: MapKind) => void
   lang: Lang
   zoteroItems: ZoteroItem[]
   onOpen: (docId: string, title: string) => void
@@ -104,6 +136,20 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
   )
   const at = (middle && byId.get(middle)) || ranked[0]
   const placed = useMemo(() => (map && at ? layTree(map.nodes, map.links, at.id, known) : []), [map, at, known])
+  const crossing = useMemo(() => across(placed, map?.links ?? []), [placed, map])
+  const spot = useMemo(() => new Map(placed.map(p => [p.node.id, p])), [placed])
+  const bounds = useMemo(() => {
+    const edge = (f: (p: Placed) => number, of: 'min' | 'max') => Math[of](0, ...placed.map(f))
+    const [x, y] = [edge(p => p.x - p.w / 2, 'min'), edge(p => p.y - p.h / 2, 'min')]
+    return { x, y, w: Math.max(1, edge(p => p.x + p.w / 2, 'max') - x), h: Math.max(1, edge(p => p.y + p.h / 2, 'max') - y) }
+  }, [placed])
+  /** All of it, however small. */
+  const overview = () => {
+    const el = stage.current
+    if (!el) return
+    const k = Math.min(1, (el.clientWidth - 48) / bounds.w, (el.clientHeight - 84) / bounds.h)
+    setView({ k, x: el.clientWidth / 2 - (bounds.x + bounds.w / 2) * k, y: el.clientHeight / 2 + 18 - (bounds.y + bounds.h / 2) * k })
+  }
 
   /** The paper in the middle of the window, and as much around it as fits while it can still be read. */
   const fit = useCallback((all: Placed[]) => {
@@ -136,7 +182,7 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
       const [px, py] = [e.clientX - r.left, e.clientY - r.top]
       setView(v => {
         if (!e.ctrlKey && !e.metaKey) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }
-        const k = Math.max(0.2, Math.min(2, v.k * Math.exp(-e.deltaY * 0.01)))
+        const k = Math.max(0.08, Math.min(2, v.k * Math.exp(-e.deltaY * 0.01)))
         return { k, x: px - ((px - v.x) / v.k) * k, y: py - ((py - v.y) / v.k) * k }
       })
     }
@@ -245,7 +291,7 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
     return () => window.clearTimeout(id)
   }, [told, removed])
 
-  if (!map) return <div className="mm">{error && <p className="ann-error" role="alert">{error}</p>}</div>
+  if (!map) return <div className="mm">{error && <p className="ann-error" role="alert">{error}</p>}<MapDock map="mindmap" onMap={onMap} /></div>
   const node = card ? at : undefined
   const open = (n: MapNode) => {
     const item = mine.get(n.id)
@@ -254,18 +300,23 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
     else onFind(n)
   }
   return (
-    <div className={`mm${linking && !linking.to ? ' linking' : ''}`}>
+    <div className={`mm${linking && !linking.to ? ' linking' : ''}${view.k < 0.45 ? ' far' : ''}`}>
       <div className="mm-stage" ref={stage} onPointerDown={pan}>
         {map.nodes.length ? (
           <div className="mm-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+            {islands(placed).map(b => <div key={b.id} className={`mm-island${b.middle ? ' mid' : ''}`} style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h }} />)}
             <svg key={at?.id} className="mm-lines" aria-hidden="true">
-              {placed.map(p => p.from && <path key={p.node.id} d={branch(p.from, { x: p.x - (p.side * p.w) / 2, y: p.y })} className={p.from.solid ? 'solid' : ''} />)}
+              {crossing.map(x => <path key={x.key} className="across" d={bridge(x.a, x.b)} />)}
+              {placed.map(p => {
+                const on = p.from && spot.get(p.from.id)
+                return on && <path key={p.node.id} d={p.from!.bridge ? bridge(on, p) : branch(on, p)} className={`${p.from!.solid ? 'solid' : ''}${p.from!.bridge ? ' bridge' : ''}`} />
+              })}
             </svg>
             {placed.map(({ node: n, ...p }) => (
               <button
                 key={n.id}
                 type="button"
-                className={`mm-node d${p.depth} ${p.side > 0 ? 'right' : 'left'}${n.distill ? ' distilled' : ''}${known(n) ? '' : ' unseen'}${n.id === linking?.from || n.id === linking?.to ? ' on' : ''}`}
+                className={`mm-node d${Math.min(2, p.depth)}${p.hub && p.depth > 0 ? ' hub' : ''} ${p.side > 0 ? 'right' : 'left'}${n.distill ? ' distilled' : ''}${known(n) ? '' : ' unseen'}${n.id === linking?.from || n.id === linking?.to ? ' on' : ''}`}
                 style={{ transform: `translate(${p.x - p.w / 2}px, ${p.y - p.h / 2}px)`, width: p.w, height: p.h }}
                 title={n.title}
                 onClick={() => pick(n.id)}
@@ -273,9 +324,8 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
                 {(p.depth === 0 || known(n)) && n.docId && <FirstPage docId={n.docId} />}
                 <div>
                   <b><Note text={n.title} /></b>
-                  {n.distill && <p>{plain(n.distill).slice(0, 200)}</p>}
+                  {n.distill && <p>{plain(withoutPictures(n.distill)).slice(0, 200)}</p>}
                 </div>
-                {p.more > 0 && <i>{p.more}</i>}
               </button>
             ))}
           </div>
@@ -284,9 +334,11 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
         )}
       </div>
 
-      <div className="mm-bar">
-        <label className="mm-search">
-          <Glyph name="search" size={14} />
+      <div className="ws-dock-wrap mm-dock">
+        <div className="reader-dock" role="toolbar" aria-label="Mind Map">
+        <MapSwitch map="mindmap" onMap={onMap} />
+        <label className="dock-search-box mm-search">
+          <Glyph name="search" size={13} />
           <input
             value={query}
             onFocus={() => setListed(true)}
@@ -299,19 +351,25 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
             onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && choice[0] && pick(choice[0].id)}
           />
         </label>
-        <button type="button" className="ico" onClick={() => fit(placed)} title={t('Back to the middle')} aria-label={t('Back to the middle')}><Glyph name="fit" /></button>
+        <button type="button" className="dock-btn dock-icon-btn" onClick={() => fit(placed)} title={t('Back to the middle')} aria-label={t('Back to the middle')}><Glyph name="target" /></button>
+        <button type="button" className="dock-btn dock-icon-btn" onClick={overview} title={t('The whole map')} aria-label={t('The whole map')}><Glyph name="fit" /></button>
+        <span className="mm-count">{map.nodes.length}</span>
+        <span className="dock-sep" aria-hidden="true" />
         {asking ? (
-          <button type="button" className="tr-easy on" onClick={() => void api.askStop(asking).catch(() => {})}><Glyph name="stop" busy size={13} /> {t('Stop')}</button>
+          <button type="button" className="dock-btn on" onClick={() => void api.askStop(asking).catch(() => {})}><Glyph name="stop" busy size={13} /> {t('Stop')}</button>
         ) : (
-          <button type="button" className="tr-easy" disabled={map.nodes.length < 2} onClick={() => void connect()} title={t('The AI looks for links between groups that stand apart')}><Glyph name="spark" size={13} /> {t('Find links')}</button>
+          <button type="button" className="dock-btn" disabled={map.nodes.length < 2} onClick={() => void connect()} title={t('The AI looks for links between groups that stand apart')}><Glyph name="spark" size={13} /> {t('Find links')}</button>
         )}
+        </div>
       </div>
+
+      {placed.length > 12 && <Overview placed={placed} bounds={bounds} view={view} stage={stage.current} onGo={(x, y) => setView(v => ({ ...v, x: (stage.current?.clientWidth ?? 0) / 2 - x * v.k, y: (stage.current?.clientHeight ?? 0) / 2 - y * v.k }))} />}
 
       {listed && choice.length > 0 && (
         <ul className="mm-choice">
           {choice.map(n => (
             <li key={n.id}>
-              <button type="button" className={`${n.distill ? 'distilled' : ''}${known(n) ? '' : ' unseen'}${n.id === at?.id ? ' on' : ''}`} onClick={() => pick(n.id)}><span>{n.title}</span></button>
+              <button type="button" className={`${n.distill ? 'distilled' : ''}${known(n) ? '' : ' unseen'}${n.id === at?.id ? ' on' : ''}`} onClick={() => pick(n.id)}><span><Note text={n.title} /></span></button>
             </li>
           ))}
         </ul>

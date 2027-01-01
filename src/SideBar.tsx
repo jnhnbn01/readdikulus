@@ -183,7 +183,7 @@ export function SideBar({
               )
           })()
         ) : view === 'doc' && doc && sideTab === 'outline' ? (
-          <OutlinePanel items={outline} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpToBlock} />
+          <OutlinePanel doc={doc} items={outline} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpToBlock} />
         ) : view === 'doc' && doc && sideTab === 'pieces' ? (
           <PiecesPanel key={pieces.docId} docId={pieces.docId} lang={lang} onGoTo={pieces.onGoTo} />
         ) : (

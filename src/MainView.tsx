@@ -127,7 +127,8 @@ export function MainView({
         </div>
       )}
       {!tab.docId && busyTabs.has(tab.id) && <div className="notice">{t('Fetching the paper from arXiv…')}</div>}
-      {view === 'zotero' && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title)} />}
+      {/* In a collection one looks for a paper: the list has the whole height there. */}
+      {view === 'zotero' && !selectedZoteroCol && !zoteroSearch && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title)} />}
       {view === 'zotero' ? (
         <ZoteroLibrary
           config={zoteroConfig}
@@ -317,6 +318,7 @@ export function MainView({
       ) : view === 'graph' ? (
         <Suspense fallback={null}>
           <CitationGraphView
+            onMap={setView}
             lang={lang}
             modelLogoId={activeLogo}
             allZoteroItems={allZoteroItems}
@@ -346,6 +348,7 @@ export function MainView({
         </Suspense>
       ) : view === 'mindmap' ? (
         <MindMapView
+          onMap={setView}
           lang={lang}
           zoteroItems={allZoteroItems}
           onOpenZotero={item => void api.zoteroImport(item).then(handleZoteroImported).catch(e => setError(errorText(e)))}
