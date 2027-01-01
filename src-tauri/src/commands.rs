@@ -3234,6 +3234,7 @@ pub async fn open_paper_window(window: tauri::WebviewWindow, app: tauri::AppHand
         .build()
         .map_err(|e| format!("Couldn't open a new window: {e}"))?;
     crate::glass::apply_window_glass(&win);
+    crate::glass::center_lights(&win);
     satellite::hand_over(&doc_id, window.label(), &label);
     Ok(())
 }

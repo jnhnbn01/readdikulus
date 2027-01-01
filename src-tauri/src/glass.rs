@@ -6,12 +6,25 @@ unsafe extern "C" {
     fn openpaper_apply_macos_glass(ns_window: *mut c_void);
     fn openpaper_set_macos_appearance(ns_window: *mut c_void, is_dark: i32);
     fn openpaper_screen_ppi(ns_window: *mut c_void) -> f64;
+    fn openpaper_center_lights(ns_window: *mut c_void, bar: f64);
 }
 
 pub fn apply_window_glass(window: &tauri::WebviewWindow) {
     if let Ok(ns_win) = window.ns_window() {
         unsafe {
             openpaper_apply_macos_glass(ns_win);
+        }
+    }
+}
+
+/// How high the bar with the tabs is: `--topbar-h` in type.css.
+const BAR: f64 = 42.0;
+
+/// Keeps the window's own three buttons in the middle of the bar with the tabs.
+pub fn center_lights(window: &tauri::WebviewWindow) {
+    if let Ok(ns_win) = window.ns_window() {
+        unsafe {
+            openpaper_center_lights(ns_win, BAR);
         }
     }
 }

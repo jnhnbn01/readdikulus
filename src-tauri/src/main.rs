@@ -132,6 +132,7 @@ fn main() {
             app.manage(Arc::new(openpaper::AppState::new(data.join("papers"))?));
             if let Some(win) = app.get_webview_window("main") {
                 openpaper::glass::apply_window_glass(&win);
+                openpaper::glass::center_lights(&win);
             }
             Ok(())
         })

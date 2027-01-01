@@ -132,35 +132,40 @@
 
 /*
  * ---- The bar: tabs as in a browser ----
- * 34 px in all. The tab one is in stands on the page and is one piece with it; over the tabs 7 px are free, to take the window by.
- * The middle of everything else is 16 px down, where macOS has the middle of the window's own three buttons.
+ * 42 px in all. The tab one is in stands on the page and is one piece with it; over the tabs 9 px are free, to take the window by.
+ * Everything else stands in the middle, as the window's own three buttons do: glass.rs holds them there and knows the height too.
  */
 :root { --bar: #e3e8f4; --under: var(--bg); }
-:root:root[data-theme='dark'] { --bar: #0b0d12; }
-.app:not(.zen) { --topbar-h: 34px; }
-.activity-rail, .bar-right { margin-bottom: 2px; }
+:root:root[data-theme='dark'] { --bar: #3a4154; }
+.app:not(.zen) { --topbar-h: 42px; }
 .app:has(.mm-stage, .graph-stage) { --under: var(--bg); }
-.bar.tab-bar { background: color-mix(in srgb, var(--bar) calc(100% - var(--glass, 0%)), transparent); box-shadow: none; }
+/* Less of the desktop comes through it than through the rest: the tab has to stand out from it. */
+.bar.tab-bar { background: color-mix(in srgb, var(--bar) calc(100% - var(--glass, 0%) * .3), transparent); box-shadow: none; }
 .bar.tab-bar::after { content: ''; position: absolute; z-index: 0; inset: auto 0 0; height: 1px; background: var(--line); pointer-events: none; }
 .bar.tab-bar > * { position: relative; z-index: 1; }
-.rail-top-group { background: color-mix(in srgb, var(--blue) 9%, transparent); }
+.rail-top-group { padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--blue) 9%, transparent); }
+.rail-btn { width: 34px; height: 24px; }
 .tabs-room { align-items: flex-end; gap: 2px; }
 .tabs-inline { align-items: flex-end; gap: 0; height: 100%; padding: 0 9px; scroll-padding: 0 12px; }
-.tab-slot { height: 27px; }
-.tab, .tab:hover { height: 27px; border-radius: 9px 9px 0 0; background: none; color: var(--text-2); }
-.tab::before { content: ''; position: absolute; inset: 1px 3px 4px; border-radius: 7px; background: transparent; transition: background .14s ease; pointer-events: none; }
+.tab-slot { height: 33px; }
+.tab, .tab:hover { height: 33px; border-radius: 10px 10px 0 0; background: none; color: var(--text-2); }
+.tab::before { content: ''; position: absolute; inset: 2px 3px 5px; border-radius: 8px; background: transparent; transition: background .14s ease; pointer-events: none; }
 .tab:not(.active):hover::before { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .tab > * { position: relative; }
 .tab.active, .tab.active:hover, :root[data-theme='dark'] .tab.active, :root[data-theme='dark'] .tab.active:hover { z-index: 2; background: var(--under); box-shadow: none; color: var(--text); }
 /* Its feet, turned outward into the page. */
 .tab.active::before { inset: auto -8px 0; height: 8px; border-radius: 0; background: radial-gradient(circle at 0 0, transparent 7.5px, var(--under) 8px) 0 0 / 8px 8px no-repeat, radial-gradient(circle at 100% 0, transparent 7.5px, var(--under) 8px) 100% 0 / 8px 8px no-repeat; }
-.tab-pick { padding: 0 11px 1px; }
-.tab-slot + .tab-slot::before { display: block; left: 0; top: 7px; height: 13px; margin: 0; background: var(--line-2); }
-.tab:not(.is-split) .tab-x { position: absolute; top: 3px; }
-.tab-new { width: 25px; height: 25px; margin-bottom: 1px; border-radius: 8px; }
+.tab-pick { padding: 0 12px 2px; }
+.tab-slot + .tab-slot::before { display: block; left: 0; top: 8px; height: 15px; margin: 0; background: var(--line-2); }
+.tab:not(.is-split) .tab-x { position: absolute; top: 6px; }
+.tab-new { width: 28px; height: 28px; margin-bottom: 3px; border-radius: 8px; }
 .tab-drop-line { align-self: center; }
-/* By night the page is hardly lighter than the bar: the tab is lit from above and goes over into the page. */
-:root:root[data-theme='dark'] .tab.active, :root:root[data-theme='dark'] .tab.active:hover { background: linear-gradient(#2b3145, var(--under) 94%); }
+/* By night it is the bar that is lighter, and the tab has the plain colour of what it stands on. */
+:root[data-theme='dark'] .tab:not(.active), :root[data-theme='dark'] .tab:not(.active):hover { color: #a9b1c5; }
+:root[data-theme='dark'] .rail-top-group { background: rgb(0 0 0 / .24); }
+:root:root[data-theme='dark'] .rail-btn.active { background: #59627c; color: #fff; }
+:root[data-theme='dark'] .tab-slot + .tab-slot::before { background: rgb(255 255 255 / .16); }
+:root:root[data-theme='dark'] .app:has(.pdf-stage) { --under: var(--desk); }
 
 /* ---- The Mind Map's dock, with the one of the citation graph at its side ---- */
 .mm-dock { z-index: 16; }

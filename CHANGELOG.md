@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.2.1
+- **A Bar with Room**: the bar at the top is higher, so the buttons at its left are no longer cut and the tabs no longer pressed.
+- **The Window's Buttons in the Middle**: close, minimize and zoom stand in the middle of the bar, level with everything beside them, and stay there when you open a paper or resize the window.
+- **Tabs by Night**: in dark mode the tab you are in is one plain color and stands out clearly from the bar.
+
 ## 1.6.2
 - **More Room for the Paper**: the strip of buttons at the left and the bar at the bottom are gone. Library, Mind Map, AI Survey, arXiv and AI Ranking stand in a small bar left of the tabs, the tab you are in is one piece with its page as in a browser, and a paper opens over the whole width of the window. The Library button or ⌘B opens the sidebar, and the app remembers it for papers and for the library apart. Settings, opening a PDF, light and dark, Zotero and the rest are under the gear at the top right.
 - **A New Icon, and a Look from It**: an R in the letters papers are set in, selected as you select a word. Titles of papers are set in such letters everywhere, what you pick looks like selected text, and one blue stands for everything you press.
