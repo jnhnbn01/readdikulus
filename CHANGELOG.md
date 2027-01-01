@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.2.2
+- **A Small Page Counter**: the box fits its words now. Point at it for the zoom, with larger and smaller one above the other, so that it stays short.
+
 ## 1.6.2.1
 - **A Bar with Room**: the bar at the top is higher, so the buttons at its left are no longer cut and the tabs no longer pressed.
 - **The Window's Buttons in the Middle**: close, minimize and zoom stand in the middle of the bar, level with everything beside them, and stay there when you open a paper or resize the window.

@@ -182,3 +182,24 @@
 .app:has(.read-line):not(:has(.anchor-stage.on)) :is(.pdf-progress, .reader-progress-track), .app:has(.read-line):not(:has(.anchor-stage.on)) .pdf-stage::before { display: none; }
 .app:has(.anchor-stage.on) .read-line { display: none; }
 .app:not(:has(.reader-dock.is-split, .anchor-stage.on)) .bar.tab-bar::after { opacity: .6; }
+
+/* ---- The page counter: a box that fits its words; its tools come when one points at it ---- */
+.pdf-hud { top: 7px; left: 7px; gap: 0; height: 20px; padding: 0; border-radius: 6px; box-shadow: 0 0 0 .5px var(--rule), 0 1px 2px rgb(24 34 74 / .08); }
+.pdf-pages, .pdf-hud .pdf-zoom-value { font-size: calc(11px * var(--fz, 1)); }
+.pdf-hud .pdf-pages { gap: 5px; height: 20px; padding: 0 5px; }
+.pdf-pages input { height: 16px; padding: 0; border-radius: 3px; }
+/* As wide as the number, not as the last page's. */
+@supports (field-sizing: content) { .pdf-pages input { field-sizing: content; width: auto !important; min-width: 1ch; } }
+.pdf-hud button { min-width: 19px; height: 18px; padding: 0 2px; border-radius: 4px; font-size: calc(11px * var(--fz, 1)); }
+.pdf-hud button svg { width: 12px; height: 12px; }
+.pdf-hud .pdf-zoom-value { min-width: 31px; padding: 0 0 0 1px; }
+/* Larger over smaller, each half as high as the box and up to its edge. */
+.pdf-zoom-step { display: inline-flex; flex-direction: column; flex: none; }
+.pdf-hud .pdf-zoom-step button { min-width: 17px; width: 17px; height: 10px; padding: 0; border-radius: 3px; }
+.pdf-hud .pdf-zoom-step button svg { width: 9px; height: 9px; stroke-width: 2; }
+.pdf-hud .pdf-print { min-width: 23px; }
+.pdf-hud .dock-sep { height: 10px; margin: 0 2px; }
+.pdf-hud .pdf-hud-tools { gap: 0; }
+.pdf-hud:is(:hover, :focus-within) { padding-right: 1px; }
+.trail-btn > svg { margin: 0 3px; }
+.trail-btn.named .trail-name > span { padding-right: 6px; }
