@@ -38,6 +38,7 @@ pub mod storage;
 pub mod translate;
 pub mod update;
 pub mod usage;
+pub mod zapi;
 pub mod zotero;
 
 pub use commands::AppState;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, errorText, type PendingSync, type ZoteroBatchModifyInput, type ZoteroItem, type ZoteroUpdateItemInput } from './api'
+import { api, errorText, type PendingSync, type SyncProblem, type ZoteroBatchModifyInput, type ZoteroItem, type ZoteroUpdateItemInput } from './api'
 
 export type OfflineOpInput =
   | { kind: 'updateItem'; itemKey: string; patch: ZoteroUpdateItemInput }
@@ -14,28 +14,33 @@ export type OfflineOpInput =
 /** `account`: whose library it changes, by Zotero user ID. It is sent to no other. */
 export type OfflineOp = OfflineOpInput & { id: string; createdAt: number; account?: string }
 
+/** A change that Zotero didn't take. It is kept until it is tried again or let go of. */
+export type FailedOp = { op: OfflineOp; reason: string; /** The same was changed in Zotero too. */ conflict?: boolean }
+
 const QUEUE_KEY = 'readdikulus.offlineQueue.v1'
+const FAILED_KEY = 'readdikulus.syncFailures.v1'
 const listeners = new Set<() => void>()
 
 function emit() {
   for (const fn of listeners) fn()
 }
 
-export function loadOfflineQueue(): OfflineOp[] {
+function read<T>(key: string): T[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]') as unknown
-    return Array.isArray(raw) ? (raw as OfflineOp[]) : []
+    const raw = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
+    return Array.isArray(raw) ? (raw as T[]) : []
   } catch {
     return []
   }
 }
-
 /** Throws when there is no room for it: then nothing may be said to be saved. */
-function saveOfflineQueue(list: OfflineOp[]) {
-  if (list.length === 0) localStorage.removeItem(QUEUE_KEY)
-  else localStorage.setItem(QUEUE_KEY, JSON.stringify(list))
+function write(key: string, list: unknown[]) {
+  if (list.length === 0) localStorage.removeItem(key)
+  else localStorage.setItem(key, JSON.stringify(list))
   emit()
 }
+export const loadOfflineQueue = () => read<OfflineOp>(QUEUE_KEY)
+const saveOfflineQueue = (list: OfflineOp[]) => write(QUEUE_KEY, list)
 
 /** The account whose library this window shows. */
 let account = ''
@@ -60,15 +65,31 @@ export function setQueueAccount(who: string) {
 /** Changes that wait for another account than `who`, until that one is connected again. */
 export const queuedElsewhere = (who: string) => loadOfflineQueue().length - waitingFor(who)
 
+/** What Zotero didn't take of this account's changes. */
+export const failedOps = (who = account) => read<FailedOp>(FAILED_KEY).filter(f => isOf(f.op, who))
+
+export const dropFailed = (id: string) => write(FAILED_KEY, read<FailedOp>(FAILED_KEY).filter(f => f.op.id !== id))
+
+/** Puts it in line again. One that was changed in Zotero too goes over that: the reader has seen it and chosen. */
+export function retryFailed(id: string) {
+  const f = read<FailedOp>(FAILED_KEY).find(x => x.op.id === id)
+  if (!f) return
+  const op = f.conflict && f.op.kind === 'updateItem' ? { ...f.op, patch: { ...f.op.patch, force: true } } : f.op
+  saveOfflineQueue([...loadOfflineQueue().filter(o => o.id !== id), op])
+  dropFailed(id)
+}
+
 /** Zotero could not be reached, or could not answer just now. The change is good and can be sent later. */
 export function isNetworkError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
-  const msg = (typeof err === 'string' ? err : err instanceof Error ? err.message : '').toLowerCase()
-  return /couldn't reach|network|timed out|timeout|offline|dns|connection|http 5\d\d|rate limit/.test(msg)
+  return /couldn't reach|network|timed out|timeout|offline|dns|connection|http (408|5\d\d)|rate limit/i.test(rawText(err))
 }
+/** As the app's own side says it, in no other language. */
+const rawText = (err: unknown) => (typeof err === 'string' ? err : err instanceof Error ? err.message : '')
+const isConflict = (err: unknown) => rawText(err).startsWith('CONFLICT::')
 
 /** Something that has to be put right first: the change waits rather than being thrown away. */
-const mustWait = (err: unknown) => isNetworkError(err) || /CONFLICT::|sync conflict|API key|User ID/i.test(errorText(err))
+const mustWait = (err: unknown) => isNetworkError(err) || (!isConflict(err) && /sync conflict|API key|User ID/i.test(rawText(err)))
 
 export function enqueueOfflineOp(op: OfflineOpInput): OfflineOp {
   const full = {
@@ -91,18 +112,19 @@ export async function inOrder<T>(change: () => Promise<T>): Promise<T> {
 export const newZoteroKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), n => '23456789ABCDEFGHIJKLMNPQRSTUVWXYZ'[n % 33]).join('')
 
-/** An edit to send later: only what was changed, so that what is changed elsewhere until then stays. */
-export function laterEdit(item: ZoteroItem, patch: ZoteroUpdateItemInput): ZoteroUpdateItemInput {
+/** An edit of `item`: only what was changed and what it was, so that what is changed elsewhere until it arrives stays. */
+export function editOf(item: ZoteroItem, patch: ZoteroUpdateItemInput): ZoteroUpdateItemInput {
   const had: Record<string, unknown> = { ...item }
   const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every(x => b.includes(x)) : (a ?? '') === (b ?? ''))
   const changed = Object.entries(patch).filter(([k, v]) => k !== 'expectedVersion' && k !== 'force' && !same(v, had[k]))
-  return { ...Object.fromEntries(changed), force: true }
+  const was = Object.fromEntries(changed.map(([k]) => [k, had[k] ?? '']))
+  return { ...Object.fromEntries(changed), was, ...(patch.force && { force: true }) }
 }
 
 const send = (op: OfflineOp): Promise<unknown> => {
   switch (op.kind) {
-    // What it was based on may have changed long since; that must not hold up the rest for good.
-    case 'updateItem': return api.zoteroUpdateItem(op.itemKey, { ...op.patch, expectedVersion: undefined, force: true })
+    // One from an earlier version of the app doesn't say what it was based on.
+    case 'updateItem': return api.zoteroUpdateItem(op.itemKey, { ...op.patch, expectedVersion: undefined, force: op.patch.force || !op.patch.was })
     case 'batchModify': return api.zoteroBatchModify(op.input)
     case 'deleteItems': return op.itemKeys.length === 1 ? api.zoteroDeleteItem(op.itemKeys[0]!) : api.zoteroBatchDelete(op.itemKeys)
     case 'mergeDuplicates': return api.zoteroMergeDuplicates(op.primaryKey, op.trashKeys, op.patch)
@@ -134,14 +156,17 @@ export function flushOfflineQueue(): Promise<Flushed> {
         await send(op)
         flushed++
       } catch (e) {
-        error = errorText(e)
         // It and those after it stay, in their order.
-        if (mustWait(e)) break
-        // It can never go through, as when the paper was deleted elsewhere.
+        if (mustWait(e)) {
+          error = errorText(e)
+          break
+        }
+        // It can't go through as it is, as when the paper was deleted elsewhere. It doesn't hold up the others.
+        write(FAILED_KEY, [...read<FailedOp>(FAILED_KEY).filter(f => f.op.id !== id), { op, reason: isConflict(e) ? '' : rawText(e), ...(isConflict(e) && { conflict: true }) }])
       }
       saveOfflineQueue(loadOfflineQueue().filter(o => o.id !== id))
     }
-    return { flushed, remaining: waitingFor(who), error: error?.startsWith('CONFLICT::') ? null : error }
+    return { flushed, remaining: waitingFor(who), error }
   }).finally(() => {
     flushing = null
   })
@@ -158,6 +183,10 @@ export function syncSoon() {
   for (const f of prodded) f()
   channel?.postMessage('waiting')
 }
+
+const looking = new Set<() => void>()
+/** An annotation or note was found not to fit into Zotero, or does now. */
+export const problemsChanged = () => looking.forEach(f => f())
 
 /**
  * Sends what waits for Zotero in any paper: changes to the library, notes and annotations. At the start, when the
@@ -176,6 +205,8 @@ export function useZoteroSync({ connected, account: who, marks, onLibrary, onPap
   const [online, setOnline] = useState(() => navigator.onLine)
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
+  const [failed, setFailed] = useState(() => failedOps(who))
+  const [problems, setProblems] = useState<SyncProblem[]>([])
   const now = useRef({ connected, marks, onLibrary, onPapers })
   now.current = { connected, marks, onLibrary, onPapers }
   const left = useRef(0)
@@ -197,6 +228,7 @@ export function useZoteroSync({ connected, account: who, marks, onLibrary, onPap
         remaining = lib.remaining + papers.waiting
         setQueued(lib.remaining)
         setWaiting(papers.waiting)
+        setProblems(papers.problems)
         setOnline(navigator.onLine && !papers.offline)
         const error = lib.error ?? papers.error ?? null
         setSyncError(error && !isNetworkError(error) ? error : null)
@@ -220,6 +252,7 @@ export function useZoteroSync({ connected, account: who, marks, onLibrary, onPap
   useEffect(() => {
     setQueueAccount(who)
     setQueued(waitingFor(who))
+    setFailed(failedOps(who))
   }, [who])
 
   useEffect(() => {
@@ -246,9 +279,12 @@ export function useZoteroSync({ connected, account: who, marks, onLibrary, onPap
     const queuedMore = () => {
       const n = waitingFor(account)
       setQueued(n)
+      setFailed(failedOps())
       if (n && !running.current) prod()
     }
-    const onStorage = (e: StorageEvent) => e.key === QUEUE_KEY && queuedMore()
+    const onStorage = (e: StorageEvent) => (e.key === QUEUE_KEY || e.key === FAILED_KEY) && queuedMore()
+    const look = () => void api.zoteroSyncProblems().then(setProblems).catch(() => {})
+    looking.add(look)
     listeners.add(queuedMore)
     prodded.add(prod)
     window.addEventListener('online', onOnline)
@@ -259,6 +295,7 @@ export function useZoteroSync({ connected, account: who, marks, onLibrary, onPap
     return () => {
       window.clearTimeout(start)
       window.clearTimeout(timer.current)
+      looking.delete(look)
       listeners.delete(queuedMore)
       prodded.delete(prod)
       window.removeEventListener('online', onOnline)
@@ -269,5 +306,5 @@ export function useZoteroSync({ connected, account: who, marks, onLibrary, onPap
     }
   }, [connected, who, syncNow])
 
-  return { pending: queued + waiting, online, syncing, syncError, syncNow }
+  return { pending: queued + waiting, online, syncing, syncError, failed, problems, syncNow }
 }

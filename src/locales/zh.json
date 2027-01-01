@@ -1650,5 +1650,14 @@
   "Opening the paper in Split View…": "正在 Split View 中打开论文…",
   "Reference": "参考文献",
   "Side by side": "并排",
-  "Printed size": "印刷尺寸"
+  "Printed size": "印刷尺寸",
+  "Discard this change": "放弃此更改",
+  "Also changed in Zotero": "在 Zotero 中也有更改",
+  "{n} changes Zotero didn't take": "{n} 项更改未被 Zotero 接受",
+  "{n} brought back: changed in Zotero since": "已恢复 {n} 项：期间在 Zotero 中有更改",
+  "Its text couldn't be found in the PDF": "在 PDF 中找不到对应的文字",
+  "This paper is no longer in Zotero": "这篇论文已不在 Zotero 中",
+  "A picture in it is not on this Mac any more": "其中的图片已不在这台 Mac 上",
+  "Couldn't save annotation to Zotero": "无法将注释保存到 Zotero",
+  "The Zotero item or user was not found": "在 Zotero 中找不到该条目"
 }

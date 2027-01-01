@@ -20,8 +20,10 @@ const zotero = (globalThis.zotero = { account: 'A', sent: [], fail: null, during
 const FAKE_API = `
   const z = globalThis.zotero
   const call = name => async (...args) => {
-    if (z.fail) throw z.fail
+    const fail = typeof z.fail === 'function' ? z.fail(name) : z.fail
+    if (fail) throw fail
     z.sent.push([z.account, name, args[0]])
+    z.last = args
     z.during?.()
   }
   export const api = new Proxy({ zoteroConfig: async () => ({ settings: { userId: z.account } }) }, { get: (own, name) => own[name] ?? call(name) })
@@ -108,5 +110,46 @@ test('offline they stay, and what can never go through does not hold up the rest
     await assert.rejects(queue.inOrder(async () => assert.fail('it must wait for its turn')))
   }
   zotero.fail = 'The Zotero item or user was not found'
-  assert.deepEqual(await queue.flushOfflineQueue(), { flushed: 0, remaining: 0, error: zotero.fail })
+  assert.deepEqual(await queue.flushOfflineQueue(), { flushed: 0, remaining: 0, error: null })
+  // Nothing vanishes without a word: both are kept, with the reason.
+  const failed = queue.failedOps()
+  assert.deepEqual(failed.map(f => [f.op.name, f.reason]), [['one', zotero.fail], ['two', zotero.fail]])
+  // Another account has nothing to do with them.
+  assert.equal(queue.failedOps('B').length, 0)
+  zotero.fail = null
+  queue.dropFailed(failed[0].op.id)
+  queue.retryFailed(failed[1].op.id)
+  assert.deepEqual(await queue.flushOfflineQueue(), { flushed: 1, remaining: 0, error: null })
+  assert.deepEqual(zotero.sent, [['A', 'zoteroRenameCollection', 'COLL2222']])
+  assert.deepEqual([queue.failedOps().length, kept.size], [0, 0])
+})
+
+test('an edit says what it changed and from what', () => {
+  const item = { key: 'ITEM2222', version: 7, title: 'T', shortTitle: '', year: '2024', doi: '', url: 'u', tags: ['a', 'b'], collections: ['C1'] }
+  const edit = queue.editOf(item, { title: 'T', shortTitle: 'S', year: '2024', doi: '', url: 'u', tags: ['b', 'a'], collections: ['C1', 'C2'], force: false })
+  assert.deepEqual(edit, { shortTitle: 'S', collections: ['C1', 'C2'], was: { shortTitle: '', collections: ['C1'] } })
+  assert.equal(queue.editOf(item, { title: 'U', force: true }).force, true)
+})
+
+test('an edit that was also made in Zotero waits for a choice, and the others go on', async () => {
+  queue.enqueueOfflineOp({ kind: 'updateItem', itemKey: 'ITEM2222', patch: { title: 'Mine', was: { title: 'Old' } } })
+  create('next')
+  zotero.fail = name => name === 'zoteroUpdateItem' && 'CONFLICT::{"title":"Theirs"}'
+  assert.deepEqual(await queue.flushOfflineQueue(), { flushed: 1, remaining: 0, error: null })
+  assert.equal(queue.failedOps().length, 1)
+  assert.equal(queue.failedOps()[0].conflict, true)
+  assert.deepEqual(zotero.sent, [['A', 'zoteroCreateCollection', 'next']])
+  // The choice: over the one in Zotero.
+  zotero.fail = null
+  queue.retryFailed(queue.failedOps()[0].op.id)
+  await queue.flushOfflineQueue()
+  assert.deepEqual(zotero.last[1], { title: 'Mine', was: { title: 'Old' }, force: true, expectedVersion: undefined })
+})
+
+test('an edit goes on top of what Zotero has; one from before that was known goes over it', async () => {
+  for (const [patch, force] of [[{ title: 'N', was: { title: 'O' } }, false], [{ title: 'N', force: true }, true], [{ title: 'N' }, true]]) {
+    queue.enqueueOfflineOp({ kind: 'updateItem', itemKey: 'ITEM2222', patch })
+    await queue.flushOfflineQueue()
+    assert.equal(zotero.last[1].force, force)
+  }
 })

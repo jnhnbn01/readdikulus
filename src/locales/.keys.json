@@ -1650,5 +1650,14 @@
   "Opening the paper in Split View…": "ui",
   "Reference": "ui",
   "Side by side": "ui",
-  "Printed size": "ui"
+  "Printed size": "ui",
+  "Discard this change": "ui",
+  "Also changed in Zotero": "ui",
+  "{n} changes Zotero didn't take": "ui",
+  "{n} brought back: changed in Zotero since": "ui",
+  "Its text couldn't be found in the PDF": "ui",
+  "This paper is no longer in Zotero": "ui",
+  "A picture in it is not on this Mac any more": "ui",
+  "Couldn't save annotation to Zotero": "ui",
+  "The Zotero item or user was not found": "ui"
 }

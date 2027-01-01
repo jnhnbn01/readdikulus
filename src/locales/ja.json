@@ -1650,5 +1650,14 @@
   "Opening the paper in Split View…": "Split View で論文を開いています…",
   "Reference": "参考文献",
   "Side by side": "並べて",
-  "Printed size": "印刷サイズ"
+  "Printed size": "印刷サイズ",
+  "Discard this change": "この変更を破棄",
+  "Also changed in Zotero": "Zotero でも変更されています",
+  "{n} changes Zotero didn't take": "Zotero に送れなかった変更 {n} 件",
+  "{n} brought back: changed in Zotero since": "{n} 件を復元: その間に Zotero で変更",
+  "Its text couldn't be found in the PDF": "PDF で該当するテキストが見つかりません",
+  "This paper is no longer in Zotero": "この論文はもう Zotero にありません",
+  "A picture in it is not on this Mac any more": "含まれる画像がこの Mac にもうありません",
+  "Couldn't save annotation to Zotero": "注釈を Zotero に保存できませんでした",
+  "The Zotero item or user was not found": "Zotero で該当する項目が見つかりません"
 }

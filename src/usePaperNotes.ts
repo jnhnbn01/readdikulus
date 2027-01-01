@@ -3,7 +3,7 @@ import { type PaperNote, api, errorText } from './api'
 import { t } from './i18n'
 import { noteDrafts } from './noteDrafts'
 import { noteWindows } from './noteWindows'
-import { syncSoon } from './offlineQueue'
+import { problemsChanged, syncSoon } from './offlineQueue'
 import type { NoticesState } from './useNotices'
 
 /** The notes on the paper: saved here as they are written, then sent to Zotero. */
@@ -38,6 +38,7 @@ export function usePaperNotes({
         await showNotes(docId)
         noteDrafts.tellOthers(docId)
         if (done.waiting) syncSoon()
+        problemsChanged()
         if (done.keptBoth) flashAnnUndo(t('A note was also changed in Zotero. Both versions are kept.'))
       } catch {
         syncSoon()

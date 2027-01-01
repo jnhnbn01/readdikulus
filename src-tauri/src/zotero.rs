@@ -12,6 +12,7 @@ use crate::link;
 use crate::model;
 use crate::pdf;
 use crate::pdfmap;
+use crate::zapi::{self, Api, BATCH, PushError, in_trash, push_error, version_of, zotero_error};
 use md5::{Digest as _, Md5};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -139,6 +140,9 @@ pub struct UpdateItemInput {
     pub expected_version: Option<u64>,
     #[serde(default)]
     pub force: bool,
+    /// The same fields as they were before the edit. What is alike in both was not changed here.
+    #[serde(default)]
+    pub was: Option<Box<UpdateItemInput>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -286,26 +290,6 @@ fn local_storage_key_set(local_dir: &str) -> HashSet<String> {
         *guard = Some((dir_str.to_string(), Instant::now(), set.clone()));
     }
     set
-}
-
-/// Reads an HTTP response body, transparently decompressing `Content-Encoding: gzip` via `flate2`.
-fn read_response_text(resp: reqwest::blocking::Response) -> String {
-    let is_gzip = resp
-        .headers()
-        .get(reqwest::header::CONTENT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.to_ascii_lowercase().contains("gzip"));
-    let Ok(bytes) = resp.bytes() else {
-        return String::new();
-    };
-    if is_gzip {
-        let mut dec = flate2::read::GzDecoder::new(&bytes[..]);
-        let mut out = String::new();
-        if dec.read_to_string(&mut out).is_ok() {
-            return out;
-        }
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 #[derive(Default)]
@@ -528,7 +512,9 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
+    // A name of its own, so that two at once don't write into the same one.
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let tmp = path.with_extension(format!("{}.tmp", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -537,9 +523,11 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         opts.mode(0o600);
     }
     let mut f = opts.open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, path)
+    let done = f.write_all(bytes).and_then(|()| f.sync_all()).and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
 }
 
 // ---- HTTP client ----------------------------------------------------------------------------
@@ -553,11 +541,20 @@ fn authed_http() -> Result<reqwest::blocking::Client, String> {
         .user_agent(concat!("openpaper/", env!("CARGO_PKG_VERSION")))
         // Never forward the Zotero API key across redirects to third-party storage hosts (S3).
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(45))
+        // A connection from before the Mac slept or changed its network is dead, but doesn't say so.
+        .pool_idle_timeout(Duration::from_secs(20))
+        .tcp_keepalive(Duration::from_secs(20))
         .build()
         .map_err(|_| "Couldn't start a network connection".to_string())?;
     Ok(CLIENT.get_or_init(|| c).clone())
+}
+
+/// The connected library: requests to it, whose it is, and the settings.
+fn connect(store: &Store) -> Result<(Api, String, Settings), String> {
+    let (user_id, key, settings) = require_auth(store)?;
+    Ok((Api::new(authed_http()?, &api_base(), &user_id, &key), user_id, settings))
 }
 
 fn download_http() -> Result<reqwest::blocking::Client, String> {
@@ -572,33 +569,6 @@ fn download_http() -> Result<reqwest::blocking::Client, String> {
         .build()
         .map_err(|_| "Couldn't start a network connection".to_string())?;
     Ok(CLIENT.get_or_init(|| c).clone())
-}
-
-fn zotero_error(status: u16, body: &str) -> String {
-    let detail: String = body.trim().chars().take(180).collect();
-    let suffix = if detail.is_empty() {
-        String::new()
-    } else {
-        format!(": {detail}")
-    };
-    match status {
-        401 | 403 => {
-            format!("Zotero rejected the API key or lacks permission. Check Zotero settings{suffix}")
-        }
-        404 => format!("The Zotero item or user was not found{suffix}"),
-        409 | 412 => format!("Zotero sync conflict. Try syncing again{suffix}"),
-        429 => format!("Zotero rate limit was reached. Wait a moment and try again{suffix}"),
-        _ => format!("Zotero request failed (HTTP {status}){suffix}"),
-    }
-}
-
-/// Zotero answers "OK" to several changes at once even when it took only some of them.
-fn all_taken(body: &str) -> Result<(), String> {
-    let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-    match v["failed"].as_object().and_then(|f| f.values().next()) {
-        Some(f) => Err(zotero_error(f["code"].as_u64().unwrap_or(400) as u16, f["message"].as_str().unwrap_or_default())),
-        None => Ok(()),
-    }
 }
 
 fn require_auth(store: &Store) -> Result<(String, String, Settings), String> {
@@ -616,6 +586,9 @@ fn require_auth(store: &Store) -> Result<(String, String, Settings), String> {
 /// Said of a paper that is in the library of another account than the one connected now.
 pub const OTHER_ACCOUNT: &str = "This paper is in the library of another Zotero account. Changes wait until that account is connected again";
 
+/// Said of a paper whose item was deleted in Zotero.
+const PAPER_GONE: &str = "This paper is no longer in Zotero";
+
 /// Whether the paper is in another account's library. Its items are unknown to this one, which would look as if they
 /// had been deleted: changes to them would be dropped, or sent as new ones.
 fn of_other_account(link: &ZoteroLink, user_id: &str) -> bool {
@@ -624,21 +597,7 @@ fn of_other_account(link: &ZoteroLink, user_id: &str) -> bool {
 
 /// Checks a Zotero API key via `GET /keys/{key}` and returns its user ID, username, and permissions.
 pub fn verify_key(key: &str) -> Result<KeyInfo, String> {
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/keys/{key}");
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .send()
-        .map_err(|_| "Couldn't reach api.zotero.org. Check your connection".to_string())?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let v: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| "Couldn't read Zotero's key response".to_string())?;
+    let v = Api::key_info(authed_http()?, &api_base(), key)?;
     let user_id = v["userID"]
         .as_u64()
         .map(|n| n.to_string())
@@ -656,91 +615,33 @@ pub fn verify_key(key: &str) -> Result<KeyInfo, String> {
     })
 }
 
-/// Lists all Zotero collections for the connected user (uses gzip + `If-Modified-Since-Version`).
+/// Lists all Zotero collections for the connected user. Nothing is sent again when nothing in the library changed.
 pub fn list_collections(store: &Store) -> Result<Vec<Collection>, String> {
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-
-    let cached_ver = api_cache()
-        .lock()
-        .ok()
-        .and_then(|c| c.collections.get(&user_id).map(|(v, _)| *v));
-
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    let mut latest_ver = None;
-    for page_idx in 0..10 {
-        let url = format!("{ZOTERO_API_BASE}/users/{user_id}/collections?limit=100&start={start}");
-        let mut req = http
-            .get(&url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip");
-        if page_idx == 0 {
-            if let Some(ver) = cached_ver {
-                req = req.header("If-Modified-Since-Version", ver.to_string());
-            }
-        }
-        let r = req
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let code = r.status().as_u16();
-        if code == 304 && page_idx == 0 {
-            if let Ok(c) = api_cache().lock() {
-                if let Some((_, cols)) = c.collections.get(&user_id) {
-                    return Ok(cols.clone());
-                }
-            }
-        }
-        if let Some(v) = r
-            .headers()
-            .get("Last-Modified-Version")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-        {
-            latest_ver = Some(v);
-        }
-        let total = r
-            .headers()
-            .get("Total-Results")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or(0);
-        let body = read_response_text(r);
-        if !(200..300).contains(&code) {
-            return Err(zotero_error(code, &body));
-        }
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&body)
-            .map_err(|_| "Couldn't read Zotero collections".to_string())?;
-        let count = arr.len();
-        for item in arr {
-            let data = &item["data"];
-            let Some(k) = data["key"].as_str() else {
-                continue;
-            };
-            let name = data["name"].as_str().unwrap_or("Untitled").to_string();
-            let parent_collection = data["parentCollection"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(String::from);
-            let num_items = item["meta"]["numItems"].as_u64().unwrap_or(0) as usize;
-            out.push(Collection {
-                key: k.to_string(),
-                name,
-                parent_collection,
-                num_items,
-            });
-        }
-        start += count;
-        if count == 0 || start >= total {
-            break;
+    let (api, user_id, _) = connect(store)?;
+    let cached = api_cache().lock().ok().and_then(|c| c.collections.get(&user_id).cloned());
+    if let Some((version, all)) = cached {
+        let r = api.send(api.get("collections?limit=1").header("If-Modified-Since-Version", version.to_string()))?;
+        if r.code == 304 {
+            return Ok(all);
         }
     }
+    let listed = api.list("collections")?;
+    let mut out: Vec<Collection> = listed
+        .items
+        .iter()
+        .filter_map(|item| {
+            let data = &item["data"];
+            Some(Collection {
+                key: data["key"].as_str()?.to_string(),
+                name: data["name"].as_str().unwrap_or("Untitled").to_string(),
+                parent_collection: data["parentCollection"].as_str().filter(|s| !s.is_empty()).map(String::from),
+                num_items: item["meta"]["numItems"].as_u64().unwrap_or(0) as usize,
+            })
+        })
+        .collect();
     out.sort_by_key(|a| a.name.to_lowercase());
-    if let Some(ver) = latest_ver {
-        if let Ok(mut c) = api_cache().lock() {
-            c.collections.insert(user_id, (ver, out.clone()));
-        }
+    if let (Some(version), Ok(mut c)) = (listed.version, api_cache().lock()) {
+        c.collections.insert(user_id, (version, out.clone()));
     }
     Ok(out)
 }
@@ -753,8 +654,7 @@ pub fn list_items(
     start: usize,
     limit: usize,
 ) -> Result<ItemsPage, String> {
-    let (user_id, key, settings) = require_auth(store)?;
-    let http = authed_http()?;
+    let (api, user_id, settings) = connect(store)?;
     let limit = limit.clamp(1, 100);
     let col_norm = collection
         .map(str::trim)
@@ -765,73 +665,47 @@ pub fn list_items(
         .filter(|q| !q.is_empty())
         .map(String::from);
     let base = match col_norm.as_deref() {
-        Some("__trash__") => format!("{ZOTERO_API_BASE}/users/{user_id}/items/trash"),
-        Some(col) => {
-            if !valid_zotero_key(col) {
-                return Err("Invalid Zotero collection key".into());
-            }
-            format!("{ZOTERO_API_BASE}/users/{user_id}/collections/{col}/items/top")
-        }
-        None => format!("{ZOTERO_API_BASE}/users/{user_id}/items/top"),
+        Some("__trash__") => "items/trash".to_string(),
+        Some(col) if !valid_zotero_key(col) => return Err("Invalid Zotero collection key".into()),
+        Some(col) => format!("collections/{col}/items/top"),
+        None => "items/top".to_string(),
     };
-    let mut url = reqwest::Url::parse(&base).map_err(|_| "Invalid Zotero URL".to_string())?;
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs.append_pair("limit", &limit.to_string());
-        pairs.append_pair("start", &start.to_string());
-        pairs.append_pair("sort", "dateModified");
-        pairs.append_pair("direction", "desc");
-        // PDFs saved without a parent item are papers too; `parse_zotero_item_fast` drops the
-        // other attachments.
-        pairs.append_pair("itemType", "-note");
-        if let Some(ref q) = q_norm {
-            pairs.append_pair("q", q);
-            // `everything` searches shortTitle, title, creators, year, tags, venue, abstract, and notes.
-            pairs.append_pair("qmode", "everything");
-        }
+    let mut pairs = url::form_urlencoded::Serializer::new(String::new());
+    pairs.append_pair("limit", &limit.to_string());
+    pairs.append_pair("start", &start.to_string());
+    pairs.append_pair("sort", "dateModified");
+    pairs.append_pair("direction", "desc");
+    // PDFs saved without a parent item are papers too; `parse_zotero_item_fast` drops the
+    // other attachments.
+    pairs.append_pair("itemType", "-note");
+    if let Some(ref q) = q_norm {
+        pairs.append_pair("q", q);
+        // `everything` searches shortTitle, title, creators, year, tags, venue, abstract, and notes.
+        pairs.append_pair("qmode", "everything");
     }
+    let path = format!("{base}?{}", pairs.finish());
     let cache_key = (user_id.clone(), col_norm, q_norm, start, limit);
     let cached_ver = api_cache()
         .lock()
         .ok()
         .and_then(|c| c.items.get(&cache_key).map(|(v, _)| *v));
 
-    let mut req = http
-        .get(url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header(reqwest::header::ACCEPT_ENCODING, "gzip");
+    let mut req = api.get(&path);
     if let Some(ver) = cached_ver {
         req = req.header("If-Modified-Since-Version", ver.to_string());
     }
-    let r = req
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = r.status().as_u16();
-    if code == 304 {
-        if let Ok(c) = api_cache().lock() {
-            if let Some((_, page)) = c.items.get(&cache_key) {
-                return Ok(page.clone());
-            }
+    let r = api.send(req)?;
+    if r.code == 304 {
+        if let Some((_, page)) = api_cache().lock().ok().and_then(|c| c.items.get(&cache_key).cloned()) {
+            return Ok(page);
         }
+        return Err("Couldn't read Zotero items".into());
     }
-    let latest_ver = r
-        .headers()
-        .get("Last-Modified-Version")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok());
-    let total = r
-        .headers()
-        .get("Total-Results")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(0);
-    let body = read_response_text(r);
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
+    if !(200..300).contains(&r.code) {
+        return Err(push_error(r.code, &r.body).message());
     }
-    let raw: Vec<serde_json::Value> =
-        serde_json::from_str(&body).map_err(|_| "Couldn't read Zotero items".to_string())?;
+    let (latest_ver, total) = (r.version, r.total.unwrap_or(0));
+    let raw: Vec<serde_json::Value> = serde_json::from_str(&r.body).map_err(|_| "Couldn't read Zotero items".to_string())?;
     let local_keys = local_storage_key_set(&settings.local_dir);
     let items = raw
         .iter()
@@ -1059,45 +933,21 @@ fn resolve_linked_pdf_path(raw: &str, local_dir: &str) -> Option<PathBuf> {
 
 /// Finds all PDF attachments of a Zotero item (or the item itself, when it is a PDF without a
 /// parent), ordered from most-reliable (stored locally or
-/// imported file/url) to least-reliable (`linked_file`, `linked_url`).
-fn find_pdf_attachments(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    item_key: &str,
-    local_dir: &str,
-) -> Result<Vec<PdfAttachmentCandidate>, String> {
-    let url = format!("{}/users/{user_id}/items/{item_key}/children?itemType=attachment&limit=100", api_base());
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    if !r.status().is_success() {
-        return Ok(Vec::new());
-    }
-    let body = read_response_text(r);
-    let mut arr: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
+/// imported file/url) to least-reliable (`linked_file`, `linked_url`), and the version of the library they were read at.
+/// `None` when nothing in it changed since `known`.
+fn find_pdf_attachments(api: &Api, item_key: &str, local_dir: &str, known: Option<u64>) -> Result<Option<(Vec<PdfAttachmentCandidate>, Option<u64>)>, PushError> {
+    let (mut arr, version) = match api.list_since(&format!("items/{item_key}/children?itemType=attachment"), known) {
+        Ok(None) => return Ok(None),
+        Ok(Some(listed)) => (listed.items, listed.version),
+        Err(e) => return Err(e),
+    };
     if arr.is_empty() {
-        let own = http
-            .get(format!("{}/users/{user_id}/items/{item_key}", api_base()))
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", key)
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-            .send();
-        if let Some(item) = own.ok().and_then(|r| serde_json::from_str::<serde_json::Value>(&read_response_text(r)).ok()) {
-            if item["data"]["itemType"] == "attachment" {
-                arr.push(item);
-            }
-        }
+        arr.extend(api.object(&format!("items/{item_key}"))?.filter(|item| item["data"]["itemType"] == "attachment"));
     }
     let mut out: Vec<PdfAttachmentCandidate> = Vec::new();
     for child in arr {
         let data = &child["data"];
-        // In the trash.
-        if data["deleted"] == 1 || data["deleted"] == true {
+        if in_trash(&child) {
             continue;
         }
         let ct = data["contentType"].as_str().unwrap_or_default();
@@ -1166,7 +1016,7 @@ fn find_pdf_attachments(
         }
     };
     out.sort_by_key(priority);
-    Ok(out)
+    Ok(Some((out, version)))
 }
 
 fn looks_like_pdf_bytes(bytes: &[u8]) -> bool {
@@ -1214,11 +1064,12 @@ fn load_attachment_pdf(
     }
     let http = authed_http()?;
     let url = format!("{}/users/{user_id}/items/{attachment_key}/file", api_base());
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .send()
+    let ask = || http.get(&url).header("Zotero-API-Version", "3").header("Zotero-API-Key", key).send();
+    // Once more when it stumbles.
+    let r = ask()
+        .ok()
+        .filter(|r| !r.status().is_server_error())
+        .map_or_else(ask, Ok)
         .map_err(|_| {
             webdav_err
                 .clone()
@@ -1235,20 +1086,15 @@ fn load_attachment_pdf(
             return Err("Zotero file redirect was not HTTPS".into());
         }
         // Fetch the presigned storage URL without the Zotero API key header.
-        let dl = download_http()?
-            .get(loc)
-            .send()
-            .map_err(|_| "Couldn't download the PDF from Zotero storage".to_string())?;
-        if !dl.status().is_success() {
-            return Err(format!(
-                "Couldn't download the PDF from Zotero storage (HTTP {})",
-                dl.status().as_u16()
-            ));
-        }
-        let bytes = dl
-            .bytes()
-            .map_err(|_| "Couldn't read the downloaded PDF".to_string())?;
-        return Ok((bytes.to_vec(), false));
+        let http = download_http()?;
+        let fetch = || -> Result<Vec<u8>, String> {
+            let dl = http.get(loc).send().map_err(|_| "Couldn't download the PDF from Zotero storage".to_string())?;
+            if !dl.status().is_success() {
+                return Err(format!("Couldn't download the PDF from Zotero storage (HTTP {})", dl.status().as_u16()));
+            }
+            dl.bytes().map(|b| b.to_vec()).map_err(|_| "Couldn't read the downloaded PDF".to_string())
+        };
+        return fetch().or_else(|_| fetch()).map(|bytes| (bytes, false));
     }
     if !(200..300).contains(&code) {
         if let Some(we) = webdav_err {
@@ -1597,6 +1443,7 @@ fn webdav_download_pdf(
     }
     let bytes = r
         .bytes()
+        .or_else(|_| send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()))
         .map_err(|_| WebDavDownloadErr::Other("Couldn't read the ZIP file from WebDAV".to_string()))?;
     extract_pdf_from_zip(&bytes).map_err(WebDavDownloadErr::Other)
 }
@@ -1697,149 +1544,71 @@ pub fn test_webdav(store: &Store) -> Result<String, String> {
 }
 
 /// 3-step Zotero Cloud Web API v3 file upload (used when WebDAV is not configured).
-fn cloud_upload_pdf(
-    user_id: &str,
-    key: &str,
-    attachment_key: &str,
-    filename: &str,
-    pdf_bytes: &[u8],
-    md5: &str,
-    mtime_ms: u64,
-) -> Result<(), String> {
-    let http = authed_http()?;
-    let file_url = format!("{}/users/{user_id}/items/{attachment_key}/file", api_base());
-    let form_body = url::form_urlencoded::Serializer::new(String::new())
+fn cloud_upload_pdf(api: &Api, attachment_key: &str, filename: &str, pdf_bytes: &[u8], md5: &str, mtime_ms: u64) -> Result<(), PushError> {
+    let path = format!("items/{attachment_key}/file");
+    let form = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("md5", md5)
         .append_pair("filename", filename)
         .append_pair("filesize", &pdf_bytes.len().to_string())
         .append_pair("mtime", &mtime_ms.to_string())
         .finish();
-    let r = http
-        .post(&file_url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .header("If-None-Match", "*")
-        .header(
-            reqwest::header::CONTENT_TYPE,
-            "application/x-www-form-urlencoded",
-        )
-        .body(form_body)
-        .send()
-        .map_err(|_| "Couldn't authorize PDF upload to Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let v: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| "Couldn't read Zotero's upload authorization".to_string())?;
+    let r = match api.ask(api.post_form(&path, form).header("If-None-Match", "*")) {
+        // It has a file already: this one, when an earlier answer got lost.
+        Err(PushError::AlreadySent) => return Ok(()),
+        r => r?,
+    };
+    let v = r.json()?;
     if v["exists"].as_u64() == Some(1) {
         return Ok(());
     }
-    let upload_url = v["url"]
-        .as_str()
-        .ok_or_else(|| "Zotero did not return an upload URL".to_string())?;
-    let content_type = v["contentType"]
-        .as_str()
-        .unwrap_or("application/octet-stream");
-    let prefix = v["prefix"].as_str().unwrap_or_default();
-    let suffix = v["suffix"].as_str().unwrap_or_default();
-    let upload_key = v["uploadKey"]
-        .as_str()
-        .ok_or_else(|| "Zotero did not return an uploadKey".to_string())?;
-
+    let text = |k: &str| v[k].as_str().unwrap_or_default();
+    let (upload_url, upload_key) = (text("url"), text("uploadKey"));
+    if upload_url.is_empty() || upload_key.is_empty() {
+        return Err(PushError::Stop("Couldn't read Zotero's upload authorization".into()));
+    }
+    let (prefix, suffix) = (text("prefix"), text("suffix"));
     let mut payload = Vec::with_capacity(prefix.len() + pdf_bytes.len() + suffix.len());
     payload.extend_from_slice(prefix.as_bytes());
     payload.extend_from_slice(pdf_bytes);
     payload.extend_from_slice(suffix.as_bytes());
-
-    let up = download_http()?
-        .post(upload_url)
-        .header(reqwest::header::CONTENT_TYPE, content_type)
-        .body(payload)
-        .send()
-        .map_err(|_| "Couldn't upload the PDF to Zotero storage".to_string())?;
+    let content_type = v["contentType"].as_str().unwrap_or("application/octet-stream");
+    let http = download_http().map_err(PushError::Stop)?;
+    let up = || http.post(upload_url).header(reqwest::header::CONTENT_TYPE, content_type).body(payload.clone()).send();
+    let up = up().ok().filter(|r| !r.status().is_server_error()).map_or_else(up, Ok);
+    let up = up.map_err(|_| PushError::Stop("Couldn't reach Zotero's storage. Check your connection".into()))?;
     if !up.status().is_success() {
-        return Err(format!(
-            "Zotero storage upload failed (HTTP {})",
-            up.status().as_u16()
-        ));
+        return Err(PushError::Stop(format!("Zotero storage upload failed (HTTP {})", up.status().as_u16())));
     }
-
-    let reg_body = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("upload", upload_key)
-        .finish();
-    let reg = http
-        .post(&file_url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .header("If-None-Match", "*")
-        .header(
-            reqwest::header::CONTENT_TYPE,
-            "application/x-www-form-urlencoded",
-        )
-        .body(reg_body)
-        .send()
-        .map_err(|_| "Couldn't register the PDF upload in Zotero".to_string())?;
-    let rcode = reg.status().as_u16();
-    if !(200..300).contains(&rcode) {
-        return Err(zotero_error(rcode, &reg.text().unwrap_or_default()));
+    let form = url::form_urlencoded::Serializer::new(String::new()).append_pair("upload", upload_key).finish();
+    match api.ask(api.post_form(&path, form).header("If-None-Match", "*")) {
+        Ok(_) | Err(PushError::AlreadySent) => Ok(()),
+        Err(e) => Err(e),
     }
-    Ok(())
 }
 
-/// Creates a single Zotero item via `POST /users/{id}/items` and returns `(key, version)`.
-fn create_zotero_item(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    item_json: serde_json::Value,
-) -> Result<(String, u64), String> {
-    let url = format!("{}/users/{user_id}/items", api_base());
-    let body = serde_json::Value::Array(vec![item_json]).to_string();
-    let r = http
-        .post(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(body)
-        .send()
-        .map_err(|_| "Couldn't create the item in Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let text = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &text));
+/// Makes an item in Zotero and returns its key. The key is chosen here, so that asking twice makes it once.
+fn create_zotero_item(api: &Api, mut item: serde_json::Value) -> Result<String, String> {
+    let key = new_zotero_key();
+    item["key"] = key.as_str().into();
+    item["version"] = 0.into();
+    match api.write(&[item])?.remove(0) {
+        Ok(_) | Err(PushError::AlreadySent) => Ok(key),
+        Err(PushError::Refused(m)) => Err(format!("Couldn't add the paper to Zotero: {m}")),
+        Err(e) => Err(e.message()),
     }
-    let v: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| "Couldn't read Zotero's item creation response".to_string())?;
-    let created = &v["successful"]["0"];
-    if let Some(k) = created["key"].as_str() {
-        let ver = created["version"]
-            .as_u64()
-            .or_else(|| created["data"]["version"].as_u64())
-            .unwrap_or(1);
-        return Ok((k.to_string(), ver));
-    }
-    let msg = v["failed"]["0"]["message"]
-        .as_str()
-        .unwrap_or("Zotero rejected the new item");
-    Err(format!("Couldn't add the paper to Zotero: {msg}"))
 }
 
 /// Uploads a PDF into an existing Zotero attachment item (always caching locally in
 /// `~/Zotero/storage/<key>/<filename>` when local Zotero storage exists, plus uploading to WebDAV
 /// if configured or Zotero Cloud otherwise).
 fn upload_attachment_file(
-    _http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
+    api: &Api,
     settings: &Settings,
     webdav_pass: Option<&str>,
     attachment_key: &str,
-    _attachment_version: u64,
     filename: &str,
     pdf_bytes: &[u8],
-) -> Result<(), String> {
+) -> Result<(), PushError> {
     // Always populate local Zotero storage first so Zotero Desktop on this Mac finds the PDF right away.
     write_local_zotero_storage(&settings.local_dir, attachment_key, filename, pdf_bytes);
 
@@ -1868,11 +1637,12 @@ fn upload_attachment_file(
                 pdf_bytes,
                 &md5,
                 mtime_ms,
-            )?;
+            )
+            .map_err(PushError::Stop)?;
         }
         Ok(())
     } else {
-        cloud_upload_pdf(user_id, key, attachment_key, filename, pdf_bytes, &md5, mtime_ms)
+        cloud_upload_pdf(api, attachment_key, filename, pdf_bytes, &md5, mtime_ms)
     }
 }
 
@@ -2480,7 +2250,7 @@ fn find_existing_zotero_item(
 }
 
 /// Whether the attachment's file is on WebDAV or in Zotero's storage. An error when that can't be told.
-fn attachment_has_file(user_id: &str, key: &str, settings: &Settings, webdav_pass: Option<&str>, attachment_key: &str) -> Result<bool, String> {
+fn attachment_has_file(api: &Api, settings: &Settings, webdav_pass: Option<&str>, attachment_key: &str) -> Result<bool, String> {
     if !settings.webdav_url.trim().is_empty() {
         match webdav_download_pdf(&settings.webdav_url, &settings.webdav_username, webdav_pass.unwrap_or_default(), attachment_key) {
             Ok(_) => return Ok(true),
@@ -2488,16 +2258,11 @@ fn attachment_has_file(user_id: &str, key: &str, settings: &Settings, webdav_pas
             Err(WebDavDownloadErr::Auth(e) | WebDavDownloadErr::Other(e)) => return Err(e),
         }
     }
-    let r = authed_http()?
-        .get(format!("{}/users/{user_id}/items/{attachment_key}/file", api_base()))
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    match r.status().as_u16() {
+    let r = api.send(api.get(&format!("items/{attachment_key}/file")))?;
+    match r.code {
         200..=399 => Ok(true),
         404 => Ok(false),
-        code => Err(zotero_error(code, &r.text().unwrap_or_default())),
+        code => Err(zotero_error(code, &r.body)),
     }
 }
 
@@ -2507,9 +2272,8 @@ fn attachment_has_file(user_id: &str, key: &str, settings: &Settings, webdav_pas
 fn reuse_existing_zotero_item(
     library: &Library,
     store: &Store,
-    http: &reqwest::blocking::Client,
+    api: &Api,
     user_id: &str,
-    key: &str,
     settings: &Settings,
     webdav_pass: Option<&str>,
     existing: &ZoteroItem,
@@ -2543,20 +2307,17 @@ fn reuse_existing_zotero_item(
         if !att_key.is_empty() {
             // Re-populate local Zotero storage and upload if missing on local storage / WebDAV.
             // A file that is there is never replaced: it may be another edition, or hold marks.
-            if !existing.has_local_pdf && !attachment_has_file(user_id, key, settings, webdav_pass, &att_key)? {
+            if !existing.has_local_pdf && !attachment_has_file(api, settings, webdav_pass, &att_key)? {
                 let target_name = existing
                     .attachment_filename
                     .as_deref()
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(safe_name);
                 upload_attachment_file(
-                    http,
-                    user_id,
-                    key,
+                    api,
                     settings,
                     webdav_pass,
                     &att_key,
-                    0,
                     target_name,
                     bytes,
                 )
@@ -2575,15 +2336,12 @@ fn reuse_existing_zotero_item(
                 "tags": [],
                 "relations": {}
             });
-            let (ak, aver) = create_zotero_item(http, user_id, key, att_payload)?;
+            let ak = create_zotero_item(api, att_payload)?;
             upload_attachment_file(
-                http,
-                user_id,
-                key,
+                api,
                 settings,
                 webdav_pass,
                 &ak,
-                aver,
                 safe_name,
                 bytes,
             )
@@ -2605,7 +2363,7 @@ pub fn add_pdf_to_zotero(
     fallback_title: &str,
     collections: &[String],
 ) -> Result<Meta, String> {
-    let (user_id, key, settings) = require_auth(store)?;
+    let (api, user_id, settings) = connect(store)?;
     let webdav_pass = store.webdav_password();
     let (parsed, items) = std::thread::scope(|s| {
         let parsed = s.spawn(|| {
@@ -2617,15 +2375,16 @@ pub fn add_pdf_to_zotero(
                 (builder, map, looked_up)
             })
         });
-        let items = list_all_items(store, false).unwrap_or_default();
+        // Without it a paper that is there already would be added twice.
+        let items = list_all_items(store, false);
         (parsed.join(), items)
     });
+    let items = items?;
     let (mut builder, map, looked_up) = parsed.map_err(|_| "Couldn't read this PDF".to_string())??;
     if let Some(ref found_title) = looked_up.title {
         builder.title = found_title.clone();
     }
     let title = builder.title.clone();
-    let http = authed_http()?;
 
     let safe_name = if filename.trim().is_empty() {
         "paper.pdf".to_string()
@@ -2652,9 +2411,8 @@ pub fn add_pdf_to_zotero(
         reuse_existing_zotero_item(
             library,
             store,
-            &http,
+            &api,
             &user_id,
-            &key,
             &settings,
             webdav_pass.as_deref(),
             &existing,
@@ -2669,7 +2427,7 @@ pub fn add_pdf_to_zotero(
         parent_obj.insert("relations".into(), serde_json::json!({}));
         apply_looked_up_meta(&mut parent_obj, looked_up, &title);
         let parent_payload = serde_json::Value::Object(parent_obj);
-        let (ik, _) = create_zotero_item(&http, &user_id, &key, parent_payload)?;
+        let ik = create_zotero_item(&api, parent_payload)?;
 
         let att_payload = serde_json::json!({
             "itemType": "attachment",
@@ -2683,15 +2441,12 @@ pub fn add_pdf_to_zotero(
             "tags": [],
             "relations": {}
         });
-        let (ak, aver) = create_zotero_item(&http, &user_id, &key, att_payload)?;
+        let ak = create_zotero_item(&api, att_payload)?;
         upload_attachment_file(
-            &http,
-            &user_id,
-            &key,
+            &api,
             &settings,
             webdav_pass.as_deref(),
             &ak,
-            aver,
             &safe_name,
             bytes,
         )
@@ -2713,6 +2468,7 @@ pub fn add_pdf_to_zotero(
         collection_keys: cols,
         library_version: None,
         last_synced_at: Some(annotations::now_unix()),
+        synced: None,
     };
     library.set_zotero_link(&doc.id, &zlink)?;
     if item_of(store, &doc_id).is_none() {
@@ -2752,7 +2508,7 @@ pub fn add_arxiv_to_zotero(
     input: &str,
     collections: &[String],
 ) -> Result<Added, String> {
-    let (user_id, key, settings) = require_auth(store)?;
+    let (api, user_id, settings) = connect(store)?;
     let webdav_pass = store.webdav_password();
     // A paper opened before is added as it is, so its translation and marks still fit its text.
     let opened = arxiv::parse_id(input)
@@ -2781,10 +2537,12 @@ pub fn add_arxiv_to_zotero(
             Some(d) => Ok(d.as_ref().clone()),
             None => link::fetch(input),
         });
-        let items = list_all_items(store, false).unwrap_or_default();
+        // Without it a paper that is there already would be added twice.
+        let items = list_all_items(store, false);
         let early = early.map(|(rich, pdf)| (rich.join().unwrap_or_default(), pdf.join().ok().flatten()));
         (doc.join(), items, early)
     });
+    let items = items?;
     let mut doc = doc.map_err(|_| "Couldn't read this paper".to_string())??;
 
     let arxiv_id = named
@@ -2809,7 +2567,6 @@ pub fn add_arxiv_to_zotero(
         }
     }
 
-    let http = authed_http()?;
     let cols: Vec<String> = collections
         .iter()
         .filter(|c| valid_zotero_key(c))
@@ -2831,9 +2588,8 @@ pub fn add_arxiv_to_zotero(
             reuse_existing_zotero_item(
                 library,
                 store,
-                &http,
+                &api,
                 &user_id,
-                &key,
                 &settings,
                 webdav_pass.as_deref(),
                 &existing,
@@ -2848,7 +2604,7 @@ pub fn add_arxiv_to_zotero(
             parent_obj.insert("relations".into(), serde_json::json!({}));
             apply_looked_up_meta(&mut parent_obj, looked_up, &doc.title);
             let parent_payload = serde_json::Value::Object(parent_obj);
-            let (ik, _) = create_zotero_item(&http, &user_id, &key, parent_payload)?;
+            let ik = create_zotero_item(&api, parent_payload)?;
 
             let mut ak_out = String::new();
             if let Some(ref bytes) = pdf_bytes {
@@ -2868,15 +2624,12 @@ pub fn add_arxiv_to_zotero(
                     "tags": [],
                     "relations": {}
                 });
-                let (ak, aver) = create_zotero_item(&http, &user_id, &key, att_payload)?;
+                let ak = create_zotero_item(&api, att_payload)?;
                 upload_attachment_file(
-                    &http,
-                    &user_id,
-                    &key,
+                    &api,
                     &settings,
                     webdav_pass.as_deref(),
                     &ak,
-                    aver,
                     &att_name,
                     bytes,
                 )
@@ -2909,6 +2662,7 @@ pub fn add_arxiv_to_zotero(
         collection_keys: cols,
         library_version: None,
         last_synced_at: Some(annotations::now_unix()),
+        synced: None,
     };
     library.set_zotero_link(&doc.id, &zlink)?;
     if item_of(store, &doc_id).is_none() {
@@ -2957,22 +2711,11 @@ pub fn item_of(store: &Store, doc_id: &str) -> Option<ZoteroItem> {
 /// Asks Zotero for one item and puts it into the saved list. A file added to an item doesn't count as a
 /// change of the item, so asking for what changed would miss it.
 fn fetch_item(store: &Store, item_key: &str) -> Option<ZoteroItem> {
-    let (user_id, key, settings) = require_auth(store).ok()?;
     if !valid_zotero_key(item_key) {
         return None;
     }
-    let r = authed_http()
-        .ok()?
-        .get(format!("{}/users/{user_id}/items/{item_key}", api_base()))
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-        .send()
-        .ok()?;
-    if !r.status().is_success() {
-        return None;
-    }
-    let mut item = parse_zotero_item_fast(&serde_json::from_str(&read_response_text(r)).ok()?, &local_storage_key_set(&settings.local_dir))?;
+    let (api, user_id, settings) = connect(store).ok()?;
+    let mut item = parse_zotero_item_fast(&api.object(&format!("items/{item_key}")).ok()??, &local_storage_key_set(&settings.local_dir))?;
     let path = store.index_path(&user_id);
     let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<DiskLibraryIndex>(&b).ok());
     if let Some(mut index) = saved.filter(|i| i.format == INDEX_FORMAT) {
@@ -3036,13 +2779,8 @@ pub fn resolve_pdf_file_for_doc(
                 }
             }
             if let Ok(http) = authed_http() {
-                if let Ok(cands) = find_pdf_attachments(
-                    &http,
-                    &user_id,
-                    &key,
-                    &link.item_key,
-                    &settings.local_dir,
-                ) {
+                let api = Api::new(http, &api_base(), &user_id, &key);
+                if let Ok(Some((cands, _))) = find_pdf_attachments(&api, &link.item_key, &settings.local_dir, None) {
                     for cand in cands {
                         if cand.link_mode == "linked_file" {
                             if let Some(p) = cand
@@ -3154,7 +2892,86 @@ pub fn fetch_pdf_doc_for_link(
     ))
 }
 
-/// Updates metadata, tags, and collections of a Zotero item directly via Zotero Web API v3.
+/// Changes tags or collections from `was` to `now` on top of what Zotero has: what was added and taken away here, and
+/// nothing else. Without `was` all of them are replaced. `None` when there is nothing to change.
+fn edited_list(there: &serde_json::Value, now: &[String], was: Option<&[String]>, name: impl Fn(&serde_json::Value) -> Option<&str>, make: impl Fn(&str) -> serde_json::Value) -> Option<serde_json::Value> {
+    let has = |list: &[String], x: &str| list.iter().any(|y| y == x);
+    let old = there.as_array().cloned().unwrap_or_default();
+    // Those that stay keep all that Zotero knows of them, such as that a tag was added by itself.
+    let mut out: Vec<serde_json::Value> = old.iter().filter(|v| name(v).is_some_and(|x| has(now, x) || was.is_some_and(|w| !has(w, x)))).cloned().collect();
+    for x in now.iter().filter(|x| was.is_none_or(|w| !has(w, x))) {
+        if !out.iter().any(|v| name(v) == Some(x)) {
+            out.push(make(x));
+        }
+    }
+    (out != old).then(|| out.into())
+}
+
+fn edited_tags(there: &serde_json::Value, now: &[String], was: Option<&[String]>) -> Option<serde_json::Value> {
+    edited_list(there, now, was, |v| v["tag"].as_str(), |t| serde_json::json!({ "tag": t }))
+}
+
+fn edited_collections(there: &serde_json::Value, now: &[String], was: Option<&[String]>) -> Option<serde_json::Value> {
+    edited_list(there, now, was, |v| v.as_str(), |c| c.into())
+}
+
+fn clean_tags(tags: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty() && seen.insert(t.to_lowercase())).collect()
+}
+
+/// What has to be changed of an item for this edit, or its conflict with what was changed in Zotero meanwhile.
+fn item_changes(there: &serde_json::Value, edit: &UpdateItemInput) -> Result<Option<serde_json::Value>, PushError> {
+    let conflict = || {
+        let seen = parse_zotero_item_fast(there, &HashSet::new()).and_then(|it| serde_json::to_string(&it).ok()).unwrap_or_default();
+        Err(PushError::Refused(format!("CONFLICT::{seen}")))
+    };
+    let was = edit.was.as_deref();
+    let version = version_of(there);
+    if !edit.force && was.is_none() && edit.expected_version.is_some_and(|exp| exp > 0 && version > 0 && exp != version) {
+        return conflict();
+    }
+    let data = &there["data"];
+    let shown = parse_zotero_item_fast(there, &HashSet::new());
+    let shown = |of: fn(&ZoteroItem) -> &str| shown.as_ref().map(of).unwrap_or_default().to_string();
+    // A PDF without a parent has a title, tags and collections, but no bibliographic fields.
+    let bibliographic = data["itemType"] != "attachment";
+    let mut out = serde_json::Map::new();
+    let fields: [(&str, &Option<String>, Option<&Option<String>>, String, bool); 5] = [
+        ("title", &edit.title, was.map(|w| &w.title), shown(|i| &i.title), edit.title.as_deref().is_some_and(|t| !t.trim().is_empty())),
+        ("shortTitle", &edit.short_title, was.map(|w| &w.short_title), shown(|i| &i.short_title), bibliographic),
+        // The year alone is shown of a date: the rest of it stays unless the year is another.
+        ("date", &edit.year, was.map(|w| &w.year), shown(|i| &i.year), bibliographic),
+        ("DOI", &edit.doi, was.map(|w| &w.doi), shown(|i| &i.doi), data.get("DOI").is_some()),
+        ("url", &edit.url, was.map(|w| &w.url), shown(|i| &i.url), data.get("url").is_some()),
+    ];
+    for (field, now, before, there, can) in fields {
+        let Some(now) = now.as_deref().map(str::trim).filter(|_| can) else { continue };
+        let before = before.and_then(|b| b.as_deref()).map(str::trim);
+        if before == Some(now) || there == now {
+            continue;
+        }
+        if !edit.force && before.is_some_and(|b| b != there) {
+            return conflict();
+        }
+        if data.get(field).is_some() || !now.is_empty() {
+            out.insert(field.into(), now.into());
+        }
+    }
+    if let Some(tags) = &edit.tags {
+        let before = was.and_then(|w| w.tags.as_deref()).map(clean_tags);
+        out.extend(edited_tags(&data["tags"], &clean_tags(tags), before.as_deref()).map(|v| ("tags".to_string(), v)));
+    }
+    if let Some(cols) = &edit.collections {
+        let cols: Vec<String> = cols.iter().filter(|c| valid_zotero_key(c)).cloned().collect();
+        let before = was.and_then(|w| w.collections.as_deref());
+        out.extend(edited_collections(&data["collections"], &cols, before).map(|v| ("collections".to_string(), v)));
+    }
+    Ok((!out.is_empty()).then(|| out.into()))
+}
+
+/// Updates metadata, tags, and collections of a Zotero item. Only what was changed here is written, on top of what
+/// Zotero has by then. A field that was changed to something else there meanwhile is a conflict, unless `force`.
 pub fn update_item(
     library: &Library,
     store: &Store,
@@ -3164,162 +2981,46 @@ pub fn update_item(
     if !valid_zotero_key(item_key) {
         return Err("Invalid Zotero item key".into());
     }
-    let (user_id, key, settings) = require_auth(store)?;
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}");
-
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let body = read_response_text(r);
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let current: serde_json::Value =
-        serde_json::from_str(&body).map_err(|_| "Couldn't read the Zotero item".to_string())?;
-    let version = current["version"]
-        .as_u64()
-        .or_else(|| current["data"]["version"].as_u64())
-        .unwrap_or(0);
-    let data = &current["data"];
-
-    // Detect concurrent edits from Zotero desktop/web when caller passes an expected version.
-    if !patch.force && patch.expected_version.is_some_and(|exp| exp > 0 && version > 0 && exp != version) {
-        let local_keys = local_storage_key_set(&settings.local_dir);
-        if let Some(remote_item) = parse_zotero_item_fast(&current, &local_keys) {
-            if let Ok(json) = serde_json::to_string(&remote_item) {
-                return Err(format!("CONFLICT::{json}"));
-            }
-        }
-    }
-
-    // A PDF without a parent has a title, tags and collections, but no bibliographic fields.
-    let bibliographic = data["itemType"] != "attachment";
-    let mut body_map = serde_json::Map::new();
-    if let Some(t) = patch.title {
-        let trimmed = t.trim();
-        if !trimmed.is_empty() {
-            body_map.insert("title".into(), serde_json::Value::String(trimmed.into()));
-        }
-    }
-    if let Some(st) = patch.short_title.filter(|_| bibliographic) {
-        if data.get("shortTitle").is_some() || !st.trim().is_empty() {
-            body_map.insert(
-                "shortTitle".into(),
-                serde_json::Value::String(st.trim().into()),
-            );
-        }
-    }
-    if let Some(y) = patch.year.filter(|_| bibliographic) {
-        if data.get("date").is_some() || !y.trim().is_empty() {
-            body_map.insert("date".into(), serde_json::Value::String(y.trim().into()));
-        }
-    }
-    if let Some(d) = patch.doi {
-        if data.get("DOI").is_some() {
-            body_map.insert("DOI".into(), serde_json::Value::String(d.trim().into()));
-        }
-    }
-    if let Some(u) = patch.url {
-        if data.get("url").is_some() {
-            body_map.insert("url".into(), serde_json::Value::String(u.trim().into()));
-        }
-    }
-    if let Some(tags) = patch.tags {
-        let mut seen = HashSet::new();
-        let arr: Vec<serde_json::Value> = tags
-            .into_iter()
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty() && seen.insert(t.to_lowercase()))
-            .map(|t| serde_json::json!({ "tag": t }))
-            .collect();
-        body_map.insert("tags".into(), serde_json::Value::Array(arr));
-    }
-    if let Some(cols) = patch.collections {
-        let arr: Vec<serde_json::Value> = cols
-            .into_iter()
-            .filter(|c| valid_zotero_key(c))
-            .map(serde_json::Value::String)
-            .collect();
-        body_map.insert("collections".into(), serde_json::Value::Array(arr));
-    }
-
-    if !body_map.is_empty() {
-        let resp = http
-            .patch(&url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .header("If-Unmodified-Since-Version", version.to_string())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(serde_json::Value::Object(body_map.clone()).to_string())
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let pcode = resp.status().as_u16();
-        let pbody = resp.text().unwrap_or_default();
-        if pcode == 412 {
-            // Re-fetch latest item so the UI can show a side-by-side conflict resolution choice.
-            if let Ok(fr) = http
-                .get(&url)
-                .header("Zotero-API-Version", "3")
-                .header("Zotero-API-Key", &key)
-                .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-                .send()
-            {
-                let fbody = read_response_text(fr);
-                if let Ok(fv) = serde_json::from_str::<serde_json::Value>(&fbody) {
-                    let local_keys = local_storage_key_set(&settings.local_dir);
-                    if let Some(remote_item) = parse_zotero_item_fast(&fv, &local_keys) {
-                        if let Ok(json) = serde_json::to_string(&remote_item) {
-                            return Err(format!("CONFLICT::{json}"));
-                        }
-                    }
-                }
-            }
-        }
-        if !(200..300).contains(&pcode) {
-            return Err(zotero_error(pcode, &pbody));
-        }
-    }
-
+    let (api, user_id, settings) = connect(store)?;
+    let path = format!("items/{item_key}");
+    let mut written = false;
+    let mut item = zapi::change(&api, &path, |there| {
+        let changes = item_changes(there, &patch)?;
+        written |= changes.is_some();
+        Ok(changes)
+    })?;
     invalidate_api_cache();
+    if written {
+        // Zotero works some fields out anew. The change is made, whether that can be read now or not.
+        match api.object(&path) {
+            Ok(Some(now)) => item = now,
+            _ => item["meta"]["parsedDate"] = serde_json::Value::Null,
+        }
+    }
+    let mut parsed = parse_zotero_item_fast(&item, &local_storage_key_set(&settings.local_dir))
+        .ok_or_else(|| "Couldn't parse the updated Zotero item".to_string())?;
 
     // Update local paper title if already downloaded.
-    if let Some(new_title) = body_map.get("title").and_then(|v| v.as_str()) {
+    if patch.title.is_some() {
         let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
         if let Ok(mut doc) = library.doc(&doc_id).map(|d| d.as_ref().clone()) {
-            if doc.title != new_title {
-                doc.title = new_title.to_string();
+            if doc.title != parsed.title {
+                doc.title = parsed.title.clone();
                 let _ = library.save(&doc);
             }
         }
     }
-
-    // Re-read the updated item so the frontend gets exact Zotero state.
-    let r2 = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let c2 = r2.status().as_u16();
-    let b2 = read_response_text(r2);
-    if !(200..300).contains(&c2) {
-        return Err(zotero_error(c2, &b2));
-    }
-    let updated: serde_json::Value =
-        serde_json::from_str(&b2).map_err(|_| "Couldn't read the updated Zotero item".to_string())?;
-    let local_keys = local_storage_key_set(&settings.local_dir);
-    let mut parsed = parse_zotero_item_fast(&updated, &local_keys)
-        .ok_or_else(|| "Couldn't parse the updated Zotero item".to_string())?;
     give_saved_files(store, &user_id, &settings.local_dir, std::slice::from_mut(&mut parsed));
     upsert_disk_index(store, &user_id, &parsed);
     Ok(parsed)
+}
+
+/// Puts items into Zotero's trash. Returns which are there or gone now, and why the first of the others isn't.
+fn trash(api: &Api, keys: &[String]) -> Result<(Vec<String>, Option<String>), PushError> {
+    let done = zapi::change_all(api, keys, |it| (!in_trash(it)).then(|| serde_json::json!({ "deleted": 1 })))?;
+    let mut gone = done.gone;
+    gone.extend(done.items.iter().filter_map(|it| it["key"].as_str().map(String::from)));
+    Ok((gone, done.refused.into_iter().next().map(|(_, e)| e.message())))
 }
 
 /// Moves a Zotero item to the Zotero Trash (`deleted: 1`) and removes its local OpenPaper cache.
@@ -3327,48 +3028,7 @@ pub fn delete_item(library: &Library, store: &Store, item_key: &str) -> Result<(
     if !valid_zotero_key(item_key) {
         return Err("Invalid Zotero item key".into());
     }
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}");
-
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let current: serde_json::Value =
-        serde_json::from_str(&body).map_err(|_| "Couldn't read the Zotero item".to_string())?;
-    let version = current["version"]
-        .as_u64()
-        .or_else(|| current["data"]["version"].as_u64())
-        .unwrap_or(0);
-
-    let resp = http
-        .patch(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header("If-Unmodified-Since-Version", version.to_string())
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(r#"{"deleted":1}"#)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let dcode = resp.status().as_u16();
-    let dbody = resp.text().unwrap_or_default();
-    if !(200..300).contains(&dcode) {
-        return Err(zotero_error(dcode, &dbody));
-    }
-
-    invalidate_api_cache();
-    prune_disk_index(store, &user_id, &[item_key.to_string()]);
-    let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
-    let _ = library.remove(&doc_id);
-    Ok(())
+    batch_delete_items(library, store, vec![item_key.to_string()]).map(|_| ())
 }
 
 /// Raise when the index has to be made from scratch. 1: PDFs without a parent item are in it.
@@ -3463,60 +3123,32 @@ struct Listed {
 }
 
 /// The user's library in Zotero, to read lists from.
-struct LibraryReader<'a> {
-    http: &'a reqwest::blocking::Client,
-    api: String,
-    user_id: &'a str,
-    key: &'a str,
-}
+struct LibraryReader<'a>(&'a Api);
 
 impl LibraryReader<'_> {
-    /// Asks for a list. When Zotero is busy it is asked again after the time it names.
+    /// Asks for a list.
     fn get(&self, path: &str, unless_since: Option<u64>) -> Result<Listed, String> {
-        let mut tries = 0;
-        loop {
-            tries += 1;
-            let mut req = self
-                .http
-                .get(format!("{}/users/{}/{path}", self.api, self.user_id))
-                .header("Zotero-API-Version", "3")
-                .header("Zotero-API-Key", self.key)
-                .header(reqwest::header::ACCEPT_ENCODING, "gzip");
-            if let Some(v) = unless_since {
-                req = req.header("If-Modified-Since-Version", v.to_string());
-            }
-            let r = req.send().map_err(|_| "Couldn't reach Zotero".to_string())?;
-            let code = r.status().as_u16();
-            let number = |name: &str| r.headers().get(name).and_then(|h| h.to_str().ok()).and_then(|s| s.trim().parse::<u64>().ok());
-            if matches!(code, 429 | 503) && tries < 3 {
-                let wait = number("Retry-After").unwrap_or(1);
-                if wait <= 10 {
-                    std::thread::sleep(Duration::from_secs(wait));
-                    continue;
-                }
-            }
-            let version = number("Last-Modified-Version").unwrap_or(0);
-            let total = number("Total-Results").unwrap_or(0) as usize;
-            if code == 304 {
-                return Ok(Listed { unchanged: true, version, total, body: serde_json::Value::Null });
-            }
-            let text = read_response_text(r);
-            if !(200..300).contains(&code) {
-                return Err(zotero_error(code, &text));
-            }
-            let body = serde_json::from_str(&text).map_err(|_| "Couldn't read Zotero items".to_string())?;
-            return Ok(Listed { unchanged: false, version, total, body });
+        let mut req = self.0.get(path);
+        if let Some(v) = unless_since {
+            req = req.header("If-Modified-Since-Version", v.to_string());
+        }
+        let r = self.0.send(req)?;
+        let (version, total) = (r.version.unwrap_or(0), r.total.unwrap_or(0));
+        match r.code {
+            304 => Ok(Listed { unchanged: true, version, total, body: serde_json::Value::Null }),
+            200..=299 => Ok(Listed { unchanged: false, version, total, body: r.json()? }),
+            code => Err(zotero_error(code, &r.body)),
         }
     }
 
     /// Asks for several lists, a few at a time. All of them, or an error.
-    fn get_all(&self, paths: &[String]) -> Result<Vec<serde_json::Value>, String> {
+    fn get_all(&self, paths: &[String]) -> Result<Vec<Listed>, String> {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let work = || {
             let mut got = Vec::new();
             while let Some(path) = paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                 match self.get(path, None) {
-                    Ok(l) => got.push(l.body),
+                    Ok(l) => got.push(l),
                     Err(e) => {
                         // The others needn't go on.
                         next.store(paths.len(), std::sync::atomic::Ordering::Relaxed);
@@ -3555,13 +3187,18 @@ impl LibraryReader<'_> {
         }
         let rest: Vec<String> = (100..first.total).step_by(100).map(path).collect();
         let mut lists = self.get_all(&rest)?;
-        lists.push(first.body);
-        let changed = lists.into_iter().filter_map(|l| match l {
+        // Pages of different states don't fit together: some would be missing.
+        if lists.iter().any(|l| l.version != first.version) {
+            return Err("The library changed while it was read".into());
+        }
+        let version = first.version.min(there.version);
+        lists.push(first);
+        let changed = lists.into_iter().filter_map(|l| match l.body {
             serde_json::Value::Array(a) => Some(a),
             _ => None,
         });
         Ok(Some(FilesChange {
-            version: first.version.min(there.version),
+            version,
             changed: changed.flatten().collect(),
             there: versions_of(&there.body)?.into_keys().collect(),
         }))
@@ -3590,9 +3227,8 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
     // One at a time: whoever comes meanwhile finds the work done and is told so by one short answer.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let (user_id, key, settings) = require_auth(store)?;
-    let http = authed_http()?;
-    let zotero = LibraryReader { http: &http, api: api_base(), user_id: &user_id, key: &key };
+    let (api, user_id, settings) = connect(store)?;
+    let zotero = LibraryReader(&api);
     let local_keys = local_storage_key_set(&settings.local_dir);
     let idx_path = store.index_path(&user_id);
 
@@ -3625,7 +3261,7 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
             };
             let paths: Vec<String> = stale.chunks(50).map(|keys| format!("items?limit=50&itemKey={}", keys.join(","))).collect();
             let mut fresh = HashMap::new();
-            for v in zotero.get_all(&paths)?.iter().filter_map(|l| l.as_array()).flatten() {
+            for v in zotero.get_all(&paths)?.iter().filter_map(|l| l.body.as_array()).flatten() {
                 let Some(k) = v["key"].as_str() else { continue };
                 match parse_zotero_item_fast(v, &local_keys) {
                     Some(it) => {
@@ -3685,8 +3321,8 @@ pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>
     Ok(items)
 }
 
-/// Batch-modifies collections and/or tags across up to hundreds of Zotero items using Zotero API v3
-/// 50-item batch GET + POST requests.
+/// Changes collections and/or tags of many Zotero items. One that Zotero refuses doesn't hold up the others; it is told
+/// when they are done.
 pub fn batch_modify_items(store: &Store, input: BatchModifyInput) -> Result<Vec<ZoteroItem>, String> {
     let keys: Vec<String> = input
         .item_keys
@@ -3709,8 +3345,7 @@ pub fn batch_modify_items(store: &Store, input: BatchModifyInput) -> Result<Vec<
         }
     }
 
-    let (user_id, key, settings) = require_auth(store)?;
-    let http = authed_http()?;
+    let (api, user_id, settings) = connect(store)?;
     let local_keys = local_storage_key_set(&settings.local_dir);
     let remove_tags_lc: HashSet<String> = input
         .remove_tags
@@ -3730,137 +3365,46 @@ pub fn batch_modify_items(store: &Store, input: BatchModifyInput) -> Result<Vec<
         (!f.is_empty() && !t.is_empty()).then_some((f, t))
     });
 
-    let mut updated_items: Vec<ZoteroItem> = Vec::new();
-    for chunk in keys.chunks(50) {
-        let joined = chunk.join(",");
-        let get_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items?itemKey={joined}&limit=50");
-        let r = http
-            .get(&get_url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let code = r.status().as_u16();
-        let body = read_response_text(r);
-        if !(200..300).contains(&code) {
-            return Err(zotero_error(code, &body));
+    let done = zapi::change_all(&api, &keys, |item| {
+        let data = &item["data"];
+        let mut out = serde_json::Map::new();
+        if input.add_collection.is_some() || input.remove_collection.is_some() {
+            let (now, was) = (Vec::from_iter(input.add_collection.clone()), Vec::from_iter(input.remove_collection.clone()));
+            out.extend(edited_collections(&data["collections"], &now, Some(&was)).map(|v| ("collections".to_string(), v)));
         }
-        let raw: Vec<serde_json::Value> =
-            serde_json::from_str(&body).map_err(|_| "Couldn't read Zotero items".to_string())?;
-
-        let mut payload: Vec<serde_json::Value> = Vec::new();
-        for mut item in raw {
-            let Some(data) = item.get_mut("data").and_then(|d| d.as_object_mut()) else {
-                continue;
-            };
-            let mut changed = false;
-
-            if input.add_collection.is_some() || input.remove_collection.is_some() {
-                let mut cols: Vec<String> = data
-                    .get("collections")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|v| v.as_str().map(String::from))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let before = cols.clone();
-                if let Some(ref rem) = input.remove_collection {
-                    cols.retain(|c| c != rem);
+        if !add_tags_clean.is_empty() || !remove_tags_lc.is_empty() || rename.is_some() {
+            let old: Vec<String> = data["tags"].as_array().into_iter().flatten().filter_map(|t| t["tag"].as_str().map(String::from)).collect();
+            let mut next: Vec<String> = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
+            for tag in &old {
+                let lc = tag.trim().to_lowercase();
+                if remove_tags_lc.contains(&lc) {
+                    continue;
                 }
-                if let Some(ref add) = input.add_collection {
-                    if !cols.iter().any(|c| c == add) {
-                        cols.push(add.clone());
-                    }
-                }
-                if cols != before {
-                    data.insert(
-                        "collections".into(),
-                        serde_json::Value::Array(cols.into_iter().map(serde_json::Value::String).collect()),
-                    );
-                    changed = true;
+                let mapped = match &rename {
+                    Some((from_lc, to)) if lc == *from_lc => to.clone(),
+                    _ => tag.clone(),
+                };
+                if seen.insert(mapped.trim().to_lowercase()) {
+                    next.push(mapped);
                 }
             }
-
-            if !add_tags_clean.is_empty() || !remove_tags_lc.is_empty() || rename.is_some() {
-                let orig_tags: Vec<String> = data
-                    .get("tags")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|v| v["tag"].as_str().map(String::from))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let mut next_tags: Vec<String> = Vec::new();
-                let mut seen: HashSet<String> = HashSet::new();
-                for tag in &orig_tags {
-                    let lc = tag.trim().to_lowercase();
-                    if remove_tags_lc.contains(&lc) {
-                        continue;
-                    }
-                    let mapped = match &rename {
-                        Some((from_lc, to_str)) if lc == *from_lc => to_str.clone(),
-                        _ => tag.clone(),
-                    };
-                    if seen.insert(mapped.trim().to_lowercase()) {
-                        next_tags.push(mapped);
-                    }
-                }
-                for add in &add_tags_clean {
-                    if seen.insert(add.to_lowercase()) {
-                        next_tags.push(add.clone());
-                    }
-                }
-                if next_tags != orig_tags {
-                    data.insert(
-                        "tags".into(),
-                        serde_json::Value::Array(
-                            next_tags
-                                .into_iter()
-                                .map(|t| serde_json::json!({ "tag": t }))
-                                .collect(),
-                        ),
-                    );
-                    changed = true;
-                }
-            }
-
-            if changed {
-                payload.push(serde_json::Value::Object(data.clone()));
-            }
-            if let Some(parsed) = parse_zotero_item_fast(&item, &local_keys) {
-                updated_items.push(parsed);
-            }
+            next.extend(add_tags_clean.iter().filter(|t| seen.insert(t.to_lowercase())).cloned());
+            out.extend(edited_tags(&data["tags"], &next, None).filter(|_| next != old).map(|v| ("tags".to_string(), v)));
         }
-
-        if !payload.is_empty() {
-            let post_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items");
-            let pr = http
-                .post(&post_url)
-                .header("Zotero-API-Version", "3")
-                .header("Zotero-API-Key", &key)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(serde_json::to_string(&payload).unwrap_or_default())
-                .send()
-                .map_err(|_| "Couldn't reach Zotero".to_string())?;
-            let pc = pr.status().as_u16();
-            let pb = pr.text().unwrap_or_default();
-            if !(200..300).contains(&pc) {
-                return Err(zotero_error(pc, &pb));
-            }
-            all_taken(&pb)?;
-        }
-    }
-
+        (!out.is_empty()).then(|| out.into())
+    });
     invalidate_api_cache();
-    give_saved_files(store, &user_id, &settings.local_dir, &mut updated_items);
-    Ok(updated_items)
+    let done = done?;
+    if let Some((_, e)) = done.refused.into_iter().next() {
+        return Err(e.message());
+    }
+    let mut items: Vec<ZoteroItem> = done.items.iter().filter_map(|v| parse_zotero_item_fast(v, &local_keys)).collect();
+    give_saved_files(store, &user_id, &settings.local_dir, &mut items);
+    Ok(items)
 }
 
-/// Moves multiple Zotero items to Trash (`deleted: 1`) using 50-item batch POST requests.
+/// Moves multiple Zotero items to Trash (`deleted: 1`) and removes them here.
 pub fn batch_delete_items(
     library: &Library,
     store: &Store,
@@ -3875,115 +3419,39 @@ pub fn batch_delete_items(
     if keys.is_empty() {
         return Ok(0);
     }
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-    let mut deleted = 0usize;
-
-    for chunk in keys.chunks(50) {
-        let joined = chunk.join(",");
-        let get_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items?itemKey={joined}&limit=50");
-        let r = http
-            .get(&get_url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let code = r.status().as_u16();
-        let body = read_response_text(r);
-        if !(200..300).contains(&code) {
-            return Err(zotero_error(code, &body));
-        }
-        let raw: Vec<serde_json::Value> =
-            serde_json::from_str(&body).map_err(|_| "Couldn't read Zotero items".to_string())?;
-        let mut payload: Vec<serde_json::Value> = Vec::new();
-        for mut item in raw {
-            if let Some(data) = item.get_mut("data").and_then(|d| d.as_object_mut()) {
-                data.insert("deleted".into(), serde_json::json!(1));
-                payload.push(serde_json::Value::Object(data.clone()));
-            }
-        }
-        if !payload.is_empty() {
-            let post_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items");
-            let pr = http
-                .post(&post_url)
-                .header("Zotero-API-Version", "3")
-                .header("Zotero-API-Key", &key)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(serde_json::to_string(&payload).unwrap_or_default())
-                .send()
-                .map_err(|_| "Couldn't reach Zotero".to_string())?;
-            let pc = pr.status().as_u16();
-            let pb = pr.text().unwrap_or_default();
-            if !(200..300).contains(&pc) {
-                return Err(zotero_error(pc, &pb));
-            }
-            all_taken(&pb)?;
-            deleted += payload.len();
-        }
-    }
-
+    let (api, user_id, _) = connect(store)?;
+    let done = trash(&api, &keys);
     invalidate_api_cache();
-    prune_disk_index(store, &user_id, &keys);
-    for k in &keys {
-        let doc_id = format!("zotero-{}", k.to_ascii_lowercase());
-        let _ = library.remove(&doc_id);
+    let (gone, refused) = done?;
+    // Only what is gone there goes here.
+    prune_disk_index(store, &user_id, &gone);
+    for k in &gone {
+        let _ = library.remove(&format!("zotero-{}", k.to_ascii_lowercase()));
     }
-    Ok(deleted)
+    refused.map_or(Ok(gone.len()), Err)
 }
 
 /// Moves what belongs to `from` in Zotero to the item `to`: every note, and the PDFs that are marked (all of its
 /// attachments when `to` has none). In the trash with their item they would be lost to the reader.
-fn move_children(http: &reqwest::blocking::Client, user_id: &str, key: &str, from: &str, to: &str) -> Result<(), String> {
-    let items = format!("{}/users/{user_id}/items", api_base());
-    let children = |of: &str, kind: &str| -> Result<Vec<serde_json::Value>, String> {
-        let mut out: Vec<serde_json::Value> = Vec::new();
-        loop {
-            let r = http
-                .get(format!("{items}/{of}/children?itemType={kind}&limit=100&start={}", out.len()))
-                .header("Zotero-API-Version", "3")
-                .header("Zotero-API-Key", key)
-                .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-                .send()
-                .map_err(|_| "Couldn't reach Zotero".to_string())?;
-            let code = r.status().as_u16();
-            let body = read_response_text(r);
-            if !(200..300).contains(&code) {
-                return Err(zotero_error(code, &body));
-            }
-            let page: Vec<serde_json::Value> = serde_json::from_str(&body).map_err(|_| "Couldn't read Zotero items".to_string())?;
-            let last = page.len() < 100;
-            out.extend(page);
-            if last {
-                out.retain(|c| {
-                    let d = &c["data"];
-                    d["itemType"] == kind && d["deleted"] != 1 && d["deleted"] != true
-                });
-                return Ok(out);
-            }
-        }
+fn move_children(api: &Api, from: &str, to: &str) -> Result<(), String> {
+    let children = |of: &str, kind: &str| -> Result<Vec<String>, PushError> {
+        let all = match api.list(&format!("items/{of}/children?itemType={kind}")) {
+            // Merged before, as far as it got.
+            Err(PushError::Gone) if of == from => Vec::new(),
+            all => all?.items,
+        };
+        let mine = all.iter().filter(|c| c["data"]["itemType"] == kind && !in_trash(c));
+        Ok(mine.filter_map(|c| c["key"].as_str().filter(|k| valid_zotero_key(k)).map(String::from)).collect())
     };
     let bare = children(to, "attachment")?.is_empty();
     let mut moving = children(from, "note")?;
     for a in children(from, "attachment")? {
-        let marked = match a["data"]["key"].as_str() {
-            Some(k) if !bare => !fetch_remote_annotations_raw(http, user_id, key, k)?.0.is_empty(),
-            _ => bare,
-        };
-        if marked {
+        if bare || !remote_marks(api, &a)?.items.is_empty() {
             moving.push(a);
         }
     }
-    let patch = serde_json::json!({ "parentItem": to }).to_string();
-    for child in moving {
-        let Some(k) = child["data"]["key"].as_str().filter(|k| valid_zotero_key(k)) else { continue };
-        let version = child["version"].as_u64().unwrap_or(0);
-        push_change(http, user_id, key, k, version, Some(&patch)).map_err(|e| match e {
-            PushError::Refused(m) | PushError::Stop(m) => m,
-            _ => "Zotero sync conflict".to_string(),
-        })?;
-    }
-    Ok(())
+    let done = zapi::change_all(api, &moving, |c| (c["data"]["parentItem"] != to).then(|| serde_json::json!({ "parentItem": to })))?;
+    done.refused.into_iter().next().map_or(Ok(()), |(_, e)| Err(e.message()))
 }
 
 /// Safely merges duplicate Zotero items into `primary_key`:
@@ -4013,10 +3481,9 @@ pub fn merge_duplicates(
         .collect();
 
     let primary_doc_id = format!("zotero-{}", primary_key.to_ascii_lowercase());
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
+    let (api, user_id, _) = connect(store)?;
     for tk in &clean_trash {
-        move_children(&http, &user_id, &key, tk, primary_key)?;
+        move_children(&api, tk, primary_key)?;
     }
     let mut migrated_any = false;
     let mut moved = Vec::new();
@@ -4056,8 +3523,8 @@ pub fn merge_duplicates(
                 .or_else(|| existing_link.as_ref().map(|l| l.attachment_key.clone()))
                 .unwrap_or_else(|| updated.key.clone()),
             collection_keys: updated.collections.clone(),
-            library_version: existing_link.and_then(|l| l.library_version),
             last_synced_at: Some(annotations::now_unix()),
+            ..Default::default()
         };
         let _ = library.set_zotero_link(&primary_doc_id, &zlink);
     }
@@ -4070,42 +3537,8 @@ pub fn restore_item(store: &Store, item_key: &str) -> Result<(), String> {
     if !valid_zotero_key(item_key) {
         return Err("Invalid Zotero item key".into());
     }
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}");
-
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let current: serde_json::Value =
-        serde_json::from_str(&body).map_err(|_| "Couldn't read the Zotero item".to_string())?;
-    let version = current["version"]
-        .as_u64()
-        .or_else(|| current["data"]["version"].as_u64())
-        .unwrap_or(0);
-
-    let resp = http
-        .patch(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header("If-Unmodified-Since-Version", version.to_string())
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(r#"{"deleted":0}"#)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let pcode = resp.status().as_u16();
-    let pbody = resp.text().unwrap_or_default();
-    if !(200..300).contains(&pcode) {
-        return Err(zotero_error(pcode, &pbody));
-    }
+    let (api, ..) = connect(store)?;
+    zapi::change(&api, &format!("items/{item_key}"), |it| Ok(in_trash(it).then(|| serde_json::json!({ "deleted": 0 }))))?;
     invalidate_api_cache();
     Ok(())
 }
@@ -4119,40 +3552,8 @@ pub fn delete_item_permanently(
     if !valid_zotero_key(item_key) {
         return Err("Invalid Zotero item key".into());
     }
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}");
-
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let current: serde_json::Value =
-        serde_json::from_str(&body).map_err(|_| "Couldn't read the Zotero item".to_string())?;
-    let version = current["version"]
-        .as_u64()
-        .or_else(|| current["data"]["version"].as_u64())
-        .unwrap_or(0);
-
-    let resp = http
-        .delete(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header("If-Unmodified-Since-Version", version.to_string())
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let dcode = resp.status().as_u16();
-    let dbody = resp.text().unwrap_or_default();
-    if !(200..300).contains(&dcode) {
-        return Err(zotero_error(dcode, &dbody));
-    }
+    let (api, ..) = connect(store)?;
+    api.erase(&format!("items/{item_key}"))?;
     invalidate_api_cache();
     let doc_id = format!("zotero-{}", item_key.to_ascii_lowercase());
     let _ = library.remove(&doc_id);
@@ -4161,59 +3562,32 @@ pub fn delete_item_permanently(
 
 /// Permanently deletes all items currently in the Zotero Trash in batches of 50.
 pub fn empty_trash(library: &Library, store: &Store) -> Result<usize, String> {
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
+    let (api, ..) = connect(store)?;
     let mut removed = 0usize;
+    let mut tries = 0;
     loop {
-        let list_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/trash?limit=50&format=keys");
-        let r = http
-            .get(&list_url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let code = r.status().as_u16();
-        let lib_ver = r
-            .headers()
-            .get("Last-Modified-Version")
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or("0")
-            .to_string();
-        let body = r.text().unwrap_or_default();
-        if !(200..300).contains(&code) {
-            return Err(zotero_error(code, &body));
-        }
-        let keys: Vec<String> = body
-            .lines()
-            .map(str::trim)
-            .filter(|k| valid_zotero_key(k))
-            .map(String::from)
-            .collect();
+        let r = api.ask(api.get(&format!("items/trash?limit={BATCH}&format=keys")))?;
+        let keys: Vec<String> = r.body.lines().map(str::trim).filter(|k| valid_zotero_key(k)).map(String::from).collect();
         if keys.is_empty() {
             break;
         }
-        let del_url = format!(
-            "{ZOTERO_API_BASE}/users/{user_id}/items?itemKey={}",
-            keys.join(",")
-        );
-        let resp = http
-            .delete(&del_url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .header("If-Unmodified-Since-Version", &lib_ver)
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let dcode = resp.status().as_u16();
-        let dbody = resp.text().unwrap_or_default();
-        if !(200..300).contains(&dcode) {
-            return Err(zotero_error(dcode, &dbody));
+        match api.delete(&format!("items?itemKey={}", keys.join(",")), r.version.unwrap_or(0)) {
+            Ok(()) => tries = 0,
+            // Something in the library changed since it was listed; the trash may have, too.
+            Err(PushError::AlreadySent) if tries < 5 => {
+                tries += 1;
+                continue;
+            }
+            Err(e) => {
+                invalidate_api_cache();
+                return Err(e.message());
+            }
         }
         for k in &keys {
-            let doc_id = format!("zotero-{}", k.to_ascii_lowercase());
-            let _ = library.remove(&doc_id);
+            let _ = library.remove(&format!("zotero-{}", k.to_ascii_lowercase()));
         }
         removed += keys.len();
-        if keys.len() < 50 {
+        if keys.len() < BATCH {
             break;
         }
     }
@@ -4242,63 +3616,20 @@ pub fn create_collection(
         }
         None => serde_json::Value::Bool(false),
     };
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/collections");
-    let mut collection = serde_json::json!({
-        "name": clean_name,
-        "parentCollection": parent_val,
-    });
-    let own_key = own_key.filter(|k| valid_zotero_key(k));
-    if let Some(k) = own_key {
-        collection["key"] = k.into();
-        collection["version"] = 0.into();
+    let (api, ..) = connect(store)?;
+    let key = own_key.filter(|k| valid_zotero_key(k)).map_or_else(new_zotero_key, String::from);
+    let collection = serde_json::json!([{ "key": key, "version": 0, "name": clean_name, "parentCollection": parent_val }]);
+    let v = api.ask(api.post("collections", &collection))?.json()?;
+    // 412: it is there, and only the answer to an earlier try got lost.
+    let failed = &v["failed"]["0"];
+    if !failed.is_null() && failed["code"] != 412 {
+        return Err(zotero_error(failed["code"].as_u64().unwrap_or(400) as u16, failed["message"].as_str().unwrap_or_default()));
     }
-    let payload = serde_json::json!([collection]);
-    let resp = http
-        .post(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(payload.to_string())
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = resp.status().as_u16();
-    let body = resp.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let v: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| "Couldn't read the created Zotero collection".to_string())?;
-    if let Some(k) = own_key.filter(|_| v["failed"]["0"]["code"].as_u64() == Some(412)) {
-        invalidate_api_cache();
-        return Ok(Collection {
-            key: k.to_string(),
-            name: clean_name.to_string(),
-            parent_collection: parent_key.map(String::from).filter(|p| !p.is_empty()),
-            num_items: 0,
-        });
-    }
-    all_taken(&body)?;
-    let created = &v["successful"]["0"];
-    let ckey = created["key"]
-        .as_str()
-        .or_else(|| created["data"]["key"].as_str())
-        .ok_or_else(|| "Zotero did not return a collection key".to_string())?
-        .to_string();
-    let cname = created["data"]["name"]
-        .as_str()
-        .unwrap_or(clean_name)
-        .to_string();
-    let parent_collection = created["data"]["parentCollection"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map(String::from);
     invalidate_api_cache();
     Ok(Collection {
-        key: ckey,
-        name: cname,
-        parent_collection,
+        key,
+        name: clean_name.to_string(),
+        parent_collection: parent_key.map(str::trim).filter(|p| !p.is_empty()).map(String::from),
         num_items: 0,
     })
 }
@@ -4312,53 +3643,14 @@ pub fn rename_collection(store: &Store, col_key: &str, name: &str) -> Result<Col
     if clean_name.is_empty() {
         return Err("Collection name cannot be empty".into());
     }
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/collections/{col_key}");
-
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(zotero_error(code, &body));
-    }
-    let current: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| "Couldn't read the Zotero collection".to_string())?;
-    let version = current["version"]
-        .as_u64()
-        .or_else(|| current["data"]["version"].as_u64())
-        .unwrap_or(0);
-    let parent_collection = current["data"]["parentCollection"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map(String::from);
-    let num_items = current["meta"]["numItems"].as_u64().unwrap_or(0) as usize;
-
-    let resp = http
-        .patch(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", &key)
-        .header("If-Unmodified-Since-Version", version.to_string())
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(serde_json::json!({ "name": clean_name }).to_string())
-        .send()
-        .map_err(|_| "Couldn't reach Zotero".to_string())?;
-    let pcode = resp.status().as_u16();
-    let pbody = resp.text().unwrap_or_default();
-    if !(200..300).contains(&pcode) {
-        return Err(zotero_error(pcode, &pbody));
-    }
+    let (api, ..) = connect(store)?;
+    let now = zapi::change(&api, &format!("collections/{col_key}"), |c| Ok((c["data"]["name"] != clean_name).then(|| serde_json::json!({ "name": clean_name }))))?;
     invalidate_api_cache();
     Ok(Collection {
         key: col_key.to_string(),
         name: clean_name.to_string(),
-        parent_collection,
-        num_items,
+        parent_collection: now["data"]["parentCollection"].as_str().filter(|s| !s.is_empty()).map(String::from),
+        num_items: now["meta"]["numItems"].as_u64().unwrap_or(0) as usize,
     })
 }
 
@@ -4414,159 +3706,49 @@ pub fn delete_collection(
     if !valid_zotero_key(col_key) {
         return Err("Invalid Zotero collection key".into());
     }
-    let (user_id, key, _) = require_auth(store)?;
-    let http = authed_http()?;
+    let (api, user_id, _) = connect(store)?;
 
     // Discover all recursive sub-collections so we handle nested trees completely.
-    let all_cols = list_collections(store).unwrap_or_default();
+    let all_cols = list_collections(store)?;
     let subtree = collect_collection_subtree_bottom_up(&all_cols, col_key);
 
     let mut deleted_items: Vec<String> = Vec::new();
     if delete_items {
         // Gather every unique top-level item across this collection and all its sub-collections.
-        let mut items_to_trash: HashMap<String, u64> = HashMap::new();
+        let mut keys: HashSet<String> = HashSet::new();
         for ck in &subtree {
-            let mut start = 0usize;
-            for _ in 0..50 {
-                let mut url = reqwest::Url::parse(&format!(
-                    "{ZOTERO_API_BASE}/users/{user_id}/collections/{ck}/items/top"
-                ))
-                .map_err(|_| "Invalid Zotero URL".to_string())?;
-                {
-                    let mut pairs = url.query_pairs_mut();
-                    pairs.append_pair("limit", "100");
-                    pairs.append_pair("start", &start.to_string());
-                    pairs.append_pair("itemType", "-note");
-                }
-                let r = http
-                    .get(url)
-                    .header("Zotero-API-Version", "3")
-                    .header("Zotero-API-Key", &key)
-                    .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-                    .send()
-                    .map_err(|_| "Couldn't reach Zotero".to_string())?;
-                let code = r.status().as_u16();
-                if code == 404 {
-                    break;
-                }
-                let total = r
-                    .headers()
-                    .get("Total-Results")
-                    .and_then(|h| h.to_str().ok())
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(0);
-                let body = read_response_text(r);
-                if !(200..300).contains(&code) {
-                    return Err(zotero_error(code, &body));
-                }
-                let arr: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap_or_default();
-                let count = arr.len();
-                for it in arr {
-                    // Only what the library shows: papers and PDFs without a parent.
-                    if it["data"]["itemType"] == "attachment" && standalone_pdf(&it["data"]).is_none() {
-                        continue;
-                    }
-                    if let Some(ik) = it["key"]
-                        .as_str()
-                        .or_else(|| it["data"]["key"].as_str())
-                        .filter(|k| valid_zotero_key(k))
-                    {
-                        let ver = it["version"]
-                            .as_u64()
-                            .or_else(|| it["data"]["version"].as_u64())
-                            .unwrap_or(0);
-                        items_to_trash.entry(ik.to_string()).or_insert(ver);
-                    }
-                }
-                start += count;
-                if count == 0 || start >= total {
-                    break;
-                }
-            }
-        }
-
-        // Move each unique item to Zotero Trash (preserving all fields so Restore works).
-        for (ik, ver) in items_to_trash {
-            let item_url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{ik}");
-            let patch_once = |v: u64| {
-                http.patch(&item_url)
-                    .header("Zotero-API-Version", "3")
-                    .header("Zotero-API-Key", &key)
-                    .header("If-Unmodified-Since-Version", v.to_string())
-                    .header(reqwest::header::CONTENT_TYPE, "application/json")
-                    .body(serde_json::json!({ "deleted": 1 }).to_string())
-                    .send()
+            let items = match api.list(&format!("collections/{ck}/items/top?itemType=-note")) {
+                Err(PushError::Gone) => continue,
+                items => items?.items,
             };
-            let resp = patch_once(ver).map_err(|_| "Couldn't reach Zotero".to_string())?;
-            let pcode = resp.status().as_u16();
-            if pcode == 404 {
-                continue;
-            }
-            if pcode == 412 {
-                // Retry once with the latest item version on version mismatch.
-                if let Ok(latest) = fetch_item_version(&http, &user_id, &key, &ik) {
-                    let retry =
-                        patch_once(latest).map_err(|_| "Couldn't reach Zotero".to_string())?;
-                    let rcode = retry.status().as_u16();
-                    let rbody = retry.text().unwrap_or_default();
-                    if !(200..300).contains(&rcode) && rcode != 404 {
-                        return Err(zotero_error(rcode, &rbody));
-                    }
-                }
-            } else if !(200..300).contains(&pcode) {
-                let pbody = resp.text().unwrap_or_default();
-                return Err(zotero_error(pcode, &pbody));
-            }
-            let doc_id = format!("zotero-{}", ik.to_ascii_lowercase());
+            // Only what the library shows: papers and PDFs without a parent.
+            let shown = items.iter().filter(|it| it["data"]["itemType"] != "attachment" || standalone_pdf(&it["data"]).is_some());
+            keys.extend(shown.filter_map(|it| it["key"].as_str().filter(|k| valid_zotero_key(k)).map(String::from)));
+        }
+        // To the trash, where they can be restored from.
+        let done = trash(&api, &Vec::from_iter(keys));
+        invalidate_api_cache();
+        let (gone, refused) = done?;
+        prune_disk_index(store, &user_id, &gone);
+        for k in gone {
+            let doc_id = format!("zotero-{}", k.to_ascii_lowercase());
             let _ = library.remove(&doc_id);
             deleted_items.push(doc_id);
+        }
+        // The collection stays while papers that should have gone are left in it.
+        if let Some(e) = refused {
+            return Err(e);
         }
     }
 
     // Delete collections bottom-up so every sub-collection is removed cleanly.
-    let mut deleted_collections = Vec::new();
     for ck in &subtree {
-        let url = format!("{ZOTERO_API_BASE}/users/{user_id}/collections/{ck}");
-        let r = http
-            .get(&url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let code = r.status().as_u16();
-        if code == 404 {
-            deleted_collections.push(ck.clone());
-            continue;
-        }
-        let body = r.text().unwrap_or_default();
-        if !(200..300).contains(&code) {
-            return Err(zotero_error(code, &body));
-        }
-        let current: serde_json::Value = serde_json::from_str(&body)
-            .map_err(|_| "Couldn't read the Zotero collection".to_string())?;
-        let version = current["version"]
-            .as_u64()
-            .or_else(|| current["data"]["version"].as_u64())
-            .unwrap_or(0);
-
-        let resp = http
-            .delete(&url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &key)
-            .header("If-Unmodified-Since-Version", version.to_string())
-            .send()
-            .map_err(|_| "Couldn't reach Zotero".to_string())?;
-        let dcode = resp.status().as_u16();
-        let dbody = resp.text().unwrap_or_default();
-        if !(200..300).contains(&dcode) && dcode != 404 {
-            return Err(zotero_error(dcode, &dbody));
-        }
-        deleted_collections.push(ck.clone());
+        let done = api.erase(&format!("collections/{ck}"));
+        invalidate_api_cache();
+        done?;
     }
-
-    invalidate_api_cache();
     Ok(DeleteCollectionResult {
-        deleted_collections,
+        deleted_collections: subtree,
         deleted_items,
     })
 }
@@ -4647,6 +3829,7 @@ pub fn open_pdf_first(
         collection_keys: Vec::new(),
         library_version: None,
         last_synced_at: None,
+        synced: None,
     };
     library.set_zotero_link(&doc.id, &link).ok()?;
     Some(ImportResult { meta, link, annotations_pulled: 0, used_local_pdf: local })
@@ -4754,7 +3937,7 @@ pub fn import_item_with_progress(
     }
     let (user_id, key, settings) = require_auth(store)?;
     let webdav_pass = store.webdav_password();
-    let http = authed_http()?;
+    let api = Api::new(authed_http()?, &api_base(), &user_id, &key);
 
     on_stage("downloading");
     // A paper read before stays with the PDF its annotations are on: an item can have several.
@@ -4779,10 +3962,8 @@ pub fn import_item_with_progress(
     let (doc_res, mut raw_ann_res) = std::thread::scope(|scope| {
         let ann_handle = initial_att.as_deref().and_then(|att_key| {
             if valid_zotero_key(att_key) {
-                let http_c = http.clone();
-                let uid = user_id.as_str();
-                let api_key = key.as_str();
-                Some(scope.spawn(move || fetch_remote_annotations_raw(&http_c, uid, api_key, att_key)))
+                let api = &api;
+                Some(scope.spawn(move || remote_marks(api, att_key)))
             } else {
                 None
             }
@@ -4857,7 +4038,7 @@ pub fn import_item_with_progress(
         //    attachments, `linked_file` local PDFs, and `linked_url` PDFs).
         if doc_ok.is_none() {
             if let Ok(candidates) =
-                find_pdf_attachments(&http, &user_id, &key, item_key, &settings.local_dir)
+                find_pdf_attachments(&api, item_key, &settings.local_dir, None).map(|found| found.unwrap_or_default().0)
             {
                 for cand in candidates {
                     if let Some(ref u) = cand.url {
@@ -4981,7 +4162,7 @@ pub fn import_item_with_progress(
     if active_att_key != initial_att {
         if let Some(ref ak) = active_att_key {
             if valid_zotero_key(ak) {
-                raw_ann_res = Some(fetch_remote_annotations_raw(&http, &user_id, &key, ak));
+                raw_ann_res = Some(remote_marks(&api, ak));
             }
         }
     }
@@ -4994,13 +4175,14 @@ pub fn import_item_with_progress(
         collection_keys: Vec::new(),
         library_version: None,
         last_synced_at: None,
+        synced: None,
     };
 
     // Map the already-fetched Zotero annotations against the PDF coordinate map.
     let mut annotations_pulled = 0usize;
-    if let Some(Ok((raw_items, lib_ver))) = raw_ann_res {
+    if let Some(Ok(listed)) = raw_ann_res {
         on_stage("annotations");
-        let remote: Vec<Annotation> = raw_items
+        let remote: Vec<Annotation> = listed.items
             .iter()
             .filter_map(|item| annotations::from_zotero_item(item, pdf_map_opt.as_ref()))
             .collect();
@@ -5016,7 +4198,7 @@ pub fn import_item_with_progress(
                 pulled
             })
             .unwrap_or_default();
-        zlink.library_version = lib_ver;
+        zlink.library_version = listed.version;
         zlink.last_synced_at = Some(annotations::now_unix());
     }
     library.set_zotero_link(&doc.id, &zlink)?;
@@ -5114,219 +4296,11 @@ fn api_base() -> String {
     ZOTERO_API_BASE.to_string()
 }
 
-fn fetch_remote_annotations_raw(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    attachment_key: &str,
-) -> Result<(Vec<serde_json::Value>, Option<u64>), String> {
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    let mut lib_version = None;
-    for _ in 0..20 {
-        let url = format!("{}/users/{user_id}/items/{attachment_key}/children?itemType=annotation&limit=100&start={start}", api_base());
-        let r = http
-            .get(&url)
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", key)
-            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
-            .send()
-            .map_err(|_| "Couldn't fetch annotations from Zotero".to_string())?;
-        let code = r.status().as_u16();
-        if let Some(v) = r
-            .headers()
-            .get("Last-Modified-Version")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-        {
-            lib_version = Some(v);
-        }
-        let total = r
-            .headers()
-            .get("Total-Results")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or(0);
-        let body = read_response_text(r);
-        if !(200..300).contains(&code) {
-            return Err(zotero_error(code, &body));
-        }
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&body)
-            .map_err(|_| "Couldn't read Zotero annotations".to_string())?;
-        let count = arr.len();
-        out.extend(arr);
-        start += count;
-        if count == 0 || start >= total {
-            break;
-        }
-    }
-    Ok((out, lib_version))
-}
-
-fn fetch_remote_annotations(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    attachment_key: &str,
-    pdf_map: Option<&crate::pdfmap::PdfMap>,
-) -> Result<(Vec<Annotation>, Option<u64>), String> {
-    let (raw, lib_version) = fetch_remote_annotations_raw(http, user_id, key, attachment_key)?;
-    let out = raw
-        .iter()
-        .filter_map(|item| annotations::from_zotero_item(item, pdf_map))
-        .collect();
-    Ok((out, lib_version))
-}
-
-/// Why one annotation could not be written to Zotero.
-#[derive(Debug, PartialEq)]
-enum PushError {
-    /// It no longer exists there.
-    Gone,
-    /// This new annotation is there already: the reply to an earlier upload got lost.
-    AlreadySent,
-    /// Zotero refused this one; the others can still go through.
-    Refused(String),
-    /// Offline, signed out or rate limited: nothing else will go through now either.
-    Stop(String),
-}
-
-fn push_error(code: u16, body: &str) -> PushError {
-    let msg = zotero_error(code, body);
-    match code {
-        404 => PushError::Gone,
-        400 | 412 | 413 | 422 | 428 => PushError::Refused(msg),
-        _ => PushError::Stop(msg),
-    }
-}
-
-fn push_create(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    attachment_key: &str,
-    ann: &Annotation,
-) -> Result<(String, u64), PushError> {
-    let mut item = annotations::to_zotero_create_payload(ann, attachment_key);
-    // The same annotation always asks for the same key: if a reply got lost after Zotero saved it, the retry is
-    // refused instead of making a second copy, and the pull pairs them up.
-    item["key"] = annotations::upload_key(&ann.id).into();
-    item["version"] = 0.into();
-    let payload = serde_json::Value::Array(vec![item]);
-    let url = format!("{}/users/{user_id}/items", api_base());
-    let r = http
-        .post(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(payload.to_string())
-        .send()
-        .map_err(|_| PushError::Stop("Couldn't push the annotation to Zotero".into()))?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(match push_error(code, &body) {
-            // The parent PDF is what's missing here, not the annotation.
-            PushError::Gone => PushError::Refused(zotero_error(code, &body)),
-            e => e,
-        });
-    }
-    let v: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| PushError::Stop("Couldn't read Zotero's write response".into()))?;
-    if v["failed"]["0"]["code"].as_u64() == Some(412) {
-        return Err(PushError::AlreadySent);
-    }
-    let created = &v["successful"]["0"];
-    if let Some(zk) = created["key"].as_str() {
-        let ver = created["version"]
-            .as_u64()
-            .or_else(|| created["data"]["version"].as_u64())
-            .unwrap_or(1);
-        return Ok((zk.to_string(), ver));
-    }
-    let msg = v["failed"]["0"]["message"]
-        .as_str()
-        .unwrap_or("Zotero rejected the new annotation");
-    Err(PushError::Refused(format!("Couldn't save annotation to Zotero: {msg}")))
-}
-
-fn fetch_item_version(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    item_key: &str,
-) -> Result<u64, PushError> {
-    let url = format!("{}/users/{user_id}/items/{item_key}", api_base());
-    let r = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .send()
-        .map_err(|_| PushError::Stop("Couldn't check the Zotero item version".into()))?;
-    let code = r.status().as_u16();
-    let body = r.text().unwrap_or_default();
-    if !(200..300).contains(&code) {
-        return Err(push_error(code, &body));
-    }
-    let v: serde_json::Value = serde_json::from_str(&body)
-        .map_err(|_| PushError::Stop("Couldn't read Zotero item version".into()))?;
-    v["version"]
-        .as_u64()
-        .or_else(|| v["data"]["version"].as_u64())
-        .ok_or_else(|| PushError::Refused("Missing version on Zotero item".into()))
-}
-
-/// Sends a PATCH (`Some(body)`) or DELETE for one annotation; when Zotero has a newer version of
-/// it, retries once on top of that one. Returns the new version.
-fn push_change(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
-    zotero_key: &str,
-    version: u64,
-    patch: Option<&str>,
-) -> Result<u64, PushError> {
-    let url = format!("{}/users/{user_id}/items/{zotero_key}", api_base());
-    let mut ver = version;
-    for attempt in 0..2 {
-        let req = match patch {
-            Some(body) => http
-                .patch(&url)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body.to_string()),
-            None => http.delete(&url),
-        };
-        let r = req
-            .header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", key)
-            .header("If-Unmodified-Since-Version", ver.to_string())
-            .send()
-            .map_err(|_| {
-                PushError::Stop(
-                    if patch.is_some() {
-                        "Couldn't update the annotation in Zotero"
-                    } else {
-                        "Couldn't delete the annotation in Zotero"
-                    }
-                    .into(),
-                )
-            })?;
-        let code = r.status().as_u16();
-        let new_ver = r
-            .headers()
-            .get("Last-Modified-Version")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok());
-        if (200..300).contains(&code) {
-            return Ok(new_ver.unwrap_or(ver + 1));
-        }
-        if code == 412 && attempt == 0 {
-            ver = fetch_item_version(http, user_id, key, zotero_key)?;
-            continue;
-        }
-        return Err(push_error(code, &r.text().unwrap_or_default()));
-    }
-    Err(PushError::Refused("Zotero sync conflict".into()))
+/// All annotations on a PDF, as Zotero has them.
+fn remote_marks(api: &Api, attachment_key: &str) -> Result<zapi::Listing, PushError> {
+    let mut listed = api.list(&format!("items/{attachment_key}/children?itemType=annotation"))?;
+    listed.items.retain(|it| !in_trash(it));
+    Ok(listed)
 }
 
 /// Fetches the official Zotero Web API v3 BibTeX export for one Zotero item.
@@ -5334,20 +4308,8 @@ pub fn fetch_item_bibtex(store: &Store, item_key: &str) -> Option<String> {
     if !valid_zotero_key(item_key) {
         return None;
     }
-    let (user_id, key, _) = require_auth(store).ok()?;
-    let http = authed_http().ok()?;
-    let url = format!("{ZOTERO_API_BASE}/users/{user_id}/items/{item_key}?format=bibtex");
-    let resp = http
-        .get(&url)
-        .header("Zotero-API-Version", "3")
-        .header("Zotero-API-Key", key)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let text = resp.text().ok()?;
+    let (api, ..) = connect(store).ok()?;
+    let text = api.ask(api.get(&format!("items/{item_key}?format=bibtex")).timeout(Duration::from_secs(10))).ok()?.body;
     let trimmed = text.trim();
     (trimmed.starts_with('@') && trimmed.contains('{')).then(|| trimmed.to_string())
 }
@@ -5384,6 +4346,8 @@ fn after_push(all: &mut Vec<Annotation>, sent: &Annotation, zotero_key: &str, ve
     done.zotero_version = Some(version);
     done.parent_attachment = Some(attachment_key.to_string());
     done.moved = false;
+    done.base = None;
+    done.problem = None;
     match all.iter_mut().find(|a| a.is(&sent.id)) {
         Some(now) => {
             let deleted = now.sync_state == SyncState::PendingDelete;
@@ -5408,6 +4372,7 @@ fn after_push(all: &mut Vec<Annotation>, sent: &Annotation, zotero_key: &str, ve
             done.comment = now.comment.clone();
             done.tags = now.tags.clone();
             done.date_modified = now.date_modified.clone();
+            done.base = (done.sync_state != SyncState::Synced).then(|| annotations::Content::of(sent));
             *now = done;
         }
         // Deleted here before it had a Zotero key: the copy just made there has to go too.
@@ -5422,9 +4387,7 @@ fn after_push(all: &mut Vec<Annotation>, sent: &Annotation, zotero_key: &str, ve
 /// have several (merging duplicates keeps each one's), and the link can name something that is no
 /// PDF of the item. A linked PDF that anything is marked on stays.
 fn better_attachment(
-    http: &reqwest::blocking::Client,
-    user_id: &str,
-    key: &str,
+    api: &Api,
     pdfs: &[PdfAttachmentCandidate],
     linked: &str,
     local: &[Annotation],
@@ -5440,7 +4403,7 @@ fn better_attachment(
     }
     let mut best: Option<(usize, &PdfAttachmentCandidate)> = None;
     for pdf in pdfs {
-        let n = fetch_remote_annotations_raw(http, user_id, key, &pdf.key).ok()?.0.len();
+        let n = remote_marks(api, &pdf.key).ok()?.items.len();
         if listed && n > 0 && pdf.key == linked {
             return None;
         }
@@ -5498,12 +4461,267 @@ fn switch_attachment(
     Some(!same)
 }
 
+/// What came of sending the annotations of a paper.
+#[derive(Default)]
+struct Sent {
+    pushed: usize,
+    deleted: usize,
+    unplaced: usize,
+    failed: usize,
+    restored: usize,
+    error: Option<String>,
+    /// Ids of new ones that Zotero has already, from an earlier upload whose reply got lost.
+    there_already: Vec<String>,
+    /// Zotero's keys of what was written, and the newest version that made.
+    written: HashSet<String>,
+    version: u64,
+}
+
+/// Why an annotation can't be sent, shown to the reader.
+const NOT_IN_PDF: &str = "Its text couldn't be found in the PDF";
+
+/// A paper whose annotations are being sent.
+struct Marks<'a> {
+    library: &'a Library,
+    api: &'a Api,
+    doc_id: &'a str,
+    /// The PDF that new ones belong to.
+    attachment: &'a str,
+    map: Option<&'a pdfmap::PdfMap>,
+    sent: Sent,
+}
+
+impl Marks<'_> {
+    fn in_state(&self, state: fn(&Annotation) -> bool) -> Vec<Annotation> {
+        self.library.annotations(self.doc_id).into_iter().filter(state).collect()
+    }
+
+    /// Notes why one can't be sent. It stays here as it is.
+    fn refused(&mut self, id: &str, why: String) -> Result<(), String> {
+        self.sent.failed += 1;
+        self.library.update_annotations(self.doc_id, |all| {
+            if let Some(a) = all.iter_mut().find(|a| a.is(id)) {
+                a.problem = Some(why.clone());
+            }
+        })?;
+        self.sent.error.get_or_insert(why);
+        Ok(())
+    }
+
+    /// What Zotero has of these by now, by key.
+    fn there(&self, keys: &[String]) -> Result<HashMap<String, Annotation>, PushError> {
+        let found = self.api.items(keys)?;
+        Ok(found.iter().filter_map(|it| annotations::from_zotero_item(it, self.map)).filter_map(|a| Some((a.zotero_key.clone()?, a))).collect())
+    }
+
+    /// Deletes what was deleted here. One that was worked on in Zotero since is not what was thrown away: it comes back.
+    fn delete(&mut self) -> Result<(), String> {
+        let gone: Vec<Annotation> = self.in_state(|a| a.sync_state == SyncState::PendingDelete);
+        let forget = |sent: &mut Sent, ids: &[String]| {
+            sent.deleted += ids.len();
+            self.library.update_annotations(self.doc_id, |all| all.retain(|a| a.sync_state != SyncState::PendingDelete || !ids.contains(&a.id)))
+        };
+        // Without a key it may still be there: its upload went out, and the reply got lost.
+        let key = |a: &Annotation| a.zotero_key.clone().unwrap_or_else(|| annotations::upload_key(&a.id));
+        if let [one] = &gone[..] {
+            match self.api.delete(&format!("items/{}", key(one)), one.zotero_version.unwrap_or(0)) {
+                Ok(()) | Err(PushError::Gone) => return forget(&mut self.sent, &[one.id.clone()]),
+                Err(PushError::AlreadySent) => {}
+                Err(PushError::Refused(why)) => return self.refused(&one.id, why),
+                Err(e) => return Err(e.message()),
+            }
+        }
+        for some in gone.chunks(BATCH) {
+            let mut left: Vec<&Annotation> = some.iter().collect();
+            for round in 0..5 {
+                let keys: Vec<String> = left.iter().map(|a| key(a)).collect();
+                let listed = self.api.ask(self.api.get(&format!("items?limit={BATCH}&itemKey={}", keys.join(","))))?;
+                let there: HashMap<String, Annotation> = (listed.json()?.as_array().into_iter().flatten())
+                    .filter(|it| !in_trash(it))
+                    .filter_map(|it| annotations::from_zotero_item(it, self.map))
+                    .filter_map(|a| Some((a.zotero_key.clone()?, a)))
+                    .collect();
+                let (mut back, mut go): (Vec<Annotation>, Vec<&Annotation>) = (Vec::new(), Vec::new());
+                for a in left {
+                    match there.get(&key(a)) {
+                        Some(now) if a.base.as_ref().is_some_and(|b| !b.still(now)) => back.push(now.clone()),
+                        _ => go.push(a),
+                    }
+                }
+                if !back.is_empty() {
+                    self.sent.restored += back.len();
+                    self.library.update_annotations(self.doc_id, |all| {
+                        for now in back {
+                            if let Some(a) = all.iter_mut().find(|a| a.zotero_key == now.zotero_key) {
+                                *a = Annotation { id: a.id.clone(), local_id: a.local_id.clone(), anchor: a.anchor.clone(), ..now };
+                            }
+                        }
+                    })?;
+                }
+                left = go;
+                let keys: Vec<String> = left.iter().map(|a| key(a)).filter(|k| there.contains_key(k)).collect();
+                let done = if keys.is_empty() { Ok(()) } else { self.api.delete(&format!("items?itemKey={}", keys.join(",")), listed.version.unwrap_or(0)) };
+                match done {
+                    Ok(()) | Err(PushError::Gone) => {
+                        forget(&mut self.sent, &left.iter().map(|a| a.id.clone()).collect::<Vec<_>>())?;
+                        break;
+                    }
+                    // Something in the library changed since they were read.
+                    Err(PushError::AlreadySent) if round < 4 => {}
+                    Err(PushError::Refused(why)) => {
+                        for a in &left {
+                            self.refused(&a.id, why.clone())?;
+                        }
+                        break;
+                    }
+                    Err(e) => return Err(e.message()),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends what was changed here, and only that. What was changed there too is put together first.
+    fn update(&mut self) -> Result<(), String> {
+        let mut todo = self.in_state(|a| a.sync_state == SyncState::PendingUpdate && a.zotero_key.is_some());
+        for round in 0..5 {
+            let mut again: Vec<String> = Vec::new();
+            for some in todo.chunks(BATCH) {
+                let (mut asked, mut items) = (Vec::new(), Vec::new());
+                for a in some {
+                    let mut patch = annotations::to_zotero_patch_payload(a);
+                    if patch.is_empty() {
+                        // Changed, and changed back.
+                        self.library.update_annotations(self.doc_id, |all| {
+                            if let Some(now) = all.iter_mut().find(|x| *x == a) {
+                                now.sync_state = SyncState::Synced;
+                                now.base = None;
+                            }
+                        })?;
+                        continue;
+                    }
+                    patch.insert("key".into(), a.zotero_key.as_deref().unwrap_or_default().into());
+                    patch.insert("version".into(), a.zotero_version.unwrap_or(0).into());
+                    asked.push(a);
+                    items.push(patch.into());
+                }
+                let mut differs = Vec::new();
+                let mut refused = Vec::new();
+                let done = self.api.update(&items)?;
+                self.library.update_annotations(self.doc_id, |all| {
+                    for (a, done) in asked.into_iter().zip(done) {
+                        let key = a.zotero_key.clone().unwrap_or_default();
+                        match done {
+                            Ok(version) => {
+                                after_push(all, a, &key, version, a.parent_attachment.as_deref().unwrap_or(self.attachment));
+                                self.sent.pushed += 1;
+                                self.sent.version = self.sent.version.max(version);
+                                self.sent.written.insert(key);
+                            }
+                            Err(PushError::Refused(why)) => refused.push((a.id.clone(), why)),
+                            Err(_) => differs.push(key),
+                        }
+                    }
+                })?;
+                for (id, why) in refused {
+                    self.refused(&id, why)?;
+                }
+                if differs.is_empty() {
+                    continue;
+                }
+                let there = self.there(&differs)?;
+                self.library.update_annotations(self.doc_id, |all| {
+                    for a in all.iter_mut().filter(|a| a.sync_state == SyncState::PendingUpdate) {
+                        let Some(key) = a.zotero_key.clone().filter(|k| differs.contains(k)) else { continue };
+                        match there.get(&key) {
+                            Some(now) => annotations::rebase(a, now),
+                            // Deleted in Zotero but edited here since: keep the edit, as a new annotation.
+                            None => a.detach(),
+                        }
+                    }
+                })?;
+                again.extend(differs);
+            }
+            todo = self.in_state(|a| a.sync_state == SyncState::PendingUpdate && a.zotero_key.is_some());
+            todo.retain(|a| a.zotero_key.as_ref().is_some_and(|k| again.contains(k)));
+            if todo.is_empty() || round == 4 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn create(&mut self, doc: Option<&model::Doc>) -> Result<(), String> {
+        let mut new = self.in_state(|a| a.zotero_key.is_none() && matches!(a.sync_state, SyncState::PendingCreate | SyncState::Local | SyncState::PendingUpdate));
+        let mut placed = Vec::new();
+        for mut a in new.drain(..) {
+            let source = annotations::source_sentence(doc, &a);
+            if annotations::ensure_position(&mut a, self.map, source.as_deref()) {
+                placed.push(a);
+                continue;
+            }
+            self.sent.unplaced += 1;
+            self.library.update_annotations(self.doc_id, |all| {
+                if let Some(now) = all.iter_mut().find(|x| x.is(&a.id)) {
+                    now.problem = Some(NOT_IN_PDF.into());
+                }
+            })?;
+        }
+        for some in placed.chunks(BATCH) {
+            self.library.update_annotations(self.doc_id, |all| {
+                for a in some {
+                    if let Some(now) = all.iter_mut().find(|x| x.is(&a.id)) {
+                        now.base.get_or_insert_with(|| annotations::Content::of(a));
+                    }
+                }
+            })?;
+            let items: Vec<serde_json::Value> = some
+                .iter()
+                .map(|a| {
+                    let mut item = annotations::to_zotero_create_payload(a, self.attachment);
+                    // The same annotation always asks for the same key: if a reply got lost after Zotero saved it, the
+                    // retry is refused instead of making a second copy, and the pull pairs them up.
+                    item["key"] = annotations::upload_key(&a.id).into();
+                    item["version"] = 0.into();
+                    item
+                })
+                .collect();
+            let mut refused = Vec::new();
+            let mut stopped = None;
+            let done = self.api.write(&items)?;
+            self.library.update_annotations(self.doc_id, |all| {
+                for (a, done) in some.iter().zip(done) {
+                    match done {
+                        Ok((key, version)) => {
+                            after_push(all, a, &key, version, self.attachment);
+                            self.sent.pushed += 1;
+                            self.sent.version = self.sent.version.max(version);
+                            self.sent.written.insert(key);
+                        }
+                        Err(PushError::AlreadySent) => self.sent.there_already.push(a.id.clone()),
+                        Err(e @ PushError::Stop(_)) => stopped = Some(e.message()),
+                        Err(e) => refused.push((a.id.clone(), format!("Couldn't save annotation to Zotero: {}", e.message()))),
+                    }
+                }
+            })?;
+            for (id, why) in refused {
+                self.refused(&id, why)?;
+            }
+            if let Some(e) = stopped {
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Runs a full bidirectional annotation sync for one Zotero-linked paper:
 /// 1. Pushes local deletes, creates, and updates to Zotero Web API v3, saving each as it succeeds.
 /// 2. Pulls remote annotations from Zotero, from every PDF of the item, and merges them into
 ///    `<doc_id>.annotations.json`.
 ///
-/// One annotation Zotero refuses doesn't hold up the others; it is reported in the summary.
+/// One annotation Zotero refuses doesn't hold up the others; it is reported in the summary. When nothing changed on
+/// either side since the last time, one short answer from Zotero is all it takes.
 pub fn sync_paper_annotations(
     library: &Library,
     store: &Store,
@@ -5511,7 +4729,7 @@ pub fn sync_paper_annotations(
 ) -> Result<SyncSummary, String> {
     let lock = sync_lock(doc_id);
     let _running = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let (user_id, key, _) = require_auth(store)?;
+    let (user_id, key, settings) = require_auth(store)?;
     let mut link = library
         .zotero_link(doc_id)
         .ok_or_else(|| "This paper is not linked to a Zotero item".to_string())?;
@@ -5521,15 +4739,26 @@ pub fn sync_paper_annotations(
     if !valid_zotero_key(&link.attachment_key) {
         return Err("This Zotero paper has no PDF attachment to sync annotations with".into());
     }
-    let http = authed_http()?;
+    let api = Api::new(authed_http()?, &api_base(), &user_id, &key);
     let marks = library.annotations(doc_id);
-    // Nothing when Zotero can't say; then the PDFs known so far are asked.
-    let pdfs: Vec<PdfAttachmentCandidate> = find_pdf_attachments(&http, &user_id, &key, &link.item_key, &store.settings().local_dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|p| p.link_mode != "linked_url")
-        .collect();
-    let pdf_changed = better_attachment(&http, &user_id, &key, &pdfs, &link.attachment_key, &marks)
+    let settled = marks.iter().all(|a| a.sync_state == SyncState::Synced) && link.synced == Some(marks.len()) && (marks.is_empty() || !library.has_old_pdf_map(doc_id));
+    let known = link.library_version.filter(|_| settled);
+    let found = find_pdf_attachments(&api, &link.item_key, &settings.local_dir, known).map_err(|e| match e {
+        PushError::Gone => {
+            // What was made on it stays here, and doesn't ask again and again.
+            let _ = library.update_annotations(doc_id, |all| all.iter_mut().filter(|a| a.waits()).for_each(|a| a.problem = Some(PAPER_GONE.into())));
+            PAPER_GONE.to_string()
+        }
+        e => e.message(),
+    })?;
+    let Some((pdfs, pdfs_version)) = found else {
+        let synced_at = annotations::now_unix();
+        link.last_synced_at = Some(synced_at);
+        library.set_zotero_link(doc_id, &link)?;
+        return Ok(SyncSummary { annotations: marks, synced_at, ..Default::default() });
+    };
+    let pdfs: Vec<PdfAttachmentCandidate> = pdfs.into_iter().filter(|p| p.link_mode != "linked_url").collect();
+    let pdf_changed = better_attachment(&api, &pdfs, &link.attachment_key, &marks)
         .and_then(|to| switch_attachment(library, store, &user_id, &key, doc_id, &mut link, &to))
         .unwrap_or(false);
     let att = link.attachment_key.clone();
@@ -5547,13 +4776,6 @@ pub fn sync_paper_annotations(
 
     let snapshot_parents: Vec<String> = snapshot.iter().filter(|a| elsewhere(a)).filter_map(|a| a.parent_attachment.clone()).collect();
 
-    let (mut pushed, mut deleted, mut unplaced, mut failed) = (0usize, 0usize, 0usize, 0usize);
-    let mut error: Option<String> = None;
-    let mut refused = |msg: String| {
-        failed += 1;
-        error.get_or_insert(msg);
-    };
-
     // Marks an earlier version put at the top of page 1 because it couldn't find their text.
     if let Some(map) = &pdf_map {
         for ann in snapshot.iter_mut().filter(|a| !elsewhere(a)) {
@@ -5567,6 +4789,9 @@ pub fn sync_paper_annotations(
                         a.sort_index = fixed.sort_index;
                         a.context_hint = fixed.context_hint;
                         a.moved = true;
+                        if a.sync_state == SyncState::Synced {
+                            a.base = fixed.base;
+                        }
                         a.sync_state = SyncState::PendingUpdate;
                     }
                 })?;
@@ -5574,60 +4799,13 @@ pub fn sync_paper_annotations(
         }
     }
 
-    let mut there_already: Vec<String> = Vec::new();
-    for mut ann in snapshot {
-        match (ann.sync_state, ann.zotero_key.clone()) {
-            (SyncState::Synced, _) => {}
-            (SyncState::PendingDelete, zk) => {
-                // Without a key it may still be there: its upload went out, and the reply got lost.
-                if let Some(zk) = zk.or_else(|| Some(annotations::upload_key(&ann.id))) {
-                    match push_change(&http, &user_id, &key, &zk, ann.zotero_version.unwrap_or(0), None) {
-                        Ok(_) | Err(PushError::Gone | PushError::AlreadySent) => deleted += 1,
-                        Err(PushError::Refused(msg)) => {
-                            refused(msg);
-                            continue;
-                        }
-                        Err(PushError::Stop(msg)) => return Err(msg),
-                    }
-                }
-                library.update_annotations(doc_id, |all| all.retain(|a| a.id != ann.id))?;
-            }
-            (SyncState::PendingUpdate, Some(zk)) => {
-                let patch = annotations::to_zotero_patch_payload(&ann).to_string();
-                match push_change(&http, &user_id, &key, &zk, ann.zotero_version.unwrap_or(0), Some(&patch)) {
-                    Ok(ver) => {
-                        let on = ann.parent_attachment.as_deref().unwrap_or(&att);
-                        library.update_annotations(doc_id, |all| after_push(all, &ann, &zk, ver, on))?;
-                        pushed += 1;
-                    }
-                    // Deleted in Zotero but edited here since: keep the edit, as a new annotation.
-                    Err(PushError::Gone | PushError::AlreadySent) => library.update_annotations(doc_id, |all| {
-                        if let Some(a) = all.iter_mut().find(|a| a.id == ann.id && a.sync_state != SyncState::PendingDelete) {
-                            a.detach();
-                        }
-                    })?,
-                    Err(PushError::Refused(msg)) => refused(msg),
-                    Err(PushError::Stop(msg)) => return Err(msg),
-                }
-            }
-            (SyncState::PendingCreate | SyncState::Local | SyncState::PendingUpdate, _) => {
-                let source = annotations::source_sentence(doc.as_deref(), &ann);
-                if !annotations::ensure_position(&mut ann, pdf_map.as_deref(), source.as_deref()) {
-                    unplaced += 1;
-                    continue;
-                }
-                match push_create(&http, &user_id, &key, &att, &ann) {
-                    Ok((zk, ver)) => {
-                        library.update_annotations(doc_id, |all| after_push(all, &ann, &zk, ver, &att))?;
-                        pushed += 1;
-                    }
-                    Err(PushError::Gone | PushError::AlreadySent) => there_already.push(ann.id.clone()),
-                    Err(PushError::Refused(msg)) => refused(msg),
-                    Err(PushError::Stop(msg)) => return Err(msg),
-                }
-            }
-        }
-    }
+    // Everything is tried: what stood in the way of one the last time may be gone.
+    library.update_annotations(doc_id, |all| all.iter_mut().for_each(|a| a.problem = None))?;
+    let mut to_send = Marks { library, api: &api, doc_id, attachment: &att, map: pdf_map.as_deref(), sent: Sent::default() };
+    to_send.delete()?;
+    to_send.update()?;
+    to_send.create(doc.as_deref())?;
+    let sent = to_send.sent;
 
     // Pull remote annotations and merge them into the list as it is by now.
     let mut sources = vec![att.clone()];
@@ -5640,47 +4818,82 @@ pub fn sync_paper_annotations(
     let removed = !pdfs.is_empty() && pdfs.iter().all(|p| p.key != att);
     let mut asked = std::collections::HashSet::new();
     sources.retain(|k| valid_zotero_key(k) && asked.insert(k.clone()));
-    let (mut remote, mut lib_ver) = (Vec::new(), None);
-    for source in &sources {
-        let own = *source == att;
-        let (mut found, ver) = match fetch_remote_annotations(&http, &user_id, &key, source, pdf_map.as_deref().filter(|_| own)) {
-            // What it had stays until another PDF takes its place.
-            Err(_) if own && removed => {
-                let kept = |a: &Annotation| a.sync_state == SyncState::Synced && a.parent_attachment.as_ref().is_none_or(|p| *p == att);
-                (library.annotations(doc_id).into_iter().filter(kept).collect(), None)
+    let parsed = |items: &[serde_json::Value]| -> Vec<Annotation> {
+        let of = |it: &serde_json::Value| {
+            let own = it["data"]["parentItem"].as_str().is_none_or(|p| p == att);
+            let mut a = annotations::from_zotero_item(it, pdf_map.as_deref().filter(|_| own))?;
+            if let Some(map) = pdf_map.as_ref().filter(|_| !own) {
+                annotations::place_on(&mut a, map);
             }
-            found => found?,
+            Some(a)
         };
-        if let Some(map) = pdf_map.as_ref().filter(|_| !own) {
-            found.iter_mut().for_each(|a| annotations::place_on(a, map));
+        items.iter().filter_map(of).collect()
+    };
+    // The oldest state that any of it was read in: what changed since is asked for the next time.
+    let mut version = pdfs_version;
+    let mut remote = Vec::new();
+    for source in &sources {
+        match remote_marks(&api, source) {
+            Ok(listed) => {
+                remote.append(&mut parsed(&listed.items));
+                version = version.zip(listed.version).map(|(a, b)| a.min(b));
+            }
+            // What it had stays until another PDF takes its place.
+            Err(PushError::Gone) if *source == att && removed => {
+                let kept = |a: &Annotation| a.sync_state == SyncState::Synced && a.parent_attachment.as_ref().is_none_or(|p| *p == att);
+                remote.extend(library.annotations(doc_id).into_iter().filter(kept));
+            }
+            Err(PushError::Gone) if *source != att => {}
+            Err(e) => return Err(e.message()),
         }
-        remote.append(&mut found);
-        lib_ver = lib_ver.max(ver);
+    }
+    // Zotero may answer from a copy that is a moment behind. What was just written is there, whatever the list says.
+    let stale = version.is_some_and(|v| v < sent.version);
+    // One that is not listed is looked for by itself before it counts as deleted.
+    let missing: Vec<String> = {
+        let listed: HashSet<&str> = remote.iter().filter_map(|a| a.zotero_key.as_deref()).collect();
+        let known = library.annotations(doc_id);
+        known.iter().filter(|a| a.sync_state == SyncState::Synced).filter_map(|a| a.zotero_key.clone()).filter(|k| !listed.contains(k.as_str()) && !sent.written.contains(k)).collect()
+    };
+    if !missing.is_empty() {
+        let found = api.items(&missing)?;
+        remote.extend(parsed(&found).into_iter().filter(|a| a.parent_attachment.as_ref().is_none_or(|p| sources.contains(p))));
     }
     let (mut annotations, pulled, remote_deleted) = library.update_annotations(doc_id, |all| {
-        let (merged, pulled, gone) = annotations::merge_remote(std::mem::take(all), remote);
+        let (own, rest): (Vec<_>, Vec<_>) = std::mem::take(all).into_iter().partition(|a| {
+            let Some(k) = a.zotero_key.as_ref().filter(|k| sent.written.contains(*k)) else { return false };
+            remote.iter().find(|r| r.zotero_key.as_ref() == Some(k)).is_none_or(|r| stale && r.zotero_version < a.zotero_version)
+        });
+        remote.retain(|r| own.iter().all(|a| a.zotero_key != r.zotero_key));
+        let (merged, pulled, gone) = annotations::merge_remote(rest, remote);
         *all = merged;
+        all.extend(own);
+        annotations::sort(all);
         // Its key is taken, but not by a copy of it on this paper: it gets another one next time.
-        for a in all.iter_mut().filter(|a| a.zotero_key.is_none() && there_already.contains(&a.id)) {
+        for a in all.iter_mut().filter(|a| a.zotero_key.is_none() && sent.there_already.contains(&a.id)) {
             a.local_id = Some(std::mem::replace(&mut a.id, annotations::new_local_id()));
         }
         (all.clone(), pulled, gone)
     })?;
-    annotations.retain(|a| a.sync_state != SyncState::PendingDelete);
 
     let synced_at = annotations::now_unix();
-    link.library_version = lib_ver;
+    link.library_version = version;
+    link.synced = (!removed && annotations.iter().all(|a| a.sync_state == SyncState::Synced)).then_some(annotations.len());
     link.last_synced_at = Some(synced_at);
     library.set_zotero_link(doc_id, &link)?;
+    let waiting = annotations.iter().filter(|a| a.waits()).count();
+    annotations.retain(|a| a.sync_state != SyncState::PendingDelete);
 
     Ok(SyncSummary {
         annotations,
-        pushed,
+        pushed: sent.pushed,
         pulled,
-        deleted: deleted + remote_deleted,
-        unplaced,
-        failed,
-        error,
+        deleted: sent.deleted + remote_deleted,
+        restored: sent.restored,
+        unplaced: sent.unplaced,
+        failed: sent.failed,
+        waiting,
+        error: sent.error,
         pdf_changed,
         synced_at,
     })
@@ -5691,7 +4904,7 @@ fn papers_with_waiting_marks(library: &Library, user_id: &str) -> Vec<String> {
     let mut ids = library.annotated_ids();
     ids.retain(|id| {
         library.zotero_link(id).is_some_and(|l| valid_zotero_key(&l.attachment_key) && !of_other_account(&l, user_id))
-            && library.annotations(id).iter().any(|a| a.sync_state != SyncState::Synced)
+            && library.annotations(id).iter().any(Annotation::waits)
     });
     ids
 }
@@ -5716,11 +4929,15 @@ pub struct PaperNote {
     /// The key it is being added to Zotero with, saved before it is sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_key: Option<String>,
+    /// Why it can't be sent. It is tried again when it or its paper is worked on, not by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 impl PaperNote {
-    fn pending(&self) -> bool {
-        self.sync_state != SyncState::Synced
+    /// Something has to go to Zotero, and nothing is known to stand in its way.
+    fn waits(&self) -> bool {
+        self.sync_state != SyncState::Synced && self.problem.is_none()
     }
 
     /// The state of an edit that has not been sent.
@@ -5738,6 +4955,7 @@ impl PaperNote {
         self.zotero_version = None;
         self.base = None;
         self.new_key = None;
+        self.problem = None;
         if self.sync_state != SyncState::PendingDelete {
             self.sync_state = SyncState::PendingCreate;
         }
@@ -6446,11 +5664,8 @@ fn update_local_notes(library: &Library, doc_id: &str, change: impl FnOnce(&mut 
 
 /// The Zotero account and item a paper's notes go to.
 struct NoteHome {
-    http: reqwest::blocking::Client,
-    items: String,
-    key: String,
+    api: Api,
     parent: String,
-    user_id: String,
     settings: Settings,
     webdav_pass: Option<String>,
     pictures: PathBuf,
@@ -6467,7 +5682,7 @@ struct RemoteNote {
 impl RemoteNote {
     fn of(v: &serde_json::Value) -> Self {
         Self {
-            version: v["version"].as_u64().or_else(|| v["data"]["version"].as_u64()).unwrap_or(0),
+            version: version_of(v),
             html: v["data"]["note"].as_str().unwrap_or_default().to_string(),
             date: v["data"]["dateModified"].as_str().map(String::from).unwrap_or_else(annotations::now_iso),
         }
@@ -6488,105 +5703,55 @@ impl RemoteNote {
             sync_state: SyncState::Synced,
             base: Some(self.markdown()),
             new_key: None,
+            problem: None,
         }
     }
 }
 
-/// What became of a note that was written to Zotero. `all`: its pictures are there too.
+/// What became of a note that was written to Zotero. `missing`: why not all of its pictures are there.
 struct Written {
     version: u64,
     markdown: String,
     /// The same as Zotero has it.
     base: String,
-    all: bool,
+    missing: Option<PushError>,
 }
 
 impl NoteHome {
     fn of(library: &Library, store: &Store, doc_id: &str) -> Option<Self> {
         let link = library.zotero_link(doc_id)?;
-        let (user_id, key, settings) = require_auth(store).ok()?;
-        Some(Self {
-            webdav_pass: store.webdav_password(),
-            pictures: pictures_dir(library),
-            http: authed_http().ok()?,
-            items: format!("{}/users/{user_id}/items", api_base()),
-            key,
-            parent: link.item_key,
-            user_id,
-            settings,
-        })
+        let (api, _, settings) = connect(store).ok()?;
+        Some(Self { api, parent: link.item_key, settings, webdav_pass: store.webdav_password(), pictures: pictures_dir(library) })
     }
 
-    fn send(&self, r: reqwest::blocking::RequestBuilder) -> Result<reqwest::blocking::Response, PushError> {
-        r.header("Zotero-API-Version", "3")
-            .header("Zotero-API-Key", &self.key)
-            .send()
-            .map_err(|_| PushError::Stop("Couldn't reach api.zotero.org. Check your connection".to_string()))
-    }
+
 
     /// All notes of the paper's item, by key.
     fn list(&self) -> Result<HashMap<String, RemoteNote>, PushError> {
-        let mut out = HashMap::new();
-        let mut start = 0;
-        loop {
-            let url = format!("{}/{}/children?itemType=note&limit=100&start={start}", self.items, self.parent);
-            let r = self.send(self.http.get(&url).header(reqwest::header::ACCEPT_ENCODING, "gzip"))?;
-            let code = r.status().as_u16();
-            let total = r.headers().get("Total-Results").and_then(|h| h.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
-            let body = read_response_text(r);
-            if !(200..300).contains(&code) {
-                return Err(PushError::Stop(zotero_error(code, &body)));
-            }
-            // Half an answer must not look like notes that are gone.
-            let page: Vec<serde_json::Value> =
-                serde_json::from_str(&body).map_err(|_| PushError::Stop("Zotero sent a reply that can't be read".to_string()))?;
-            start += page.len();
-            let last = page.is_empty() || start >= total;
-            for v in page {
-                let data = &v["data"];
-                if data["itemType"].as_str() != Some("note") || data["deleted"].as_u64() == Some(1) || data["deleted"].as_bool() == Some(true) {
-                    continue;
-                }
-                if let Some(k) = data["key"].as_str().filter(|k| valid_zotero_key(k)) {
-                    out.insert(k.to_string(), RemoteNote::of(&v));
-                }
-            }
-            if last {
-                return Ok(out);
-            }
-        }
+        let all = match self.api.list(&format!("items/{}/children?itemType=note", self.parent)) {
+            Err(PushError::Gone) => return Err(PushError::Gone),
+            all => all?.items,
+        };
+        let notes = all.iter().filter(|v| v["data"]["itemType"] == "note" && !in_trash(v));
+        Ok(notes.filter_map(|v| Some((v["data"]["key"].as_str().filter(|k| valid_zotero_key(k))?.to_string(), RemoteNote::of(v)))).collect())
     }
 
     /// The note, or `None` when it is gone or in the trash there.
     fn read(&self, note: &str) -> Result<Option<RemoteNote>, PushError> {
-        let r = self.send(self.http.get(format!("{}/{note}", self.items)))?;
-        let code = r.status().as_u16();
-        let body = read_response_text(r);
-        if code == 404 {
-            return Ok(None);
-        }
-        if !(200..300).contains(&code) {
-            return Err(push_error(code, &body));
-        }
-        let v: serde_json::Value =
-            serde_json::from_str(&body).map_err(|_| PushError::Stop("Zotero sent a reply that can't be read".to_string()))?;
-        if v["data"]["deleted"].as_u64() == Some(1) || v["data"]["deleted"].as_bool() == Some(true) {
-            return Ok(None);
-        }
-        Ok(Some(RemoteNote::of(&v)))
+        Ok(self.api.object(&format!("items/{note}"))?.as_ref().map(RemoteNote::of))
     }
 
     /// Sends the pictures in `md` that `note` does not have in Zotero yet. Returns the text with the keys they
-    /// have there, and whether they all are there.
-    fn send_pictures(&self, note: &str, md: &str, was: &str) -> (String, bool) {
+    /// have there, and what kept one from getting there.
+    fn send_pictures(&self, note: &str, md: &str, was: &str) -> (String, Option<PushError>) {
         if !picture_re().is_match(md) {
-            return (md.to_string(), true);
+            return (md.to_string(), None);
         }
         let _one = SENDING.lock().unwrap_or_else(|e| e.into_inner());
         let known: Vec<String> = kept_parts(was).into_iter().filter_map(|p| p.picture).collect();
         let list = self.pictures.join("sent.json");
         let mut sent: Vec<SentPicture> = std::fs::read(&list).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let mut all = true;
+        let mut missing = None;
         let text = picture_re().replace_all(md, |c: &regex::Captures<'_>| {
             let id = &c[2];
             if known.iter().any(|k| k == id) {
@@ -6594,18 +5759,20 @@ impl NoteHome {
             }
             // One of another note, or of a place this Mac has not seen, stays as it is without its file.
             let Ok(bytes) = std::fs::read(self.pictures.join(id)) else {
-                all &= is_picture_key(id);
+                if !is_picture_key(id) {
+                    missing = Some(PushError::Refused("A picture in it is not on this Mac any more".into()));
+                }
                 return c[0].to_string();
             };
             match self.send_picture(note, &bytes, &known, &mut sent, &list) {
                 Ok(key) => format!("![{}](note-image:{key})", &c[1]),
-                Err(_) => {
-                    all = false;
+                Err(e) => {
+                    missing = Some(e);
                     c[0].to_string()
                 }
             }
         });
-        (text.into_owned(), all)
+        (text.into_owned(), missing)
     }
 
     fn send_picture(&self, note: &str, bytes: &[u8], known: &[String], sent: &mut Vec<SentPicture>, list: &Path) -> Result<String, PushError> {
@@ -6626,6 +5793,8 @@ impl NoteHome {
             Some(i) => i,
             None => {
                 let (key, _) = self.post(serde_json::json!({
+                    "key": new_zotero_key(),
+                    "version": 0,
                     "itemType": "attachment",
                     "linkMode": "embedded_image",
                     "parentItem": note,
@@ -6641,17 +5810,13 @@ impl NoteHome {
         let key = sent[i].key.clone();
         if !sent[i].there {
             upload_attachment_file(
-                &self.http,
-                &self.user_id,
-                &self.key,
+                &self.api,
                 &self.settings,
                 self.webdav_pass.as_deref(),
                 &key,
-                0,
                 &format!("image.{ext}"),
                 bytes,
-            )
-            .map_err(PushError::Refused)?;
+            )?;
             let _ = write_private(&self.pictures.join(&key), bytes);
             sent[i].there = true;
             save(sent);
@@ -6661,58 +5826,26 @@ impl NoteHome {
 
     /// Replaces the text of `note`, read as `was`. When Zotero has that text already, nothing is sent.
     fn write(&self, note: &str, was: &RemoteNote, md: &str) -> Result<Written, PushError> {
-        let (md, all) = self.send_pictures(note, md, &was.html);
+        let (md, missing) = self.send_pictures(note, md, &was.html);
         let html = note_html(&md, &was.html);
         let base = zotero_html_to_markdown(&html);
         let version = if base == was.markdown() { was.version } else { self.patch(note, was.version, serde_json::json!({ "note": html }))? };
-        Ok(Written { version, markdown: md, base, all })
+        Ok(Written { version, markdown: md, base, missing })
     }
 
     /// Changes `note` if it is still at `version`; its new version.
     fn patch(&self, note: &str, version: u64, data: serde_json::Value) -> Result<u64, PushError> {
-        let r = self.send(
-            self.http
-                .patch(format!("{}/{note}", self.items))
-                .header("If-Unmodified-Since-Version", version.to_string())
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(data.to_string()),
-        )?;
-        let code = r.status().as_u16();
-        let now = r.headers().get("Last-Modified-Version").and_then(|h| h.to_str().ok()).and_then(|s| s.parse().ok());
-        if (200..300).contains(&code) {
-            return Ok(now.unwrap_or(version + 1));
-        }
-        Err(match push_error(code, &read_response_text(r)) {
-            _ if code == 412 => PushError::AlreadySent,
-            e => e,
-        })
+        self.api.patch(&format!("items/{note}"), version, &data)
     }
 
-    /// Makes an item. `AlreadySent` when there is one with its key.
+    /// Makes an item under the key it names. `AlreadySent` when there is one.
     fn post(&self, item: serde_json::Value) -> Result<(String, Option<u64>), PushError> {
-        let r = self.send(
-            self.http
-                .post(&self.items)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(serde_json::Value::Array(vec![item]).to_string()),
-        )?;
-        let code = r.status().as_u16();
-        let body = read_response_text(r);
-        if !(200..300).contains(&code) {
-            return Err(match push_error(code, &body) {
-                PushError::Gone => PushError::Refused(zotero_error(code, &body)),
-                e => e,
-            });
-        }
-        let v: serde_json::Value =
-            serde_json::from_str(&body).map_err(|_| PushError::Stop("Zotero sent a reply that can't be read".to_string()))?;
-        let key = v["successful"]["0"]["key"].as_str().or_else(|| v["success"]["0"].as_str());
-        let failed = &v["failed"]["0"];
-        match key.filter(|k| valid_zotero_key(k)) {
-            Some(k) => Ok((k.to_string(), v["successful"]["0"]["version"].as_u64())),
-            None if failed["code"].as_u64() == Some(412) => Err(PushError::AlreadySent),
-            None => Err(PushError::Refused(failed["message"].as_str().unwrap_or("Zotero did not take the note").to_string())),
-        }
+        let done = self.api.write(&[item])?.remove(0);
+        done.map(|(key, version)| (key, Some(version))).map_err(|e| match e {
+            // What it belongs to is missing.
+            PushError::Gone => PushError::Refused(e.message()),
+            e => e,
+        })
     }
 }
 
@@ -6751,6 +5884,7 @@ pub fn save_paper_note(library: &Library, doc_id: &str, note_id: Option<&str>, m
             if n.markdown != md {
                 n.markdown = md;
                 n.date_modified = annotations::now_iso();
+                n.problem = None;
                 n.sync_state = n.waiting(linked);
             }
             saved = Some(n.clone());
@@ -6765,6 +5899,7 @@ pub fn save_paper_note(library: &Library, doc_id: &str, note_id: Option<&str>, m
             sync_state: SyncState::Local,
             base: None,
             new_key: None,
+            problem: None,
         };
         n.sync_state = n.waiting(linked);
         notes.insert(0, n.clone());
@@ -6779,6 +5914,7 @@ pub fn delete_paper_note(library: &Library, doc_id: &str, note_id: &str) -> Resu
         let Some(at) = place_of(notes, note_id) else { return };
         if notes[at].zotero_key.is_some() || notes[at].new_key.is_some() {
             notes[at].sync_state = SyncState::PendingDelete;
+            notes[at].problem = None;
         } else {
             notes.remove(at);
         }
@@ -6796,6 +5932,8 @@ pub struct NotesSync {
     /// Notes changed on both sides: the version in Zotero and the one from here are both kept.
     pub kept_both: usize,
     pub error: Option<String>,
+    /// The error is not about one note: nothing goes through now.
+    pub stopped: bool,
 }
 
 /// The same words and marks, whatever the line breaks and spaces: those don't survive the way to Zotero and back.
@@ -6832,12 +5970,20 @@ pub fn sync_paper_notes(library: &Library, store: &Store, doc_id: &str) -> Resul
     } else if let Some(home) = NoteHome::of(library, store, doc_id) {
         done.error = match home.sync(library, doc_id, &mut done.kept_both) {
             Ok(refused) => refused,
-            Err(PushError::Gone | PushError::AlreadySent) => None,
-            Err(PushError::Refused(e) | PushError::Stop(e)) => Some(e),
+            Err(PushError::Gone) => {
+                update_local_notes(library, doc_id, |notes| notes.iter_mut().filter(|n| n.waits()).for_each(|n| n.problem = Some(PAPER_GONE.into())))?;
+                Some(PAPER_GONE.into())
+            }
+            Err(PushError::AlreadySent) => None,
+            Err(PushError::Refused(e)) => Some(e),
+            Err(PushError::Stop(e)) => {
+                done.stopped = true;
+                Some(e)
+            }
         };
     }
     let all = read_notes(library, doc_id);
-    done.waiting = all.iter().filter(|n| n.pending()).count();
+    done.waiting = all.iter().filter(|n| n.waits()).count();
     done.notes = all.into_iter().filter(|n| n.sync_state != SyncState::PendingDelete).collect();
     Ok(done)
 }
@@ -6854,6 +6000,12 @@ impl NoteHome {
                 // Changed there in the meantime: the next sync sees it.
                 Err(PushError::Gone | PushError::AlreadySent) => {}
                 Err(PushError::Refused(e)) => {
+                    update_local_notes(library, doc_id, |notes| {
+                        if let Some(now) = notes.iter_mut().find(|x| x.id == n.id && x.markdown == n.markdown) {
+                            now.problem = Some(e.clone());
+                        }
+                    })
+                    .map_err(PushError::Stop)?;
                     refused.get_or_insert(e);
                 }
                 Err(e) => return Err(e),
@@ -6878,6 +6030,7 @@ impl NoteHome {
         let update = |change: &mut dyn FnMut(&mut PaperNote, bool)| {
             update_local_notes(library, doc_id, |notes| {
                 if let Some(now) = notes.iter_mut().find(|x| x.id == n.id) {
+                    now.problem = None;
                     let same = now.markdown == n.markdown && now.sync_state == n.sync_state;
                     change(now, same);
                 }
@@ -6909,7 +6062,7 @@ impl NoteHome {
         }
 
         let Some(key) = n.zotero_key.clone() else {
-            return self.create(library, doc_id, n);
+            return self.create(library, doc_id, n, kept_both);
         };
         let Some(r) = look(&key)? else {
             if n.sync_state == SyncState::Synced {
@@ -6917,7 +6070,7 @@ impl NoteHome {
             }
             // Deleted there, but edited here since: the text goes there as a new note.
             update(&mut |now, _| now.detach())?;
-            return self.create_again(library, doc_id, &n.id);
+            return self.create_again(library, doc_id, &n.id, kept_both);
         };
         let theirs = r.markdown();
         let changed = changed_there(n, &r);
@@ -6949,7 +6102,7 @@ impl NoteHome {
                 notes.insert(at + 1, theirs);
             })
             .map_err(PushError::Refused)?;
-            return self.create_again(library, doc_id, &n.id);
+            return self.create_again(library, doc_id, &n.id, kept_both);
         }
         self.send_text(library, doc_id, n, &key, &r)
     }
@@ -6961,37 +6114,44 @@ impl NoteHome {
             let Some(now) = notes.iter_mut().find(|x| x.id == n.id) else { return };
             now.zotero_version = Some(w.version);
             now.base = Some(w.base.clone());
+            now.problem = None;
             if now.markdown == n.markdown {
                 now.markdown = w.markdown.clone();
                 if now.sync_state != SyncState::PendingDelete {
-                    now.sync_state = if w.all { SyncState::Synced } else { SyncState::PendingUpdate };
+                    now.sync_state = if w.missing.is_none() { SyncState::Synced } else { SyncState::PendingUpdate };
                 }
             }
         })
-        .map(|_| ())
-        .map_err(PushError::Refused)
+        .map_err(PushError::Refused)?;
+        w.missing.map_or(Ok(()), Err)
     }
 
-    fn create_again(&self, library: &Library, doc_id: &str, id: &str) -> Result<(), PushError> {
+    fn create_again(&self, library: &Library, doc_id: &str, id: &str, kept_both: &mut usize) -> Result<(), PushError> {
         match read_notes(library, doc_id).into_iter().find(|n| n.id == id && n.sync_state != SyncState::PendingDelete) {
-            Some(n) => self.create(library, doc_id, &n),
+            Some(n) => self.create(library, doc_id, &n, kept_both),
             None => Ok(()),
         }
     }
 
     /// Adds `n` to Zotero under a key that is chosen and saved here first. When the reply gets lost, the next try finds
     /// it there instead of making it twice.
-    fn create(&self, library: &Library, doc_id: &str, n: &PaperNote) -> Result<(), PushError> {
+    fn create(&self, library: &Library, doc_id: &str, n: &PaperNote, kept_both: &mut usize) -> Result<(), PushError> {
+        // Pictures belong to a note, so they can only follow it: they are only named at first.
+        let html = note_html(&without_pictures(&n.markdown), "");
+        let text = zotero_html_to_markdown(&html);
         let mut key = None;
         update_local_notes(library, doc_id, |notes| {
             if let Some(now) = notes.iter_mut().find(|x| x.id == n.id && x.sync_state != SyncState::PendingDelete) {
-                key = Some(now.new_key.get_or_insert_with(new_zotero_key).clone());
+                // What is sent under it first is kept too: should it be there already, that tells what was changed since.
+                if now.new_key.is_none() {
+                    now.new_key = Some(new_zotero_key());
+                    now.base = Some(text.clone());
+                }
+                key = now.new_key.clone();
             }
         })
         .map_err(PushError::Refused)?;
         let Some(key) = key else { return Ok(()) };
-        // Pictures belong to a note, so they can only follow it: they are only named at first.
-        let html = note_html(&without_pictures(&n.markdown), "");
         let there = match self.post(serde_json::json!({
             "key": key,
             "version": 0,
@@ -7003,12 +6163,28 @@ impl NoteHome {
         })) {
             Ok((_, version)) => RemoteNote { version: version.unwrap_or(0), html, date: annotations::now_iso() },
             Err(PushError::AlreadySent) => match self.read(&key)? {
-                Some(r) => r,
+                Some(r) => {
+                    let mut known = None;
+                    update_local_notes(library, doc_id, |notes| {
+                        let Some(now) = notes.iter_mut().find(|x| x.id == n.id) else { return };
+                        now.zotero_key = Some(key.clone());
+                        now.zotero_version = None;
+                        now.new_key = None;
+                        if now.sync_state != SyncState::PendingDelete {
+                            let as_sent = now.markdown == n.markdown && !picture_re().is_match(&n.markdown) && now.base.as_ref().is_some_and(|b| same_text(b, &text));
+                            now.sync_state = if as_sent { SyncState::Synced } else { SyncState::PendingUpdate };
+                        }
+                        known = Some(now.clone());
+                    })
+                    .map_err(PushError::Refused)?;
+                    return known.map_or(Ok(()), |now| self.settle(library, doc_id, &now, Some(r), kept_both));
+                }
                 // It got there, and was thrown away there since.
                 None => {
                     return update_local_notes(library, doc_id, |notes| {
                         if let Some(now) = notes.iter_mut().find(|x| x.id == n.id) {
                             now.new_key = None;
+                            now.base = None;
                         }
                     })
                     .map(|_| ())
@@ -7022,6 +6198,7 @@ impl NoteHome {
             let Some(now) = notes.iter_mut().find(|x| x.id == n.id) else { return };
             now.zotero_key = Some(key.clone());
             now.new_key = None;
+            now.problem = None;
             now.zotero_version = Some(there.version);
             now.base = Some(there.markdown());
             if now.sync_state != SyncState::PendingDelete {
@@ -7046,14 +6223,14 @@ pub fn waiting_elsewhere(library: &Library, store: &Store) -> usize {
         return 0;
     }
     let theirs = |id: &String| library.zotero_link(id).is_some_and(|l| of_other_account(&l, &user_id));
-    let marks = |id: String| library.annotations(&id).iter().filter(|a| a.sync_state != SyncState::Synced).count();
+    let marks = |id: String| library.annotations(&id).iter().filter(|a| a.waits()).count();
     let noted = noted_ids(library).into_iter().filter(theirs).map(|id| waiting_notes(library, &id)).sum::<usize>();
     noted + library.annotated_ids().into_iter().filter(theirs).map(marks).sum::<usize>()
 }
 
 /// How many notes of the paper are not in Zotero as they are here.
 pub(crate) fn waiting_notes(library: &Library, doc_id: &str) -> usize {
-    read_notes(library, doc_id).iter().filter(|n| n.pending()).count()
+    read_notes(library, doc_id).iter().filter(|n| n.waits()).count()
 }
 
 fn noted_ids(library: &Library) -> Vec<String> {
@@ -7074,7 +6251,43 @@ fn papers_with_waiting_notes(library: &Library, user_id: &str) -> Vec<String> {
 
 /// Whether Zotero answers at all, found out quickly.
 fn reachable() -> bool {
-    authed_http().is_ok_and(|http| http.get(format!("{}/", api_base())).timeout(Duration::from_secs(6)).send().is_ok())
+    authed_http().is_ok_and(|http| Api::reachable(&http, &api_base()))
+}
+
+/// Something made here that Zotero doesn't take as it is. It stays here, and the reader is told why.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncProblem {
+    pub doc_id: String,
+    pub title: String,
+    pub id: String,
+    pub note: bool,
+    /// Its first words.
+    pub text: String,
+    pub reason: String,
+}
+
+/// All of those of this account.
+pub fn sync_problems(library: &Library, store: &Store) -> Vec<SyncProblem> {
+    let user_id = store.settings().user_id;
+    let ours = |id: &String| library.zotero_link(id).is_some_and(|l| !of_other_account(&l, &user_id));
+    let title = |id: &str| library.meta(id).map(|m| m.title).unwrap_or_default();
+    let start = |text: &str| text.trim().chars().take(80).collect::<String>();
+    let mut out = Vec::new();
+    for doc_id in library.annotated_ids().into_iter().filter(ours) {
+        for a in library.annotations(&doc_id) {
+            let Some(reason) = a.problem.filter(|_| a.sync_state != SyncState::Synced) else { continue };
+            let text = if a.text.trim().is_empty() { &a.comment } else { &a.text };
+            out.push(SyncProblem { title: title(&doc_id), doc_id: doc_id.clone(), id: a.id, note: false, text: start(text), reason });
+        }
+    }
+    for doc_id in noted_ids(library).into_iter().filter(ours) {
+        for n in read_notes(library, &doc_id) {
+            let Some(reason) = n.problem.filter(|_| n.sync_state != SyncState::Synced) else { continue };
+            out.push(SyncProblem { title: title(&doc_id), doc_id: doc_id.clone(), id: n.id, note: true, text: start(&without_pictures(&n.markdown)), reason });
+        }
+    }
+    out
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -7089,6 +6302,7 @@ pub struct PendingSync {
     /// Zotero could not be reached.
     pub offline: bool,
     pub error: Option<String>,
+    pub problems: Vec<SyncProblem>,
 }
 
 /// Sends what waits in any paper. `marks`: annotations too, not only notes.
@@ -7099,18 +6313,28 @@ pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<Pen
     let papers = papers_with_waiting_notes(library, &user_id);
     let marked_now = marked(library);
     if papers.is_empty() && marked_now.is_empty() {
+        done.problems = sync_problems(library, store);
         return Ok(done);
     }
     if reachable() {
+        // Once nothing goes through, asking for every other paper only makes it worse.
+        let mut stopped = false;
         for id in papers {
+            if stopped {
+                break;
+            }
             let r = sync_paper_notes(library, store, &id)?;
             done.kept_both += r.kept_both;
+            stopped = r.stopped;
             if r.error.is_some() {
                 done.error = r.error;
             }
             done.notes.push(id);
         }
         for id in marked_now {
+            if stopped {
+                break;
+            }
             match sync_paper_annotations(library, store, &id) {
                 Ok(s) => {
                     if s.error.is_some() {
@@ -7118,7 +6342,11 @@ pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<Pen
                     }
                     done.annotations.push(id);
                 }
-                Err(e) => done.error = Some(e),
+                Err(e) => {
+                    // A paper that is gone says nothing about the others.
+                    stopped = e != PAPER_GONE;
+                    done.error = Some(e);
+                }
             }
         }
     } else {
@@ -7126,6 +6354,7 @@ pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<Pen
     }
     done.waiting = papers_with_waiting_notes(library, &user_id).iter().map(|id| waiting_notes(library, id)).sum::<usize>()
         + marked(library).len();
+    done.problems = sync_problems(library, store);
     Ok(done)
 }
 
@@ -7156,20 +6385,118 @@ mod tests {
         refuse: Option<&'static str>,
         /// Answers nothing but errors.
         down: bool,
+        /// Answers the next requests with these codes instead; 0 closes the connection.
+        stumble: Vec<u16>,
         /// Does what it is asked in this many writes, but the reply gets lost.
         lose_replies: usize,
         /// The version the request being handled says it knows.
         if_version: Option<u64>,
+        known_version: Option<u64>,
+        /// Says when nothing changed since a version. Only right when every change of `items` raises `version`.
+        versioned: bool,
+        requests: usize,
         writes: usize,
         /// How many there are of what was last listed.
         total: usize,
     }
 
     impl FakeZotero {
+        /// One of the objects of a POST: made, changed, or refused.
+        fn write(&mut self, mut data: Value) -> (u16, Value) {
+            let kind = data["annotationType"].as_str().unwrap_or_default().to_string();
+            if self.refuse == Some(kind.as_str()) && !kind.is_empty() || (kind == "note" && data.get("annotationText").is_some()) {
+                return (400, Value::Null);
+            }
+            if let Some(at) = self.items.iter().position(|i| i["key"] == data["key"]) {
+                let item = &mut self.items[at];
+                if data["version"] != item["version"] {
+                    return (412, Value::Null);
+                }
+                let old = item["data"].clone();
+                for (k, v) in data.as_object().unwrap().iter().filter(|(k, _)| *k != "version") {
+                    item["data"][k] = v.clone();
+                }
+                if item["data"] == old {
+                    return (304, item.clone());
+                }
+                self.version += 1;
+                item["version"] = self.version.into();
+                return (200, item.clone());
+            }
+            if data["version"].as_u64().unwrap_or(0) > 0 {
+                return (404, Value::Null);
+            }
+            self.version += 1;
+            let key = data["key"].as_str().map_or_else(|| format!("NEW{:05}", self.version), String::from);
+            data["key"] = key.as_str().into();
+            if data["itemType"] == "attachment" {
+                // As Zotero shows it on the item, whose version stays as it was.
+                for parent in self.items.iter_mut().filter(|i| i["key"] == data["parentItem"]) {
+                    parent["links"]["attachment"] = json!({"href": format!("https://zotero/items/{key}"), "attachmentType": "application/pdf"});
+                }
+            }
+            let item = json!({"key": key, "version": self.version, "data": data});
+            self.items.push(item.clone());
+            (200, item)
+        }
+
+        /// The same for collections, which are kept among the items as such.
+        fn collections(&mut self, method: &str, rest: &str, body: &str) -> (u16, Value) {
+            let of = |i: &Value| i["data"]["itemType"] == "collection";
+            let key = rest.trim_start_matches('/').split(['/', '?']).next().unwrap_or_default().to_string();
+            let at = self.items.iter().position(|i| of(i) && i["key"] == key.as_str());
+            match method {
+                "GET" if rest.contains("/items/top") => {
+                    let found: Vec<Value> = self.items.iter().filter(|i| i["data"]["deleted"] != 1 && i["data"]["collections"].as_array().is_some_and(|c| c.iter().any(|c| c == key.as_str()))).cloned().collect();
+                    self.total = found.len();
+                    (200, found.into())
+                }
+                "GET" if key.is_empty() => {
+                    let found: Vec<Value> = self.items.iter().filter(|i| of(i)).cloned().collect();
+                    self.total = found.len();
+                    (200, found.into())
+                }
+                "POST" => {
+                    let mut data = serde_json::from_str::<Value>(body).unwrap()[0].take();
+                    data["itemType"] = "collection".into();
+                    match self.write(data) {
+                        (200, item) => (200, json!({"successful": {"0": item}, "failed": {}})),
+                        (code, _) => (200, json!({"successful": {}, "failed": {"0": {"code": code, "message": "refused"}}})),
+                    }
+                }
+                _ => match at {
+                    None => (404, Value::Null),
+                    Some(at) if method == "GET" => (200, self.items[at].clone()),
+                    Some(at) if self.if_version.is_some_and(|v| self.items[at]["version"] != v) => (412, Value::Null),
+                    Some(at) => {
+                        self.version += 1;
+                        if method == "DELETE" {
+                            self.items.remove(at);
+                        } else {
+                            for (k, v) in serde_json::from_str::<Value>(body).unwrap().as_object().unwrap() {
+                                self.items[at]["data"][k] = v.clone();
+                            }
+                            self.items[at]["version"] = self.version.into();
+                        }
+                        (204, Value::Null)
+                    }
+                },
+            }
+        }
+
         fn handle(&mut self, method: &str, path: &str, body: &str) -> (u16, Value) {
             let at = path.rsplit('/').next().and_then(|k| self.items.iter().position(|i| i["key"] == k));
             match method {
                 _ if self.down => (503, Value::Null),
+                "GET" if self.versioned && self.known_version.is_some_and(|v| v >= self.version) => (304, Value::Null),
+                _ if path.contains("/collections") => {
+                    let rest = path.split("/collections").nth(1).unwrap_or_default().to_string();
+                    self.collections(method, &rest, body)
+                }
+                "GET" if path.contains("/items/trash") => {
+                    let keys: Vec<&str> = self.items.iter().filter(|i| i["data"]["deleted"] == 1).filter_map(|i| i["key"].as_str()).collect();
+                    (200, keys.join("\n").into())
+                }
                 "POST" if path.ends_with("/file") => {
                     if self.full {
                         return (413, Value::Null);
@@ -7217,26 +6544,24 @@ mod tests {
                     (200, Value::Array(self.items.iter().filter(own).skip(from).take(limit).cloned().collect()))
                 }
                 "POST" => {
-                    let mut data = serde_json::from_str::<Value>(body).unwrap()[0].clone();
-                    let kind = data["annotationType"].as_str().unwrap_or_default().to_string();
-                    if self.refuse == Some(kind.as_str()) || (kind == "note" && data.get("annotationText").is_some()) {
-                        return (200, json!({"successful": {}, "failed": {"0": {"code": 400, "message": "refused"}}}));
+                    let (mut done, mut same, mut failed) = (serde_json::Map::new(), serde_json::Map::new(), serde_json::Map::new());
+                    for (i, data) in serde_json::from_str::<Vec<Value>>(body).unwrap().into_iter().enumerate() {
+                        match self.write(data) {
+                            (200, item) => done.insert(i.to_string(), item),
+                            (304, item) => same.insert(i.to_string(), item["key"].clone()),
+                            (code, _) => failed.insert(i.to_string(), json!({"code": code, "message": "refused"})),
+                        };
                     }
-                    if data["key"].as_str().is_some_and(|k| self.items.iter().any(|i| i["key"] == k)) {
-                        return (200, json!({"successful": {}, "failed": {"0": {"code": 412, "message": "exists"}}}));
+                    (200, json!({"successful": done, "unchanged": same, "failed": failed}))
+                }
+                "DELETE" if path.contains("?itemKey=") => {
+                    if self.if_version.is_none_or(|v| v < self.version) {
+                        return (412, Value::Null);
                     }
                     self.version += 1;
-                    let key = data["key"].as_str().map_or_else(|| format!("NEW{:05}", self.version), String::from);
-                    data["key"] = key.as_str().into();
-                    if data["itemType"] == "attachment" {
-                        // As Zotero shows it on the item, whose version stays as it was.
-                        for parent in self.items.iter_mut().filter(|i| i["key"] == data["parentItem"]) {
-                            parent["links"]["attachment"] = json!({"href": format!("https://zotero/items/{key}"), "attachmentType": "application/pdf"});
-                        }
-                    }
-                    let item = json!({"key": key, "version": self.version, "data": data});
-                    self.items.push(item.clone());
-                    (200, json!({"successful": {"0": item}, "failed": {}}))
+                    let keys: Vec<&str> = path.split("itemKey=").nth(1).unwrap().split(',').collect();
+                    self.items.retain(|i| !keys.iter().any(|k| i["key"] == *k));
+                    (204, Value::Null)
                 }
                 "PATCH" | "DELETE" if at.is_none() => (404, Value::Null),
                 "PATCH" | "DELETE" if self.if_version.is_some_and(|v| self.items[at.unwrap()]["version"] != v) => (412, Value::Null),
@@ -7272,7 +6597,7 @@ mod tests {
                 let mut words = line.split(' ');
                 let (method, path) = (words.next().unwrap().to_string(), words.next().unwrap_or("").to_string());
                 let mut len = 0usize;
-                let mut if_version = None;
+                let (mut if_version, mut known_version) = (None, None);
                 loop {
                     let mut h = String::new();
                     reader.read_line(&mut h).unwrap();
@@ -7285,6 +6610,9 @@ mod tests {
                     if let Some(v) = h.to_ascii_lowercase().strip_prefix("if-unmodified-since-version:") {
                         if_version = v.trim().parse().ok();
                     }
+                    if let Some(v) = h.to_ascii_lowercase().strip_prefix("if-modified-since-version:") {
+                        known_version = v.trim().parse().ok();
+                    }
                 }
                 let mut body = vec![0; len];
                 reader.read_exact(&mut body).unwrap();
@@ -7295,9 +6623,19 @@ mod tests {
                     fake.lock().unwrap().on_request = Some(hook);
                 }
                 let mut fake = fake.lock().unwrap();
-                fake.if_version = if_version;
+                fake.requests += 1;
+                if !fake.stumble.is_empty() {
+                    let code = fake.stumble.remove(0);
+                    if code > 0 {
+                        let _ = write!(stream, "HTTP/1.1 {code} X\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    }
+                    continue;
+                }
+                (fake.if_version, fake.known_version) = (if_version, known_version);
                 let (code, reply) = fake.handle(&method, &path, &String::from_utf8(body).unwrap());
-                fake.if_version = None;
+                // Zotero names it in both places.
+                fake.items.iter_mut().for_each(|i| i["data"]["version"] = i["version"].clone());
+                (fake.if_version, fake.known_version) = (None, None);
                 if method != "GET" {
                     fake.writes += 1;
                     if fake.lose_replies > 0 {
@@ -7306,7 +6644,11 @@ mod tests {
                     }
                 }
                 let found = if reply.is_array() { fake.total } else { 0 };
-                let reply = if code == 204 { String::new() } else { reply.to_string() };
+                let reply = match reply {
+                    _ if matches!(code, 204 | 304) => String::new(),
+                    Value::String(text) => text,
+                    reply => reply.to_string(),
+                };
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {code} X\r\nLast-Modified-Version: {}\r\nTotal-Results: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
@@ -7517,6 +6859,7 @@ mod tests {
                     collection_keys: vec![],
                     library_version: None,
                     last_synced_at: None,
+                    synced: None,
                 },
             )
             .unwrap();
@@ -7781,7 +7124,7 @@ one <strong>bold</strong>
     fn a_lost_reply_neither_doubles_nor_splits_a_note() {
         let (library, store, fake) = synced_library("notes-lost");
         let n = save_paper_note(&library, PAPER, None, "# Title\ntext", None).unwrap();
-        fake.lock().unwrap().lose_replies = 1;
+        fake.lock().unwrap().lose_replies = 4;
         assert!(sync_paper_notes(&library, &store, PAPER).unwrap().error.is_some());
         assert_eq!(notes_there(&fake), 1);
         // Edited before the next try, which finds the first one there.
@@ -7792,14 +7135,14 @@ one <strong>bold</strong>
         assert!(note_there(&fake, &key).contains("longer"));
 
         save_paper_note(&library, PAPER, Some(&n.id), "# Title\nonce more", None).unwrap();
-        fake.lock().unwrap().lose_replies = 1;
+        fake.lock().unwrap().lose_replies = 4;
         assert!(sync_paper_notes(&library, &store, PAPER).unwrap().error.is_some());
         let r = sync_paper_notes(&library, &store, PAPER).unwrap();
         assert_eq!((r.waiting, r.kept_both, r.notes.len(), notes_there(&fake)), (0, 0, 1, 1), "{r:#?}");
 
         // Made, the reply lost, and deleted before the next try.
         let gone = save_paper_note(&library, PAPER, None, "gone", None).unwrap();
-        fake.lock().unwrap().lose_replies = 1;
+        fake.lock().unwrap().lose_replies = 4;
         sync_paper_notes(&library, &store, PAPER).unwrap();
         delete_paper_note(&library, PAPER, &gone.id).unwrap();
         let r = sync_paper_notes(&library, &store, PAPER).unwrap();
@@ -7893,7 +7236,7 @@ one <strong>bold</strong>
     fn a_lost_reply_neither_doubles_nor_revives_an_annotation() {
         let (library, store, fake) = synced_library("marks-lost");
         let one = add(&library, AnnotationType::Highlight, "We assemble features", "");
-        fake.lock().unwrap().lose_replies = 1;
+        fake.lock().unwrap().lose_replies = 4;
         assert!(sync_paper_annotations(&library, &store, PAPER).is_err());
         library.update_annotations(PAPER, |all| all[0].comment = "edited since".into()).unwrap();
         for _ in 0..2 {
@@ -7906,11 +7249,17 @@ one <strong>bold</strong>
             assert_eq!((f.items.len(), f.items[0]["data"]["annotationComment"].as_str()), (1, Some("edited since")));
         }
         let two = add(&library, AnnotationType::Highlight, "from deeper layers", "");
-        fake.lock().unwrap().lose_replies = 1;
+        fake.lock().unwrap().lose_replies = 4;
         assert!(sync_paper_annotations(&library, &store, PAPER).is_err());
         library.update_annotations(PAPER, |all| all.iter_mut().find(|a| a.is(&two.id)).unwrap().sync_state = SyncState::PendingDelete).unwrap();
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert_eq!((library.annotations(PAPER).len(), fake.lock().unwrap().items.len()), (1, 1));
+        // A single one is not even noticed.
+        add(&library, AnnotationType::Highlight, "from deeper layers", "again");
+        fake.lock().unwrap().lose_replies = 1;
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert!(library.annotations(PAPER).iter().all(|a| a.sync_state == SyncState::Synced));
+        assert_eq!(fake.lock().unwrap().items.len(), 2);
     }
 
     #[test]
@@ -8016,6 +7365,437 @@ one <strong>bold</strong>
         assert!(f.items[0]["data"]["annotationPosition"].as_str().unwrap().contains("\"pageIndex\":1"));
         assert_eq!(f.items[0]["data"]["annotationPageLabel"], "2");
         assert_eq!(library.annotations(PAPER)[0].position.as_ref().unwrap().page_index, 1);
+    }
+
+    /// Changes an annotation here, as the app does.
+    fn edit(library: &Library, id: &str, patch: Value) {
+        library
+            .update_annotations(PAPER, |all| {
+                let a = all.iter_mut().find(|a| a.is(id)).unwrap();
+                annotations::apply_update(a, serde_json::from_value(patch).unwrap(), None);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn edits_on_both_sides_of_one_annotation_are_both_kept() {
+        let (library, store, fake) = synced_library("both");
+        let a = add(&library, AnnotationType::Highlight, "We assemble features", "first");
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let key = library.annotations(PAPER)[0].id.clone();
+        // The comment and a tag there, the colour and another tag here.
+        change_there(&fake, &key, json!({"annotationComment": "first, and more from the iPad", "tags": [{"tag": "ipad"}]}));
+        edit(&library, &a.id, json!({"color": "#ff6666", "tags": ["mac"]}));
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let there = fake.lock().unwrap().items.iter().find(|i| i["key"] == key).unwrap()["data"].clone();
+        assert_eq!((there["annotationComment"].as_str(), there["annotationColor"].as_str()), (Some("first, and more from the iPad"), Some("#ff6666")));
+        let mut tags: Vec<_> = there["tags"].as_array().unwrap().iter().map(|t| t["tag"].as_str().unwrap().to_string()).collect();
+        tags.sort();
+        assert_eq!(tags, ["ipad", "mac"]);
+        let here = library.annotations(PAPER).remove(0);
+        assert_eq!((here.comment.as_str(), here.color.as_str(), here.sync_state), ("first, and more from the iPad", "#ff6666", SyncState::Synced));
+    }
+
+    #[test]
+    fn two_comments_on_one_annotation_are_both_kept() {
+        let (library, store, fake) = synced_library("comments");
+        let a = add(&library, AnnotationType::Highlight, "We assemble features", "");
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let key = library.annotations(PAPER)[0].id.clone();
+        change_there(&fake, &key, json!({"annotationComment": "from the iPad"}));
+        edit(&library, &a.id, json!({"comment": "from the Mac"}));
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let here = library.annotations(PAPER).remove(0);
+        assert!(here.comment.contains("from the iPad") && here.comment.contains("from the Mac"), "{}", here.comment);
+        assert_eq!(fake.lock().unwrap().items[0]["data"]["annotationComment"], here.comment);
+        // And no more of them the next time.
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!(library.annotations(PAPER)[0].comment, here.comment);
+    }
+
+    #[test]
+    fn one_deleted_here_but_written_on_there_comes_back() {
+        let (library, store, fake) = synced_library("delete-edit");
+        for text in ["We assemble features", "from deeper layers"] {
+            add(&library, AnnotationType::Highlight, text, "");
+        }
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let keys: Vec<String> = library.annotations(PAPER).into_iter().map(|a| a.id).collect();
+        change_there(&fake, &keys[0], json!({"annotationComment": "an hour of thought"}));
+        library.update_annotations(PAPER, |all| all.iter_mut().for_each(|a| a.delete())).unwrap();
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let here = library.annotations(PAPER);
+        assert_eq!(here.iter().map(|a| a.comment.as_str()).collect::<Vec<_>>(), ["an hour of thought"]);
+        assert_eq!(fake.lock().unwrap().items.len(), 1);
+    }
+
+    #[test]
+    fn marks_not_sent_yet_outlive_their_paper_here() {
+        let (library, _store, _fake) = synced_library("removed");
+        add(&library, AnnotationType::Highlight, "We assemble features", "not sent yet");
+        library.remove(PAPER).unwrap();
+        assert_eq!(library.annotations(PAPER).len(), 1);
+    }
+
+    #[test]
+    fn a_busy_moment_of_zotero_passes_unnoticed() {
+        let (library, store, fake) = synced_library("busy");
+        for (i, text) in ["We assemble", "features from", "deeper layers"].into_iter().enumerate() {
+            add(&library, AnnotationType::Highlight, text, &format!("{i}"));
+        }
+        fake.lock().unwrap().stumble = vec![429, 503, 0];
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert!(library.annotations(PAPER).iter().all(|a| a.sync_state == SyncState::Synced));
+        assert_eq!(fake.lock().unwrap().items.len(), 3);
+    }
+
+    #[test]
+    fn what_can_not_be_sent_does_not_wait_forever() {
+        let (library, store, _fake) = synced_library("nowhere");
+        add(&library, AnnotationType::Highlight, "words that are nowhere in this PDF at all", "");
+        sync_paper_annotations(&library, &store, PAPER).unwrap();
+        let r = sync_pending(&library, &store, true).unwrap();
+        assert_eq!((r.waiting, r.problems.len(), r.problems[0].reason.as_str()), (0, 1, NOT_IN_PDF));
+    }
+
+    /// Numbers that look random and are the same every time.
+    struct Dice(u64);
+    impl Dice {
+        fn roll(&mut self, sides: usize) -> usize {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) as usize % sides
+        }
+    }
+
+    /// The rounds to play: these few, or `MESS=100..200`.
+    fn rounds(usual: u64) -> std::ops::Range<u64> {
+        let asked = std::env::var("MESS").ok().and_then(|r| Some((r.split_once("..")?.0.parse().ok()?, r.split_once("..")?.1.parse().ok()?)));
+        asked.map_or(0..usual, |(a, b)| a..b)
+    }
+
+    /// What goes wrong during the next sync.
+    fn trouble(dice: &mut Dice, fake: &Arc<Mutex<FakeZotero>>) {
+        let mut f = fake.lock().unwrap();
+        f.stumble = (0..dice.roll(6)).map(|_| [0, 429, 500, 503, 502, 409][dice.roll(6)]).collect();
+        f.lose_replies = [0, 0, 1, 2, 5][dice.roll(5)];
+    }
+
+    fn calm(fake: &Arc<Mutex<FakeZotero>>) {
+        let mut f = fake.lock().unwrap();
+        f.stumble.clear();
+        f.lose_replies = 0;
+    }
+
+    /// Whatever is done on either side and whenever the connection breaks: in the end both have the same, and nothing that
+    /// was written is missing.
+    #[test]
+    fn annotations_come_through_any_mess() {
+        for seed in rounds(20) {
+            let (library, store, fake) = synced_library(&format!("mess-{seed}"));
+            fake.lock().unwrap().versioned = true;
+            let mut dice = Dice(seed * 7919 + 1);
+            let colors = ["#ff6666", "#5fb236", "#2ea8e5", "#a28ae5"];
+            // What was written, and in which annotation: it is named by the first word it was given.
+            let (mut words, mut thrown_away): (Vec<(String, String)>, HashSet<String>) = (Vec::new(), HashSet::new());
+            let name = |comment: &str| comment.split_whitespace().next().unwrap_or_default().to_string();
+            for step in 0..40 {
+                let here = load(&library);
+                let there: Vec<(String, String)> = fake.lock().unwrap().items.iter().map(|i| (i["key"].as_str().unwrap().to_string(), i["data"]["annotationComment"].as_str().unwrap().to_string())).collect();
+                let word = format!("w{step}");
+                match dice.roll(10) {
+                    0 | 1 => {
+                        let text = ["We assemble features", "from deeper layers", "features from"][dice.roll(3)];
+                        add(&library, AnnotationType::Highlight, text, &format!("n{step}"));
+                        words.push((format!("n{step}"), format!("n{step}")));
+                    }
+                    2 | 3 if !here.is_empty() => {
+                        let a = &here[dice.roll(here.len())];
+                        edit(&library, &a.id, json!({"comment": format!("{} {word}", a.comment)}));
+                        words.push((name(&a.comment), word));
+                    }
+                    4 if !here.is_empty() => {
+                        let a = &here[dice.roll(here.len())];
+                        edit(&library, &a.id, json!({"color": colors[dice.roll(4)], "tags": [word]}));
+                    }
+                    5 if !here.is_empty() => {
+                        let a = &here[dice.roll(here.len())];
+                        thrown_away.insert(name(&a.comment));
+                        library.update_annotations(PAPER, |all| all.iter_mut().filter(|x| x.id == a.id).for_each(|x| x.delete())).unwrap();
+                    }
+                    6 | 7 if !there.is_empty() => {
+                        let (key, comment) = &there[dice.roll(there.len())];
+                        change_there(&fake, key, json!({"annotationComment": format!("{comment} {word}")}));
+                        words.push((name(comment), word));
+                    }
+                    8 if !there.is_empty() => {
+                        let (key, _) = &there[dice.roll(there.len())];
+                        change_there(&fake, key, json!({"annotationColor": colors[dice.roll(4)], "tags": [{"tag": word}]}));
+                    }
+                    9 if !there.is_empty() && dice.roll(2) == 0 => {
+                        let (key, comment) = &there[dice.roll(there.len())];
+                        thrown_away.insert(name(comment));
+                        let mut f = fake.lock().unwrap();
+                        f.version += 1;
+                        f.items.retain(|i| i["key"] != key.as_str());
+                    }
+                    _ => {}
+                }
+                if dice.roll(3) == 0 {
+                    trouble(&mut dice, &fake);
+                    let _ = sync_paper_annotations(&library, &store, PAPER);
+                    calm(&fake);
+                }
+            }
+            for _ in 0..3 {
+                sync_paper_annotations(&library, &store, PAPER).unwrap();
+            }
+            let here = library.annotations(PAPER);
+            assert!(here.iter().all(|a| a.sync_state == SyncState::Synced && a.base.is_none()), "{seed}: {here:#?}");
+            let tags = |mut t: Vec<String>| {
+                t.sort();
+                t
+            };
+            let mut ours: Vec<_> = here.iter().map(|a| (a.zotero_key.clone().unwrap(), a.comment.clone(), a.color.clone(), tags(a.tags.clone()))).collect();
+            let text = |v: &Value| v.as_str().unwrap().to_string();
+            let mut theirs: Vec<_> = fake.lock().unwrap().items.iter().map(|i| {
+                let d = &i["data"];
+                (text(&i["key"]), text(&d["annotationComment"]), text(&d["annotationColor"]), tags(d["tags"].as_array().unwrap().iter().map(|t| text(&t["tag"])).collect()))
+            }).collect();
+            ours.sort();
+            theirs.sort();
+            assert_eq!(ours, theirs, "{seed}");
+            for (of, word) in words.iter().filter(|(of, _)| !thrown_away.contains(of)) {
+                let with: Vec<_> = ours.iter().filter(|a| a.1.split_whitespace().any(|w| w == word)).collect();
+                assert_eq!(with.len(), 1, "{seed}: {word} of {of} in {ours:#?}");
+            }
+            // And then there is nothing more to do: one question, no change.
+            let count = || {
+                let f = fake.lock().unwrap();
+                (f.requests, f.version)
+            };
+            let before = count();
+            sync_paper_annotations(&library, &store, PAPER).unwrap();
+            assert_eq!(count(), (before.0 + 1, before.1), "{seed}");
+        }
+    }
+
+    /// The annotations that are shown.
+    fn load(library: &Library) -> Vec<Annotation> {
+        library.annotations(PAPER).into_iter().filter(|a| a.sync_state != SyncState::PendingDelete).collect()
+    }
+
+    #[test]
+    fn notes_come_through_any_mess() {
+        for seed in rounds(20) {
+            let (library, store, fake) = synced_library(&format!("note-mess-{seed}"));
+            let mut dice = Dice(seed * 104729 + 3);
+            let (mut words, mut thrown_away): (Vec<(String, String)>, HashSet<String>) = (Vec::new(), HashSet::new());
+            let name = |text: &str| text.split_whitespace().next().unwrap_or_default().to_string();
+            let plain = |html: &Value| zotero_html_to_markdown(html.as_str().unwrap());
+            let mut log = Vec::new();
+            for step in 0..30 {
+                let here = load_local_notes(&library, PAPER);
+                let there: Vec<(String, String)> = fake.lock().unwrap().items.iter().filter(|i| i["data"]["deleted"] != 1).map(|i| (i["key"].as_str().unwrap().to_string(), plain(&i["data"]["note"]))).collect();
+                let word = format!("w{step}");
+                match dice.roll(8) {
+                    0 | 1 => {
+                        save_paper_note(&library, PAPER, None, &format!("n{step}"), None).unwrap();
+                        log.push(format!("here +n{step}"));
+                        words.push((format!("n{step}"), format!("n{step}")));
+                    }
+                    2 | 3 if !here.is_empty() => {
+                        let n = &here[dice.roll(here.len())];
+                        save_paper_note(&library, PAPER, Some(&n.id), &format!("{} {word}", n.markdown), Some(&n.markdown)).unwrap();
+                        log.push(format!("here {} +{word}", n.markdown));
+                        words.push((name(&n.markdown), word));
+                    }
+                    4 if !here.is_empty() => {
+                        let n = &here[dice.roll(here.len())];
+                        log.push(format!("here -{}", n.markdown));
+                        thrown_away.insert(name(&n.markdown));
+                        delete_paper_note(&library, PAPER, &n.id).unwrap();
+                    }
+                    5 | 6 if !there.is_empty() => {
+                        let (key, text) = &there[dice.roll(there.len())];
+                        change_there(&fake, key, json!({"note": format!("<p>{text} {word}</p>")}));
+                        log.push(format!("there {text} +{word}"));
+                        words.push((name(text), word));
+                    }
+                    7 if !there.is_empty() => {
+                        let (key, text) = &there[dice.roll(there.len())];
+                        log.push(format!("there -{text}"));
+                        thrown_away.insert(name(text));
+                        change_there(&fake, key, json!({"deleted": 1}));
+                    }
+                    _ => {}
+                }
+                if dice.roll(3) == 0 {
+                    trouble(&mut dice, &fake);
+                    log.push(format!("sync, trouble {:?}", Some(fake.lock().unwrap()).map(|f| (f.stumble.clone(), f.lose_replies))));
+                    let _ = sync_paper_notes(&library, &store, PAPER);
+                    calm(&fake);
+                }
+            }
+            for _ in 0..3 {
+                sync_paper_notes(&library, &store, PAPER).unwrap();
+            }
+            let here = read_notes(&library, PAPER);
+            assert!(here.iter().all(|n| n.sync_state == SyncState::Synced), "{seed}: {here:#?}");
+            let mut ours: Vec<_> = here.iter().map(|n| (n.zotero_key.clone().unwrap(), n.markdown.trim().to_string())).collect();
+            let mut theirs: Vec<_> = fake.lock().unwrap().items.iter().filter(|i| i["data"]["deleted"] != 1).map(|i| (i["key"].as_str().unwrap().to_string(), plain(&i["data"]["note"]).trim().to_string())).collect();
+            ours.sort();
+            theirs.sort();
+            assert_eq!(ours, theirs, "{seed}");
+            for (of, word) in words.iter().filter(|(of, _)| !thrown_away.contains(of)) {
+                assert!(ours.iter().any(|n| n.1.split_whitespace().any(|w| w == word)), "{seed}: {word} of {of} in {ours:?}\n{log:#?}");
+            }
+        }
+    }
+
+    fn paper(key: &str, version: u64, more: Value) -> Value {
+        let mut data = json!({"key": key, "itemType": "preprint", "title": key, "shortTitle": "", "date": "2024-03-15", "DOI": "", "url": "", "tags": [], "collections": []});
+        for (k, v) in more.as_object().unwrap() {
+            data[k] = v.clone();
+        }
+        json!({"key": key, "version": version, "data": data})
+    }
+
+    #[test]
+    fn an_edited_item_keeps_what_was_changed_in_zotero() {
+        let (library, store, fake) = synced_library("item-edit");
+        {
+            let mut f = fake.lock().unwrap();
+            f.version = 9;
+            f.items.push(paper("PAPER001", 9, json!({"tags": [{"tag": "auto", "type": 1}, {"tag": "old"}, {"tag": "theirs"}], "collections": ["COLL0001", "COLL0002"]})));
+        }
+        let was = json!({"title": "PAPER001", "shortTitle": "", "year": "2024", "doi": "", "url": "", "tags": ["auto", "old"], "collections": ["COLL0001"]});
+        let save = |edit: Value, was: Value| {
+            let mut all = was.clone();
+            for (k, v) in edit.as_object().unwrap() {
+                all[k] = v.clone();
+            }
+            all["was"] = was;
+            all["expectedVersion"] = 3.into();
+            update_item(&library, &store, "PAPER001", serde_json::from_value(all).unwrap())
+        };
+        let data = || fake.lock().unwrap().items[0]["data"].clone();
+        // Another version alone is no conflict. The tags and collections of both sides are there, and the date is whole.
+        let now = save(json!({"shortTitle": "P1", "tags": ["auto", "mine"], "collections": ["COLL0001", "COLL0003"]}), was.clone()).unwrap();
+        assert_eq!((now.short_title.as_str(), now.tags.join(" "), now.collections.join(" ")), ("P1", "auto theirs mine".into(), "COLL0001 COLL0002 COLL0003".into()));
+        assert_eq!((data()["date"].as_str(), &data()["tags"][0]), (Some("2024-03-15"), &json!({"tag": "auto", "type": 1})));
+        // The same again changes nothing, so that an edit can be sent twice.
+        let writes = fake.lock().unwrap().writes;
+        save(json!({"shortTitle": "P1", "tags": ["auto", "mine"], "collections": ["COLL0001", "COLL0003"]}), was.clone()).unwrap();
+        assert_eq!(fake.lock().unwrap().writes, writes);
+        // The same field changed to something else on both sides is one, until the reader chooses.
+        change_there(&fake, "PAPER001", json!({"title": "Theirs"}));
+        let e = save(json!({"title": "Ours"}), was.clone()).unwrap_err();
+        assert!(e.starts_with("CONFLICT::{") && e.contains("Theirs"), "{e}");
+        let edit = serde_json::from_value(json!({"title": "Ours", "year": "2025", "was": was, "force": true})).unwrap();
+        let now = update_item(&library, &store, "PAPER001", edit).unwrap();
+        assert_eq!((now.title.as_str(), now.year.as_str(), data()["date"].as_str()), ("Ours", "2025", Some("2025")));
+        // A change that arrives while this one is on its way is not overwritten, and a lost reply is not an error.
+        let other = fake.clone();
+        let mut once = false;
+        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+            if method == "PATCH" && !std::mem::replace(&mut once, true) {
+                change_there(&other, "PAPER001", json!({"url": "https://example.org"}));
+            }
+        }));
+        fake.lock().unwrap().lose_replies = 1;
+        let edit = serde_json::from_value(json!({"shortTitle": "P2", "was": {"shortTitle": "P1"}})).unwrap();
+        let now = update_item(&library, &store, "PAPER001", edit).unwrap();
+        assert_eq!((now.short_title.as_str(), now.url.as_str()), ("P2", "https://example.org"));
+    }
+
+    #[test]
+    fn many_items_change_although_one_does_not() {
+        let (library, store, fake) = synced_library("many");
+        {
+            let mut f = fake.lock().unwrap();
+            f.version = 200;
+            f.items = (0..120).map(|n| paper(&format!("PAPER{n:03}"), n + 1, json!({"tags": [{"tag": "auto", "type": 1}]}))).collect();
+        }
+        let keys: Vec<String> = (0..121).map(|n| format!("PAPER{n:03}")).collect();
+        // One is changed in Zotero between reading and writing, and the connection is bad.
+        let other = fake.clone();
+        let mut once = false;
+        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+            if method == "POST" && !std::mem::replace(&mut once, true) {
+                change_there(&other, "PAPER007", json!({"title": "Edited"}));
+                other.lock().unwrap().lose_replies = 1;
+            }
+        }));
+        let input = BatchModifyInput { item_keys: keys.clone(), add_collection: Some("COLL0001".into()), add_tags: vec!["new".into()], ..Default::default() };
+        let all = batch_modify_items(&store, input).unwrap();
+        assert!(all.len() == 120 && all.iter().all(|i| i.tags == ["auto", "new"] && i.collections == ["COLL0001"]));
+        {
+            let f = fake.lock().unwrap();
+            assert!(f.items.iter().all(|i| i["data"]["tags"] == json!([{"tag": "auto", "type": 1}, {"tag": "new"}]) && i["data"]["collections"] == json!(["COLL0001"])));
+            assert!(f.items.iter().any(|i| i["data"]["title"] == "Edited"));
+        }
+        // To the trash and out of it, and then for good.
+        assert_eq!(batch_delete_items(&library, &store, keys).unwrap(), 121);
+        assert!(fake.lock().unwrap().items.iter().all(|i| i["data"]["deleted"] == 1));
+        restore_item(&store, "PAPER007").unwrap();
+        delete_item_permanently(&library, &store, "PAPER001").unwrap();
+        delete_item_permanently(&library, &store, "PAPER001").unwrap();
+        fake.lock().unwrap().items.retain(|i| i["key"].as_str().unwrap() < "PAPER045");
+        fake.lock().unwrap().stumble = vec![503, 0];
+        assert_eq!(empty_trash(&library, &store).unwrap(), 43);
+        assert_eq!(fake.lock().unwrap().items.len(), 1);
+    }
+
+    #[test]
+    fn collections_are_made_once_and_go_as_a_whole() {
+        let (library, store, fake) = synced_library("collections");
+        store.save_settings(&Settings { user_id: "78".into(), ..store.settings() }).unwrap();
+        fake.lock().unwrap().lose_replies = 1;
+        let top = create_collection(&store, "Top", None, None).unwrap();
+        let sub = create_collection(&store, "Sub", Some(&top.key), None).unwrap();
+        fake.lock().unwrap().lose_replies = 1;
+        assert_eq!(rename_collection(&store, &sub.key, "Below").unwrap().parent_collection, Some(top.key.clone()));
+        let names: Vec<_> = list_collections(&store).unwrap().into_iter().map(|c| c.name).collect();
+        assert_eq!(names, ["Below", "Top"]);
+        {
+            let mut f = fake.lock().unwrap();
+            f.items.push(paper("PAPER001", 1, json!({"collections": [sub.key]})));
+            f.items.push(paper("PAPER002", 1, json!({})));
+        }
+        // When it can't be told what is in it, nothing goes.
+        invalidate_api_cache();
+        fake.lock().unwrap().down = true;
+        assert!(delete_collection(&library, &store, &top.key, true).is_err());
+        fake.lock().unwrap().down = false;
+        let done = delete_collection(&library, &store, &top.key, true).unwrap();
+        assert_eq!((done.deleted_collections, done.deleted_items), (vec![sub.key, top.key], vec!["zotero-paper001".to_string()]));
+        let f = fake.lock().unwrap();
+        assert_eq!(f.items.iter().map(|i| (i["key"].as_str().unwrap(), i["data"]["deleted"] == 1)).collect::<Vec<_>>(), [("PAPER001", true), ("PAPER002", false)]);
+    }
+
+    /// The list of a library that is being changed is read again instead of being taken for whole.
+    #[test]
+    fn a_list_that_is_cut_short_deletes_nothing() {
+        let (library, store, fake) = synced_library("cut");
+        let marks: Vec<Value> = (0..130).map(|n| json!({"key": format!("MARK{n:04}"), "version": 1, "data": {"key": format!("MARK{n:04}"), "itemType": "annotation", "annotationType": "note", "annotationComment": format!("{n}"), "annotationColor": "#ffd400", "annotationPosition": r#"{"pageIndex":0,"rects":[[10,10,20,20]]}"#, "annotationSortIndex": "00000|000000|00000", "parentItem": "ATTA0001", "tags": []}})).collect();
+        {
+            let mut f = fake.lock().unwrap();
+            f.version = 5;
+            f.items = marks;
+        }
+        assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap().annotations.len(), 130);
+        // Another program deletes one after the first page was read: what moved up must not be missed.
+        let other = fake.clone();
+        let mut once = false;
+        fake.lock().unwrap().on_request = Some(Box::new(move |_, path| {
+            if path.ends_with("start=100") && !std::mem::replace(&mut once, true) {
+                let mut f = other.lock().unwrap();
+                f.version += 1;
+                f.items.remove(3);
+            }
+        }));
+        let r = sync_paper_annotations(&library, &store, PAPER).unwrap();
+        assert_eq!((r.annotations.len(), r.deleted), (129, 1));
     }
 
     #[test]
@@ -8151,7 +7931,6 @@ one <strong>bold</strong>
             })
             .unwrap();
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        assert_eq!(sync_pending(&library, &store, true).unwrap().annotations, [PAPER]);
         assert_eq!(fake.lock().unwrap().items[0]["data"]["annotationComment"], "still wanted");
         assert!(sync_pending(&library, &store, true).unwrap().annotations.is_empty());
     }
@@ -8342,15 +8121,14 @@ one <strong>bold</strong>
             child("MARK0002", "annotation", "ATTA0002"),
             child("N0TE2222", "note", "ITEM0002"),
         ]);
-        let (user, key, _) = require_auth(&store).unwrap();
-        move_children(&authed_http().unwrap(), &user, &key, "ITEM0002", "ITEM0001").unwrap();
+        move_children(&connect(&store).unwrap().0, "ITEM0002", "ITEM0001").unwrap();
         let parent = |k: &str| fake.lock().unwrap().items.iter().find(|i| i["key"] == k).unwrap()["data"]["parentItem"].as_str().unwrap().to_string();
         assert_eq!(["ATTA0002", "ATTA0003", "MARK0002", "N0TE2222"].map(parent), ["ITEM0001", "ITEM0002", "ATTA0002", "ITEM0001"]);
         // An item without a PDF gets those there are.
-        move_children(&authed_http().unwrap(), &user, &key, "ITEM0002", "ITEM0003").unwrap();
+        move_children(&connect(&store).unwrap().0, "ITEM0002", "ITEM0003").unwrap();
         assert_eq!(parent("ATTA0003"), "ITEM0003");
         fake.lock().unwrap().down = true;
-        assert!(move_children(&authed_http().unwrap(), &user, &key, "ITEM0001", "ITEM0003").is_err());
+        assert!(move_children(&connect(&store).unwrap().0, "ITEM0001", "ITEM0003").is_err());
         drop(library);
     }
 

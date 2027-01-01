@@ -1851,8 +1851,7 @@ pub fn annotation_delete(
             found = true;
             // In a linked paper it may be in Zotero without this side knowing yet.
             if ann.zotero_key.is_some() || linked {
-                ann.sync_state = SyncState::PendingDelete;
-                ann.date_modified = annotations::now_iso();
+                ann.delete();
                 true
             } else {
                 false
@@ -1861,6 +1860,13 @@ pub fn annotation_delete(
         found
     })?;
     found.then_some(()).ok_or_else(|| "Couldn't find the annotation".to_string())
+}
+
+/// What was made here and can't go to Zotero as it is, and why.
+#[tauri::command]
+pub async fn zotero_sync_problems(state: State<'_, Arc<AppState>>) -> Result<Vec<zotero::SyncProblem>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(zotero::sync_problems(&state.library, &state.zotero))).await
 }
 
 /// How many changes to papers wait for another Zotero account than the one connected now.

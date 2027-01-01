@@ -1,9 +1,10 @@
 import { Glyph } from './Glyph'
 import { useEffect, useMemo, useState } from 'react'
-import { api, type ActiveTranslation, type UsageSummary, type UsageTotals } from './api'
+import { api, type ActiveTranslation, type SyncProblem, type UsageSummary, type UsageTotals } from './api'
 import { clearAiLog, useAiActivity, type AiKind, type AiLogEntry } from './activity'
 import { CloseIcon } from './Icons'
-import { t, useT } from './i18n'
+import { t, tError, useT } from './i18n'
+import { dropFailed, retryFailed, type FailedOp, type OfflineOp } from './offlineQueue'
 import { formatTokens } from './StatusBar'
 
 export type Problem = {
@@ -59,6 +60,21 @@ function TotalsRow({ name, v, max }: { name: string; v: UsageTotals; max: number
   )
 }
 
+/** What a change to the library was, for the reader. */
+function opLabel(op: OfflineOp, titleOf: (id: string) => string | null): string {
+  const paper = (key: string) => titleOf(`zotero-${key.toLowerCase()}`) ?? key
+  const papers = (keys: string[]) => (keys.length === 1 ? paper(keys[0]!) : t('{n} papers', { n: keys.length }))
+  switch (op.kind) {
+    case 'updateItem': return `${t('Edit')} · ${paper(op.itemKey)}`
+    case 'batchModify': return `${t('Edit')} · ${papers(op.input.itemKeys)}`
+    case 'deleteItems': return `${t('Move to Trash')} · ${papers(op.itemKeys)}`
+    case 'mergeDuplicates': return `${t('Merge into selected')} · ${paper(op.primaryKey)}`
+    case 'createCollection': return `${t('New collection')} · ${op.name}`
+    case 'renameCollection': return `${t('Rename collection')} · ${op.name}`
+    case 'deleteCollection': return t('Delete collection')
+  }
+}
+
 /** IDE-style panel under the workspace: problems in the open paper, running work, and AI history with usage. */
 export function BottomPanel({
   tab,
@@ -82,7 +98,15 @@ export function BottomPanel({
   docId: string | null
   docTitle: string | null
   titleOf: (id: string) => string | null
-  offline: { pending: number; online: boolean; syncing: boolean; syncError: string | null; syncNow: () => void }
+  offline: {
+    pending: number
+    online: boolean
+    syncing: boolean
+    syncError: string | null
+    syncNow: () => void
+    failed: FailedOp[]
+    problems: SyncProblem[]
+  }
   onOpenDoc: (id: string) => void
 }) {
   useT()
@@ -148,7 +172,7 @@ export function BottomPanel({
     window.addEventListener('pointerup', up)
   }
 
-  const taskCount = active.length + pending.length + (offline.pending > 0 ? 1 : 0)
+  const taskCount = active.length + pending.length + (offline.pending > 0 ? 1 : 0) + offline.failed.length + offline.problems.length
   const byModel = usage ? Object.entries(usage.byModel).sort((a, b) => b[1].tokensIn + b[1].tokensOut - (a[1].tokensIn + a[1].tokensOut)) : []
   const byKind = usage ? Object.entries(usage.byKind).sort((a, b) => b[1].tokensIn + b[1].tokensOut - (a[1].tokensIn + a[1].tokensOut)) : []
   const maxModel = Math.max(0, ...byModel.map(([, v]) => v.tokensIn + v.tokensOut))
@@ -267,6 +291,28 @@ export function BottomPanel({
                   <button type="button" className="bp-action ico" disabled={offline.syncing || !offline.online} onClick={offline.syncNow} title={t('Sync now')} aria-label={t('Sync now')}><Glyph name="refresh" /></button>
                 </li>
               )}
+              {offline.failed.map(({ op, reason, conflict }) => {
+                const why = conflict ? t('Also changed in Zotero') : tError(reason)
+                const again = conflict ? t('Overwrite with mine') : t('Retry')
+                return (
+                  <li key={op.id} className="bp-task">
+                    <span className="sb-dot err" aria-hidden="true" />
+                    <span className="bp-task-title" title={why}>
+                      {opLabel(op, titleOf)} · {why}
+                    </span>
+                    <button type="button" className={`bp-action${conflict ? '' : ' ico'}`} onClick={() => { retryFailed(op.id); offline.syncNow() }} title={again} aria-label={again}>{conflict ? again : <Glyph name="refresh" />}</button>
+                    <button type="button" className="bp-action ico" onClick={() => dropFailed(op.id)} title={t('Discard this change')} aria-label={t('Discard this change')}><Glyph name="close" /></button>
+                  </li>
+                )
+              })}
+              {offline.problems.map(p => (
+                <li key={`${p.docId}-${p.id}`} className="bp-task">
+                  <span className="sb-dot err" aria-hidden="true" />
+                  <button type="button" className="bp-task-title" onClick={() => onOpenDoc(p.docId)} title={`${p.title}\n${p.text}`}>
+                    {p.text ? `“${p.text}”` : p.title} · {tError(p.reason)}
+                  </button>
+                </li>
+              ))}
             </ul>
           ))}
 

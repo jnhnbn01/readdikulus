@@ -1650,5 +1650,14 @@
   "Opening the paper in Split View…": "Split View로 논문을 여는 중…",
   "Reference": "참고문헌",
   "Side by side": "나란히",
-  "Printed size": "인쇄 크기"
+  "Printed size": "인쇄 크기",
+  "Discard this change": "이 변경 버리기",
+  "Also changed in Zotero": "Zotero에서도 바뀌었습니다",
+  "{n} changes Zotero didn't take": "Zotero에 보내지 못한 변경 {n}개",
+  "{n} brought back: changed in Zotero since": "{n}개 되살림: 그사이 Zotero에서 수정됨",
+  "Its text couldn't be found in the PDF": "PDF에서 해당 문장을 찾지 못했습니다",
+  "This paper is no longer in Zotero": "이 논문은 더 이상 Zotero에 없습니다",
+  "A picture in it is not on this Mac any more": "메모에 든 그림이 이 Mac에 더 이상 없습니다",
+  "Couldn't save annotation to Zotero": "주석을 Zotero에 저장하지 못했습니다",
+  "The Zotero item or user was not found": "Zotero에서 해당 항목을 찾지 못했습니다"
 }

@@ -5,6 +5,7 @@ import { copyToClipboard } from './citations'
 import { buildStudyNoteMarkdown } from './exportNote'
 import { t } from './i18n'
 import { noteDrafts } from './noteDrafts'
+import { problemsChanged, syncSoon } from './offlineQueue'
 import { withPictures, withoutPictures } from './notePictures'
 import { withTextFit } from './textBox'
 import type { NoticesState } from './useNotices'
@@ -149,12 +150,15 @@ export function useAnnotations({
           list = await api.annotationsList(docId)
         }
         showAnnotations(docId, list)
+        if (res.waiting) syncSoon()
+        problemsChanged()
         // The paper's notes go along when asked for by hand; otherwise they are read as the paper opens.
         if (!silent) await syncNotesRef.current(docId)
         const parts: string[] = []
         if (res.pushed > 0) parts.push(t('pushed {n}', { n: res.pushed }))
         if (res.pulled > 0) parts.push(t('pulled {n}', { n: res.pulled }))
         if (res.deleted > 0) parts.push(t('removed {n}', { n: res.deleted }))
+        if (res.restored > 0) parts.push(t('{n} brought back: changed in Zotero since', { n: res.restored }))
         if (res.unplaced > 0) parts.push(t('{n} only here: not found in the PDF', { n: res.unplaced }))
         const notice = parts.length ? t('Synced ({summary})', { summary: parts.join(', ') }) : t('Up to date with Zotero')
         const refused = res.failed > 0 ? t('Zotero refused {n} annotations: {reason}', { n: res.failed, reason: res.error ?? '' }) : null
@@ -166,6 +170,7 @@ export function useAnnotations({
       } catch (e) {
         const text = errorText(e)
         if (loadedRef.current?.id === docId) setAnnSyncError(text)
+        syncSoon()
         return text
       } finally {
         syncingCount.current -= 1

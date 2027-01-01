@@ -292,10 +292,14 @@ export type ZoteroUpdateItemInput = {
   collections?: string[]
   expectedVersion?: number
   force?: boolean
+  /** The same fields as they were before the edit: only what differs is written, on top of what Zotero has by then. */
+  was?: ZoteroUpdateItemInput
 }
 
+/** Something made here that Zotero doesn't take as it is: it stays here, and `reason` says why. */
+export type SyncProblem = { docId: string; title: string; id: string; note: boolean; text: string; reason: string }
 export type NotesSync = { notes: PaperNote[]; waiting: number; keptBoth: number; error: string | null }
-export type PendingSync = { annotations: string[]; notes: string[]; waiting: number; keptBoth: number; offline: boolean; error: string | null }
+export type PendingSync = { annotations: string[]; notes: string[]; waiting: number; keptBoth: number; offline: boolean; error: string | null; problems: SyncProblem[] }
 
 export type PaperNote = {
   id: string
@@ -304,6 +308,8 @@ export type PaperNote = {
   markdown: string
   dateModified: string
   syncState: SyncState
+  /** Why it can't go to Zotero. */
+  problem?: string | null
 }
 
 /** Rectangles of a passage on one page of the PDF: `[left, bottom, right, top]`, from the page's bottom left. */
@@ -397,6 +403,8 @@ export type Annotation = {
   anchor?: TextAnchor | null
   contextHint?: string | null
   syncState: SyncState
+  /** Why it can't go to Zotero. */
+  problem?: string | null
   dateAdded: string
   dateModified: string
 }
@@ -432,6 +440,10 @@ export type SyncSummary = {
   unplaced: number
   /** Annotations Zotero refused, and why the first one was. */
   failed: number
+  /** Deleted here, but worked on in Zotero since: they are back. */
+  restored: number
+  /** Changes that could not be sent yet. */
+  waiting: number
   error?: string | null
   /** The paper is now shown in another PDF of its Zotero item, with other places on the pages. */
   pdfChanged: boolean
@@ -741,6 +753,7 @@ export const api = {
   /** Sends what waits in any paper: notes, and with `marks` annotations. */
   zoteroSyncPending: (marks: boolean) => invoke<PendingSync>('zotero_sync_pending', { marks }),
   /** Changes to papers that wait for another account than the one connected now. */
+  zoteroSyncProblems: () => invoke<SyncProblem[]>('zotero_sync_problems'),
   zoteroWaitingElsewhere: () => invoke<number>('zotero_waiting_elsewhere'),
   // Storage & cache management
   storageSummary: () => invoke<StorageSummary>('storage_summary'),

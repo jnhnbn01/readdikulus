@@ -83,6 +83,7 @@ export function App() {
   const { askLlm, llm } = models
   const { setBoardOpen } = dialogs
   const { offlineQueue, zoteroConnected } = zotero
+  const refusedByZotero = offlineQueue.failed.length + offlineQueue.problems.length
   const { createAnnotation } = marks
   const { open } = loader
   const { setDockPop } = dock
@@ -238,7 +239,11 @@ export function App() {
           onJumpBlock={jumpToBlock}
           translation={view === 'doc' && status ? { done: status.done, total: status.total, running: status.running, error: status.error } : null}
           modelLabel={llm ? (llm.model ? `${llm.label} · ${llm.model}` : llm.label) : ''}
-          zotero={{ connected: zoteroConnected, syncing: offlineQueue.syncing, error: offlineQueue.syncError, pending: offlineQueue.pending }}
+          zotero={{ connected: zoteroConnected, syncing: offlineQueue.syncing, error: offlineQueue.syncError ?? (refusedByZotero ? t("{n} changes Zotero didn't take", { n: refusedByZotero }) : null), pending: offlineQueue.pending }}
+          onOpenTasks={() => {
+            setBottomTab('tasks')
+            setBottomOpen(true)
+          }}
           problems={problems.length}
           panelOpen={bottomOpen}
           onTogglePanel={() => {

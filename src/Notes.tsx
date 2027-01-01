@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { api, errorText, type PaperNote } from './api'
 import { APPEARANCE, setAppearance, useAppearance } from './appearance'
 import { Glyph } from './Glyph'
-import { t, useT } from './i18n'
+import { t, tError, useT } from './i18n'
 import { LiveMarkdown } from './LiveMarkdown'
 import { newHistory, type EditHistory, type LivePage } from './liveEditor'
 import { insertBlock } from './markdownLines'
@@ -415,8 +415,8 @@ export function NotesPanel({
               {rest && <p className="note-card-rest">{rest}</p>}
               <div className="note-card-head">
                 <span
-                  className={`ann-state ${n.syncState}`}
-                  title={stateName(n.syncState)}
+                  className={`ann-state ${n.problem ? 'problem' : n.syncState}`}
+                  title={n.problem ? tError(n.problem) : stateName(n.syncState)}
                 />
                 <span className="note-card-meta">{away ? t('Open in another window') : n.dateModified ? n.dateModified.slice(0, 10) : t('Local')}</span>
                 <button

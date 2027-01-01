@@ -86,7 +86,7 @@ pub struct TextAnchor {
 }
 
 /// Link between a paper in OpenPaper's library and its Zotero parent item & PDF attachment.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ZoteroLink {
     pub user_id: String,
@@ -94,10 +94,49 @@ pub struct ZoteroLink {
     pub attachment_key: String,
     #[serde(default)]
     pub collection_keys: Vec<String>,
+    /// The version of the Zotero library that the annotations here were last made the same as.
     #[serde(default)]
     pub library_version: Option<u64>,
     #[serde(default)]
     pub last_synced_at: Option<u64>,
+    /// How many annotations there were then. Another number means that the file here is not the one of then.
+    #[serde(default)]
+    pub synced: Option<usize>,
+}
+
+/// What an annotation says, as Zotero had it when the two were last the same.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Content {
+    pub annotation_type: AnnotationType,
+    pub color: String,
+    pub text: String,
+    pub comment: String,
+    pub tags: Vec<String>,
+}
+
+impl Content {
+    pub fn of(a: &Annotation) -> Self {
+        Self { annotation_type: a.annotation_type, color: a.color.clone(), text: a.text.clone(), comment: a.comment.clone(), tags: a.tags.clone() }
+    }
+
+    /// Whether an annotation in Zotero still says this. Spaces and the order of tags don't survive the way there.
+    pub fn still(&self, there: &Annotation) -> bool {
+        let sorted = |tags: &[String]| {
+            let mut t = tags.to_vec();
+            t.sort();
+            t
+        };
+        self.annotation_type == there.annotation_type
+            && self.color.eq_ignore_ascii_case(&there.color)
+            && same_words(&self.text, &there.text)
+            && same_words(&self.comment, &there.comment)
+            && sorted(&self.tags) == sorted(&there.tags)
+    }
+}
+
+fn same_words(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -140,6 +179,13 @@ pub struct Annotation {
     /// The position was corrected here and has to be sent with the next update.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moved: bool,
+    /// What Zotero has, while this differs from it: only what was changed here is sent, and what was changed there
+    /// meanwhile is told apart from it. Of a new one, what was sent first: it may be there, and only the reply lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Content>,
+    /// Why it can't be sent. It is tried again when it or its paper is worked on, not by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
     #[serde(default)]
     pub date_added: String,
     #[serde(default)]
@@ -165,16 +211,39 @@ impl Annotation {
             && self.tags == other.tags
     }
 
+    /// Call before it is changed here.
+    fn changing(&mut self) {
+        if self.sync_state == SyncState::Synced {
+            self.base = Some(Content::of(self));
+        }
+        self.problem = None;
+    }
+
+    /// Deletes it here; the next sync deletes it in Zotero.
+    pub fn delete(&mut self) {
+        self.changing();
+        self.sync_state = SyncState::PendingDelete;
+        self.date_modified = now_iso();
+    }
+
+    /// Something has to go to Zotero, and nothing is known to stand in its way.
+    pub fn waits(&self) -> bool {
+        self.sync_state != SyncState::Synced && self.problem.is_none()
+    }
+
     /// Forgets the Zotero item, so the next sync uploads this as a new one.
     pub fn detach(&mut self) {
         self.zotero_key = None;
         self.zotero_version = None;
+        self.base = None;
+        self.problem = None;
         self.sync_state = SyncState::PendingCreate;
     }
 }
 
 /// Changes an annotation as asked, and has the next sync send it.
 pub fn apply_update(ann: &mut Annotation, patch: UpdateAnnotationInput, pdf_map: Option<&PdfMap>) {
+    ann.changing();
     if let Some(kind) = patch.annotation_type {
         ann.annotation_type = kind;
     }
@@ -250,7 +319,7 @@ pub struct UpdateAnnotationInput {
     pub position: Option<AnnotationPosition>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSummary {
     pub annotations: Vec<Annotation>,
@@ -262,6 +331,10 @@ pub struct SyncSummary {
     /// Annotations Zotero refused, and why the first one was.
     pub failed: usize,
     pub error: Option<String>,
+    /// Deleted here, but worked on in Zotero since: they are back.
+    pub restored: usize,
+    /// Changes that were not sent yet and can be.
+    pub waiting: usize,
     /// The paper is now shown in another PDF of its Zotero item, with other places on the pages.
     pub pdf_changed: bool,
     pub synced_at: u64,
@@ -431,6 +504,8 @@ pub fn create_local(
         context_hint,
         sync_state,
         moved: false,
+        base: None,
+        problem: None,
         date_added: now.clone(),
         date_modified: now,
     }
@@ -483,6 +558,7 @@ pub fn repair_position(ann: &mut Annotation, pdf_map: &PdfMap, source: Option<&s
         return false;
     }
     ann.context_hint = ann.position.as_ref().and_then(|p| pdfmap::context_at_position(pdf_map, p));
+    ann.changing();
     ann.moved = true;
     ann.sync_state = SyncState::PendingUpdate;
     true
@@ -524,6 +600,7 @@ pub fn relocate(ann: &mut Annotation, old: &PdfMap, new: &PdfMap, source: Option
     ann.page_label = to.page_label;
     ann.sort_index = to.sort_index;
     if ann.zotero_key.is_some() {
+        ann.changing();
         ann.moved = true;
         ann.sync_state = SyncState::PendingUpdate;
     }
@@ -580,29 +657,81 @@ pub fn to_zotero_create_payload(ann: &Annotation, attachment_key: &str) -> serde
     payload
 }
 
-/// Serializes mutable fields into a Zotero Web API v3 `PATCH` payload.
-pub fn to_zotero_patch_payload(ann: &Annotation) -> serde_json::Value {
-    let tags: Vec<serde_json::Value> = ann
-        .tags
-        .iter()
-        .map(|t| serde_json::json!({ "tag": t }))
-        .collect();
-    let mut patch = serde_json::json!({
-        "annotationComment": ann.comment,
-        "annotationColor": ann.color,
-        "tags": tags
-    });
+/// What has to be changed in Zotero: only what was changed here, where that is known. Empty when nothing was.
+pub fn to_zotero_patch_payload(ann: &Annotation) -> serde_json::Map<String, serde_json::Value> {
+    let mut patch = serde_json::Map::new();
+    let changed = |same: fn(&Content, &Annotation) -> bool| ann.base.as_ref().is_none_or(|b| !same(b, ann));
+    if changed(|b, a| b.comment == a.comment) {
+        patch.insert("annotationComment".into(), ann.comment.as_str().into());
+    }
+    if changed(|b, a| b.color == a.color) {
+        patch.insert("annotationColor".into(), ann.color.as_str().into());
+    }
+    if changed(|b, a| b.tags == a.tags) {
+        patch.insert("tags".into(), ann.tags.iter().map(|t| serde_json::json!({ "tag": t })).collect());
+    }
     if ann.marks_text() {
         // Only highlight ↔ underline can be switched on an existing annotation.
-        patch["annotationType"] = ann.annotation_type.as_str().into();
-        patch["annotationText"] = ann.text.as_str().into();
+        if changed(|b, a| b.annotation_type == a.annotation_type) {
+            patch.insert("annotationType".into(), ann.annotation_type.as_str().into());
+        }
+        if changed(|b, a| b.text == a.text) {
+            patch.insert("annotationText".into(), ann.text.as_str().into());
+        }
     }
     if let Some(pos) = ann.position.as_ref().filter(|_| ann.moved) {
-        patch["annotationPosition"] = serde_json::to_string(pos).unwrap_or_default().into();
-        patch["annotationSortIndex"] = ann.sort_index.as_str().into();
-        patch["annotationPageLabel"] = ann.page_label.as_str().into();
+        patch.insert("annotationPosition".into(), serde_json::to_string(pos).unwrap_or_default().into());
+        patch.insert("annotationSortIndex".into(), ann.sort_index.as_str().into());
+        patch.insert("annotationPageLabel".into(), ann.page_label.as_str().into());
     }
     patch
+}
+
+/// Two comments on one passage as one: both, unless one has the other in it.
+fn both_comments(theirs: &str, ours: &str) -> String {
+    if theirs.contains(ours) {
+        theirs.to_string()
+    } else if ours.contains(theirs) {
+        ours.to_string()
+    } else {
+        format!("{theirs}\n\n{ours}")
+    }
+}
+
+/// Puts the changes made here on top of `there`, what Zotero has by now. What was changed on one side only is taken from
+/// that side. Of what was changed on both, comments and tags are put together; for the rest this side is the later one.
+pub fn rebase(ann: &mut Annotation, there: &Annotation) {
+    // Changed by an earlier version of the app, which didn't keep what it was: all of it may have been changed.
+    let base = ann.base.take().unwrap_or_else(|| Content { comment: String::new(), ..Content::of(there) });
+    let pick = |ours: &String, was: &String, theirs: &String| if ours == was { theirs.clone() } else { ours.clone() };
+    ann.comment = if ann.comment == base.comment {
+        there.comment.clone()
+    } else if same_words(&there.comment, &base.comment) {
+        ann.comment.clone()
+    } else {
+        both_comments(&there.comment, &ann.comment)
+    };
+    ann.color = pick(&ann.color, &base.color, &there.color);
+    ann.text = pick(&ann.text, &base.text, &there.text);
+    if ann.annotation_type == base.annotation_type {
+        ann.annotation_type = there.annotation_type;
+    }
+    let mut tags: Vec<String> = there.tags.iter().filter(|t| ann.tags.contains(t) || !base.tags.contains(t)).cloned().collect();
+    tags.extend(ann.tags.iter().filter(|t| !base.tags.contains(t) && !there.tags.contains(t)).cloned());
+    ann.tags = tags;
+    if !ann.moved {
+        ann.position = there.position.clone();
+        ann.page_label = there.page_label.clone();
+        ann.sort_index = there.sort_index.clone();
+    }
+    ann.zotero_version = there.zotero_version;
+    ann.parent_attachment = there.parent_attachment.clone();
+    if ann.same_content(there) && !ann.moved {
+        ann.sync_state = SyncState::Synced;
+        ann.date_modified = there.date_modified.clone();
+    } else {
+        ann.base = Some(Content::of(there));
+    }
 }
 
 /// Parses a Zotero `annotationPosition` JSON string or object, normalizing both flat `[x, y, ...]`
@@ -744,6 +873,8 @@ pub fn from_zotero_item(
         context_hint,
         sync_state: SyncState::Synced,
         moved: false,
+        base: None,
+        problem: None,
         date_added,
         date_modified,
     })
@@ -803,10 +934,13 @@ pub fn merge_remote(
             prev.moved = prev.position != rem.position;
             prev.local_id = Some(std::mem::replace(&mut prev.id, zk.clone()));
             prev.zotero_key = Some(zk);
-            prev.zotero_version = rem.zotero_version;
-            prev.parent_attachment = rem.parent_attachment;
-            if prev.sync_state != SyncState::PendingDelete {
+            if prev.sync_state == SyncState::PendingDelete {
+                prev.zotero_version = rem.zotero_version;
+                prev.parent_attachment = rem.parent_attachment;
+            } else {
+                // It may have been changed there too since it arrived.
                 prev.sync_state = SyncState::PendingUpdate;
+                rebase(&mut prev, &rem);
             }
             merged.push(prev);
         } else if let Some(i) = unsynced.iter().position(|a| {
@@ -922,6 +1056,7 @@ mod tests {
             collection_keys: vec![],
             library_version: None,
             last_synced_at: None,
+            synced: None,
         };
         let created = create_local(
             CreateAnnotationInput {

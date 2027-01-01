@@ -1650,5 +1650,14 @@
   "Opening the paper in Split View…": "Abriendo el artículo en Split View…",
   "Reference": "Referencia",
   "Side by side": "Lado a lado",
-  "Printed size": "Tamaño impreso"
+  "Printed size": "Tamaño impreso",
+  "Discard this change": "Descartar este cambio",
+  "Also changed in Zotero": "También se cambió en Zotero",
+  "{n} changes Zotero didn't take": "{n} cambios que Zotero no aceptó",
+  "{n} brought back: changed in Zotero since": "{n} recuperadas: se cambiaron en Zotero entretanto",
+  "Its text couldn't be found in the PDF": "No se encontró su texto en el PDF",
+  "This paper is no longer in Zotero": "Este artículo ya no está en Zotero",
+  "A picture in it is not on this Mac any more": "Una imagen que contiene ya no está en este Mac",
+  "Couldn't save annotation to Zotero": "No se pudo guardar la anotación en Zotero",
+  "The Zotero item or user was not found": "No se encontró el elemento en Zotero"
 }

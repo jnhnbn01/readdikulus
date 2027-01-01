@@ -870,7 +870,10 @@ impl Library {
         let mut all = self.annotations(id);
         let out = change(&mut all);
         if self.path(id, "doc")?.exists() {
-            write_durable(&self.path(id, "annotations")?, &serde_json::to_vec(&all).unwrap())?;
+            let (path, bytes) = (self.path(id, "annotations")?, serde_json::to_vec(&all).unwrap());
+            if !std::fs::read(&path).is_ok_and(|now| now == bytes) {
+                write_durable(&path, &bytes)?;
+            }
         }
         Ok(out)
     }
@@ -1100,8 +1103,12 @@ impl Library {
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let _guard = self.write.lock().unwrap();
+        // Marks that Zotero doesn't have as they are here stay, and are sent when the paper is here again.
+        let unsent = self.zotero_link(id).is_some() && self.annotations(id).iter().any(|a| a.sync_state != crate::annotations::SyncState::Synced);
         for suffix in all_suffixes() {
-            let _ = std::fs::remove_file(self.path(id, &suffix)?);
+            if !(unsent && suffix == "annotations") {
+                let _ = std::fs::remove_file(self.path(id, &suffix)?);
+            }
         }
         if let Ok(pdf_path) = self.pdf_cache_path(id) {
             let _ = std::fs::remove_file(pdf_path);

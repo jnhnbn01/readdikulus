@@ -25,7 +25,7 @@ import {
   type CiteStyle,
 } from './citations'
 import { BatchCollections } from './BatchCollections'
-import { enqueueOfflineOp, inOrder, isNetworkError, laterEdit, newZoteroKey, queuedElsewhere } from './offlineQueue'
+import { editOf, enqueueOfflineOp, inOrder, isNetworkError, newZoteroKey, queuedElsewhere } from './offlineQueue'
 import {
   TAG_COLORS,
   ZOTERO_DUPLICATES_COL,
@@ -1639,6 +1639,8 @@ function ZoteroItemEditDialog({
   onClose: () => void
 }) {
   useT()
+  // As it was when it was opened: what differs from it was changed here.
+  const [opened] = useState(item)
   const [title, setTitle] = useState(item.title)
   const [shortTitle, setShortTitle] = useState(item.shortTitle ?? '')
   const [year, setYear] = useState(item.year)
@@ -1713,7 +1715,7 @@ function ZoteroItemEditDialog({
     setSaving(true)
     setError(null)
     setConflictRemote(null)
-    const patch: ZoteroUpdateItemInput = {
+    const patch = editOf(opened, {
       title: title.trim(),
       shortTitle: shortTitle.trim(),
       year: year.trim(),
@@ -1721,9 +1723,8 @@ function ZoteroItemEditDialog({
       url: url.trim(),
       tags: finalTags,
       collections: [...selectedCols],
-      expectedVersion: force ? undefined : item.version,
       force,
-    }
+    })
     try {
       const updated = await inOrder(() => api.zoteroUpdateItem(item.key, patch))
       onSaved(updated)
@@ -1737,7 +1738,7 @@ function ZoteroItemEditDialog({
           setError(t('This item was modified in Zotero on another device.'))
         }
       } else if (isNetworkError(err)) {
-        enqueueOfflineOp({ kind: 'updateItem', itemKey: item.key, patch: laterEdit(item, patch) })
+        enqueueOfflineOp({ kind: 'updateItem', itemKey: item.key, patch })
         onSaved({
           ...item,
           title: patch.title ?? item.title,
@@ -1768,15 +1769,7 @@ function ZoteroItemEditDialog({
     if (!inActiveCol || !activeColKey || saving || deleting) return
     setDeleting(true)
     setError(null)
-    const patch: ZoteroUpdateItemInput = {
-      title: item.title,
-      shortTitle: item.shortTitle ?? '',
-      year: item.year,
-      doi: item.doi,
-      url: item.url,
-      tags: item.tags,
-      collections: item.collections.filter(k => k !== activeColKey),
-    }
+    const patch = editOf(item, { collections: item.collections.filter(k => k !== activeColKey) })
     try {
       const updated = await inOrder(() => api.zoteroUpdateItem(item.key, patch))
       onSaved(updated)
@@ -2608,7 +2601,7 @@ export function ZoteroLibrary({
     const primaryKey = primaryByGroup[groupId] ?? groupItems[0]!.key
     const primary = groupItems.find(it => it.key === primaryKey) ?? groupItems[0]!
     const others = groupItems.filter(it => it.key !== primary.key)
-    const patch = buildMergedPatch(primary, others)
+    const patch = editOf(primary, buildMergedPatch(primary, others))
     const trashKeys = others.map(o => o.key)
     setMergingGroup(groupId)
     setError(null)
@@ -2625,7 +2618,7 @@ export function ZoteroLibrary({
     } catch (e) {
       if (isNetworkError(e)) {
         // As one: deleting the others by themselves would take their translations and marks along.
-        enqueueOfflineOp({ kind: 'mergeDuplicates', primaryKey: primary.key, trashKeys, patch: laterEdit(primary, patch) })
+        enqueueOfflineOp({ kind: 'mergeDuplicates', primaryKey: primary.key, trashKeys, patch })
         onBatchDeleted?.(trashKeys.map(k => `zotero-${k.toLowerCase()}`))
         showToast(t('Saved offline — will sync when reconnected'))
       } else {

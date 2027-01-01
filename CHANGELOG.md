@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.6
+- **Changes on Both Sides Are Kept**: a highlight that you changed here and in Zotero, on an iPad for example, gets both changes, and both comments stay. Of a note changed on both sides, both versions are kept. A highlight you deleted here comes back if something was written in it in Zotero meanwhile.
+- **Only What You Changed Is Sent**: editing the title of a paper no longer touches its other fields. A date such as 2024-03-15 stays whole, and you are asked only when the same field was changed on both sides.
+- **Holds Out on a Bad Connection**: dropped requests and a busy Zotero are tried again on their own, and nothing is added twice when an answer gets lost. A list that came only in part is never taken for deleted items.
+- **Nothing Fails Silently**: a change Zotero does not take stays in the Tasks tab with the reason, to try again, to overwrite with yours or to discard. Click Zotero in the status bar to get there.
+- **Edits without a Connection**: changes in the Info tab are kept and sent later too. Highlights that were not sent yet stay when the paper is removed from the app.
+- **Faster Sync**: highlights are sent up to 50 at a time, and a paper where nothing changed takes a single request.
+
 ## 1.5.5.2
 - **Back and Forward out of the Way**: they are small arrows beside the page number now, not a button over the text. After a jump the arrow says for a moment where it leads back to.
 - **A Page Counter like the Dock**: the page number stands in a small bar made like the dock. Point at it for the zoom and the page layout; when you zoom, it shows the size for a moment.

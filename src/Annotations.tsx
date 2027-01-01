@@ -1,10 +1,11 @@
 import { AreaPicture } from './AreaPicture'
 import { Glyph } from './Glyph'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink, type ZoteroUpdateItemInput } from './api'
+import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink } from './api'
 import { CollapsibleCollectionPicker } from './Zotero'
 import { CheckIcon, CloseIcon } from './Icons'
-import { t, useT } from './i18n'
+import { t, tError, useT } from './i18n'
+import { editOf, enqueueOfflineOp, inOrder, isNetworkError } from './offlineQueue'
 import { TagInput } from './TagInput'
 import { inline } from './render'
 import { showMarginNotes, useMarginNotes } from './marginNotes'
@@ -746,7 +747,7 @@ export function AnnotationsPanel({
     setInfoError(null)
     setInfoConflict(null)
     setInfoSavedNotice(null)
-    const patch: ZoteroUpdateItemInput = {
+    const patch = editOf(zoteroItem, {
       title: infoTitle.trim(),
       shortTitle: infoShortTitle.trim(),
       year: infoYear.trim(),
@@ -754,11 +755,10 @@ export function AnnotationsPanel({
       url: infoUrl.trim(),
       tags: infoTags,
       collections: [...infoCols],
-      expectedVersion: force ? undefined : zoteroItem.version,
       force,
-    }
+    })
     try {
-      const updated = await api.zoteroUpdateItem(zoteroItem.key, patch)
+      const updated = await inOrder(() => api.zoteroUpdateItem(zoteroItem.key, patch))
       onSaveZoteroItem?.(updated)
       setInfoSavedNotice(t('Saved to Zotero'))
       window.setTimeout(() => setInfoSavedNotice(null), 2200)
@@ -770,6 +770,11 @@ export function AnnotationsPanel({
         } catch {
           setInfoError(t('This item was modified in Zotero on another device.'))
         }
+      } else if (isNetworkError(err)) {
+        enqueueOfflineOp({ kind: 'updateItem', itemKey: zoteroItem.key, patch })
+        const { was: _, force: __, ...now } = patch
+        onSaveZoteroItem?.({ ...zoteroItem, ...now })
+        setInfoSavedNotice(t('Saved offline — will sync when reconnected'))
       } else {
         setInfoError(msg)
       }
@@ -1099,9 +1104,11 @@ export function AnnotationsPanel({
                 <span className="ann-kind">{annotationTypeLabel(a.annotationType)}</span>
                 {a.pageLabel && <span className="ann-page">p. {a.pageLabel}</span>}
                 <span
-                  className={`ann-state ${a.syncState}`}
+                  className={`ann-state ${a.problem ? 'problem' : a.syncState}`}
                   title={
-                    a.syncState === 'synced'
+                    a.problem
+                      ? tError(a.problem)
+                      : a.syncState === 'synced'
                       ? t('Synced with Zotero')
                       : a.syncState === 'local'
                         ? t('Saved locally')

@@ -48,6 +48,7 @@ export type StatusBarProps = {
   translation: { done: number; total: number; running: boolean; error: string | null } | null
   modelLabel: string
   zotero: { connected: boolean; syncing: boolean; error: string | null; pending: number }
+  onOpenTasks: () => void
   problems: number
   panelOpen: boolean
   onTogglePanel: () => void
@@ -149,10 +150,10 @@ export function StatusBar(p: StatusBarProps) {
           {p.problems > 0 && p.problems}
         </button>
         {p.zotero.connected && (
-          <span className={`sb-item${p.zotero.error ? ' warn' : ''}`} title={p.zotero.error ?? (p.zotero.syncing ? t('Syncing with Zotero…') : t('Zotero connected'))}>
+          <button type="button" onClick={p.onOpenTasks} className={`sb-item sb-btn${p.zotero.error ? ' warn' : ''}`} title={p.zotero.error ?? (p.zotero.syncing ? t('Syncing with Zotero…') : t('Zotero connected'))}>
             {p.zotero.syncing ? <span className="sb-spin" aria-hidden="true" /> : <span className={`sb-dot${p.zotero.error ? ' err' : ''}`} aria-hidden="true" />}
             Zotero{p.zotero.pending > 0 ? ` · ${t('{n} waiting', { n: p.zotero.pending })}` : ''}
-          </span>
+          </button>
         )}
         <button
           type="button"

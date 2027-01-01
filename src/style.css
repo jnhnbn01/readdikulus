@@ -567,6 +567,7 @@ table.img-grid-table td.has-img { padding: 4px; }
 .ann-state { width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); flex: none; }
 .ann-state.synced { background: var(--accent); }
 .ann-state.pending-create, .ann-state.pending-update { background: #f19837; }
+.ann-state.problem { background: var(--danger); }
 .ann-card-tools .danger { color: var(--danger); }
 .ann-ink-wrap {
   margin-top: 6px; padding: 6px; border-radius: var(--r-1); background: var(--bg); border: 1px solid var(--line);
