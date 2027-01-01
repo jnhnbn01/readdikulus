@@ -391,6 +391,61 @@ fn save_local_refs_cache(app_data: &Path, cache: &HashMap<String, CachedLocalRef
     }
 }
 
+/// Reads the references of a saved paper into `cache`, unless it has them as they are now. Returns whether it changed.
+fn read_local_refs(lib: &Library, id: &str, cache: &mut HashMap<String, CachedLocalRefs>) -> bool {
+    // Docs live at `<root>/<id>.doc.json` (see `Library::path`).
+    let doc_bytes = std::fs::metadata(lib.root().join(format!("{id}.doc.json"))).map(|m| m.len()).unwrap_or(0);
+    if cache.get(id).is_some_and(|e| e.doc_bytes == doc_bytes && doc_bytes > 0 && e.version >= LOCAL_REFS_VERSION) {
+        return false;
+    }
+    let Ok(doc) = lib.doc(id) else { return false };
+    cache.insert(id.to_string(), finalize_refs(refs_from_doc(&doc), doc_bytes));
+    true
+}
+
+/// A paper here that cites another one, or is cited by it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Neighbour {
+    pub doc_id: String,
+    /// The paper that was asked about cites this one; otherwise this one cites it.
+    pub cited: bool,
+}
+
+/// Which of `others` the paper cites or is cited by, told from the reference lists of the papers here. Asks nobody.
+pub fn neighbours(app_data: &Path, lib: &Library, doc_id: &str, others: &HashSet<String>) -> Vec<Neighbour> {
+    let metas: Vec<crate::library::Meta> = lib.list().into_iter().filter(|m| m.id == doc_id || others.contains(&m.id)).collect();
+    if metas.len() < 2 || !metas.iter().any(|m| m.id == doc_id) {
+        return Vec::new();
+    }
+    let mut cache = load_local_refs_cache(app_data);
+    let changed = metas.iter().fold(false, |changed, m| read_local_refs(lib, &m.id, &mut cache) || changed);
+    if changed {
+        save_local_refs_cache(app_data, &cache);
+    }
+    let arxiv_of = |m: &crate::library::Meta| crate::arxiv::parse_id(m.id.strip_prefix("arxiv-").unwrap_or(&m.source)).map(|a| strip_version(&a).to_lowercase());
+    let keys: Vec<TitleKey> = metas.iter().filter_map(|m| make_title_key(&m.id, &m.title)).collect();
+    let mut prefixes: HashMap<&[u8], Vec<usize>> = HashMap::new();
+    for (k, key) in keys.iter().enumerate().filter(|(_, key)| key.squash.len() >= 20) {
+        prefixes.entry(&key.squash.as_bytes()[..10]).or_default().push(k);
+    }
+    let cited_by = |id: &str| -> HashSet<String> {
+        let Some(entry) = cache.get(id) else { return HashSet::new() };
+        let mut out: HashSet<String> = match_titles_in_refs(entry, &keys, &prefixes).into_iter().map(|k| keys[k].id.clone()).collect();
+        out.extend(metas.iter().filter(|m| arxiv_of(m).is_some_and(|a| entry.arxiv_ids.contains(&a))).map(|m| m.id.clone()));
+        out
+    };
+    let cites = cited_by(doc_id);
+    metas
+        .iter()
+        .filter(|m| m.id != doc_id)
+        .filter_map(|m| {
+            let cited = cites.contains(&m.id);
+            (cited || cited_by(&m.id).contains(doc_id)).then(|| Neighbour { doc_id: m.id.clone(), cited })
+        })
+        .collect()
+}
+
 fn load_cache(app_data: &Path) -> HashMap<String, CachedWork> {
     std::fs::read(cache_path(app_data))
         .ok()
@@ -1903,19 +1958,7 @@ pub fn build_full_graph(
     for p in &papers {
         if let Some(ref local_id) = p.local_doc_id {
             refs_key_of.insert(p.id.clone(), local_id.clone());
-            // Docs live at `<root>/<id>.doc.json` (see `Library::path`).
-            let doc_bytes = std::fs::metadata(lib.root().join(format!("{local_id}.doc.json")))
-                .map(|m| m.len())
-                .unwrap_or(0);
-            let fresh = refs_cache
-                .get(local_id)
-                .is_some_and(|e| e.doc_bytes == doc_bytes && doc_bytes > 0 && e.version >= LOCAL_REFS_VERSION);
-            if !fresh {
-                if let Ok(doc) = lib.doc(local_id) {
-                    refs_cache.insert(local_id.clone(), finalize_refs(refs_from_doc(&doc), doc_bytes));
-                    refs_cache_dirty = true;
-                }
-            }
+            refs_cache_dirty |= read_local_refs(lib, local_id, &mut refs_cache);
             continue;
         }
         let (Some(dir), Some(att)) = (local_dir, p.attachment_key.as_deref()) else { continue };
@@ -2660,6 +2703,32 @@ pub fn ai_classify_domains(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn papers_here_that_cite_each_other_are_found_without_asking_anyone() {
+        use crate::model::{Block, Unit};
+        let dir = std::env::temp_dir().join(format!("openpaper-neighbours-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lib = Library::open(dir.join("papers")).unwrap();
+        let paper = |id: &str, title: &str, refs: &[&str]| {
+            let unit = |id: u32, text: &str| Unit { id, sentences: vec![text.to_string()] };
+            let mut blocks = vec![Block::Para { unit: unit(1, "We study robots.") }, Block::Heading { level: 2, unit: unit(2, "References") }];
+            blocks.extend(refs.iter().enumerate().map(|(i, r)| Block::Para { unit: unit(3 + i as u32, r) }));
+            let doc = crate::model::Doc { id: id.into(), title: title.into(), source: "x".into(), blocks, math: vec![], anchors: Default::default(), reader: 0, pictures: false };
+            lib.save(&doc).unwrap();
+        };
+        paper("arxiv-2601.00001", "Counting Trials on Real Robots with Confidence", &["[1] A. Author. Something else entirely about cooking pasta. 2020."]);
+        paper("zotero-aaaa1111", "Evaluating Generalist Policies across Many Arms", &["[1] B. Author. Counting trials on real robots with confidence. arXiv:2601.00001, 2026."]);
+        paper("zotero-bbbb2222", "A Survey of Kitchen Assistants", &["[1] C. Author. Evaluating generalist policies across many arms. CoRL 2026."]);
+        let near = |id: &str, others: &[&str]| neighbours(&dir, &lib, id, &others.iter().map(|s| s.to_string()).collect());
+        let all = ["arxiv-2601.00001", "zotero-aaaa1111", "zotero-bbbb2222"];
+        let mut got = near("zotero-aaaa1111", &all);
+        got.sort_by(|a, b| a.doc_id.cmp(&b.doc_id));
+        assert_eq!(got, [Neighbour { doc_id: "arxiv-2601.00001".into(), cited: true }, Neighbour { doc_id: "zotero-bbbb2222".into(), cited: false }]);
+        assert_eq!(near("zotero-aaaa1111", &["zotero-bbbb2222"]).len(), 1, "only those asked for");
+        assert!(near("arxiv-2601.00001", &["zotero-bbbb2222"]).is_empty() && near("gone", &all).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn normalizes_titles_and_extracts_arxiv_years() {

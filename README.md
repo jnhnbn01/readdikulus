@@ -25,6 +25,11 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
   - Links each equation and step of the method to the lines of the paper's GitHub or Hugging Face repository that carry it out (the app finds the repository itself, and asks before linking one from a web search), shows what the code calls each symbol, compares the reported settings with the ones in the code, and points out where the two differ. The whole repository can be browsed and searched in the app, and any sentence or equation can be looked up in it. The repository is downloaded and read, never run.
   - Marks the key sentences by role in the PDF and the text, with the table or figure behind each, and explains the paper's symbols and abbreviations.
   - Hovering a citation shows the cited paper's title, venue, citations and abstract. The text of that bibliography entry is looked up in OpenAlex.
+- **Research Flow: Mark → Card → Question → Idea**
+  - Marks with a role (Key, Doubt, Use, Idea), kept as Zotero tags, and a one-line reason right after a doubt or an idea.
+  - A Card per paper: claim, doubt and what is in it for you, written from memory first and then checked by the AI against the paper's own sentences.
+  - Questions that gather evidence over many papers, and Ideas with the closest work on arXiv, the smallest experiment and what a parked one waits for. Both are standalone Zotero notes.
+  - What was written comes back: in papers tied by citation, in new arXiv papers that fit (matched on this Mac), and as one Card a day to recall.
 - **Citation Graph**
   - Library-wide citation graph built from local bibliographies (downloaded papers and Zotero's local PDFs) and OpenAlex `referenced_works`, with preprint/published editions merged, manual edges, and an optional OpenAlex API key.
   - AI-subfield clustering (title, tags, OpenAlex topics, abstract; neighbours for unclear papers), AI-discovered or custom domains, timeline layout, and dashed similar-topic links for papers without citations.

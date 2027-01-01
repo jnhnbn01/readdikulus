@@ -175,7 +175,8 @@ export function useSurvey({
     )
   }
 
-  const ask = async (text: string) => {
+  const ask = async (text: string, as: AiMode = aiMode) => {
+    if (as !== aiMode) setAiMode(as)
     const history = chat.messages
       .filter(m => m.role !== 'error')
       .map(m => ({
@@ -185,7 +186,7 @@ export function useSurvey({
     setChat(c => ({ messages: [...c.messages, { role: 'user', text }], loading: true }))
     const asked = lang
     try {
-      const a = await api.recommend(text, history, asked, aiMode)
+      const a = await api.recommend(text, history, asked, as)
       if (a.roadmap) return await roadmapFromChat(a.roadmap)
       if (a.roadmap === '' && a.picks.length) {
         // A topic: show the papers found, then build the roadmap from the first one.

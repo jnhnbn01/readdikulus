@@ -1,7 +1,7 @@
 // What the AI prepares beside a paper: the reading guide and the links into its code. Both are saved
 // with the paper, made on request, can be stopped, and are shown by the panel and the paper alike.
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { api, errorText, type CodeMap, type Doc, type Guide, type GuideKind, type Lang, type RepoSearch } from './api'
+import { api, errorText, type CardCheck, type CardLines, type CodeMap, type Doc, type Guide, type GuideKind, type Lang, type RepoSearch } from './api'
 
 export const GUIDE_KINDS: { id: GuideKind; label: string }[] = [
   { id: 'problem', label: 'Problem' },
@@ -78,6 +78,8 @@ function aid<T, A extends unknown[]>(name: string, get: (docId: string, lang: La
 }
 
 export const guides = aid<Guide, []>('guide', api.guideGet, (docId, lang, request) => api.guideMake(docId, lang, request))
+/** What the AI said to the three lines of a paper's Card. */
+export const cardChecks = aid<CardCheck, [card: CardLines]>('check', api.cardCheckGet, (docId, lang, request, _step, card) => api.cardCheckMake(docId, card, lang, request))
 export const codeMaps = aid<CodeMap, [repo: string]>('code', api.codeGet, (docId, lang, request, onStep, repo) => api.codeMake(docId, repo, lang, request, onStep))
 
 // ---- Where a repository is ----

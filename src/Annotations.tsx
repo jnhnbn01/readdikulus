@@ -7,6 +7,8 @@ import { CheckIcon, CloseIcon } from './Icons'
 import { t, tError, useT } from './i18n'
 import { editOf, enqueueOfflineOp, inOrder, isNetworkError } from './offlineQueue'
 import { TagInput } from './TagInput'
+import { RoleBadge, RolePicker } from './RolePicker'
+import { plainTags, ROLES, roleOf, rolePatch, withRole, type Role } from './roles'
 import { inline } from './render'
 import { showMarginNotes, useMarginNotes } from './marginNotes'
 import { colorsFor, ZOTERO_COLORS } from './markColors'
@@ -537,7 +539,7 @@ export function annotationTypeLabel(type: AnnotationType): string {
   }
 }
 
-type Filter = 'all' | 'highlight' | 'underline' | 'note' | 'other'
+type Filter = 'all' | 'highlight' | 'underline' | 'note' | 'other' | Role
 
 /** Zotero-compatible annotations and the paper's Zotero details, in the left sidebar. */
 function SyncSvg({ size = 13 }: { size?: number }) {
@@ -594,14 +596,14 @@ function TrashSvg({ size = 13 }: { size?: number }) {
 /** The comment and tags of an annotation being edited. It keeps the text itself, so typing doesn't redraw the list. */
 function AnnotationFields({ annotation, onCancel, onSave }: { annotation: Annotation; onCancel: () => void; onSave: (patch: UpdateAnnotationInput) => Promise<void> }) {
   const [comment, setComment] = useState(annotation.comment)
-  const [tags, setTags] = useState(annotation.tags)
+  const [tags, setTags] = useState(() => plainTags(annotation.tags))
   return (
     <>
       <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder={t('Add a comment or note…')} rows={3} autoFocus />
       <TagInput value={tags} onChange={setTags} />
       <div className="ann-edit-actions">
         <button type="button" onClick={onCancel} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
-        <button type="button" className="primary ico" onClick={() => void onSave({ comment, tags })} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
+        <button type="button" className="primary ico" onClick={() => void onSave({ comment, tags: withRole(tags, roleOf(annotation)) })} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
       </div>
     </>
   )
@@ -796,7 +798,7 @@ export function AnnotationsPanel({
         if (filter === 'underline') return a.annotationType === 'underline'
         if (filter === 'note') return a.annotationType === 'note' || a.annotationType === 'text'
         if (filter === 'other') return a.annotationType === 'ink' || a.annotationType === 'image'
-        return true
+        return filter === 'all' || roleOf(a) === filter
       }),
     [annotations, filter, colorFilter]
   )
@@ -818,6 +820,9 @@ export function AnnotationsPanel({
             <option value="underline">{t('Underlines')}</option>
             <option value="note">{t('Notes')}</option>
             <option value="other">{t('Ink')}</option>
+            {ROLES.map(r => (
+              <option key={r} value={r}>{r}</option>
+            ))}
           </select>
           <div className="ann-ide-bar-right">
             {besidePages && (
@@ -1102,6 +1107,7 @@ export function AnnotationsPanel({
             >
               <div className="ann-card-head">
                 <span className="ann-kind">{annotationTypeLabel(a.annotationType)}</span>
+                {roleOf(a) && <RoleBadge role={roleOf(a)!} />}
                 {a.pageLabel && <span className="ann-page">p. {a.pageLabel}</span>}
                 <span
                   className={`ann-state ${a.problem ? 'problem' : a.syncState}`}
@@ -1212,6 +1218,7 @@ export function AnnotationsPanel({
                       />
                     ))}
                   </div>
+                  {a.annotationType !== 'text' && <RolePicker role={roleOf(a)} onPick={role => void onUpdate(a.id, rolePatch(a, role))} />}
                   <AnnotationFields
                     annotation={a}
                     onCancel={() => setEditingId(null)}
@@ -1237,9 +1244,9 @@ export function AnnotationsPanel({
                       {t('Add comment…')}
                     </button>
                   )}
-                  {a.tags.length > 0 && (
+                  {plainTags(a.tags).length > 0 && (
                     <div className="ann-tags">
-                      {a.tags.map(tag => (
+                      {plainTags(a.tags).map(tag => (
                         <span key={tag} className="zotero-tag">{tag}</span>
                       ))}
                     </div>

@@ -60,7 +60,7 @@ pub(crate) fn sentences(doc: &Doc) -> Vec<Spot> {
 }
 
 /// The paper with its sentences numbered, headings marked. Returns the text and how many fit in.
-fn numbered(doc: &Doc, all: &[Spot]) -> (String, usize) {
+pub(crate) fn numbered(doc: &Doc, all: &[Spot]) -> (String, usize) {
     let headings: HashSet<String> = doc.heading_ids().iter().map(|id| id.to_string()).collect();
     let mut out = String::new();
     let mut size = 0;
@@ -119,7 +119,7 @@ struct RawTerm {
     s: serde_json::Value,
 }
 /// `12`, `"12"` or `"[12]"`: models write all of them.
-fn number(v: &serde_json::Value) -> Option<usize> {
+pub(crate) fn number(v: &serde_json::Value) -> Option<usize> {
     v.as_u64().map(|n| n as usize).or_else(|| v.as_str()?.trim_matches(|c: char| !c.is_ascii_digit()).parse().ok())
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0
+- **Research Flow**: what you read now leads on to what you do next, in four steps: Mark, Card, Question and Idea. All of it is kept in Zotero too. Marks you already have stay as they are.
+- **Mark**: a highlight or an underline can say what it is for: Key, Doubt, Use or Idea. After a Doubt or an Idea you are asked why, in one line you can skip. The pens in the dock can mark with a role as well.
+- **Card**: three lines on a paper once it is read, at the top of the Note tab: its Claim, your Doubt, and what is in it For me. The AI then checks them with the paper and shows where a line is off. It never writes them for you.
+- **Research Tab, Questions**: gather what many papers say to one question, for it, against it, as a way to test it or as a gap. The AI can point out what this evidence leaves open.
+- **Research Tab, Ideas**: a hypothesis, where it comes from, the closest papers on arXiv, the smallest experiment, and when to drop it. Park one that has to wait, with what it waits for.
+- **Return**: what you left in a paper comes back when you open one that cites it or is cited by it. New arXiv papers that fit a Question or an Idea are found once a day, on this Mac. And one Card a day asks what you still remember.
+
 ## 1.5.6
 - **Changes on Both Sides Are Kept**: a highlight that you changed here and in Zotero, on an iPad for example, gets both changes, and both comments stay. Of a note changed on both sides, both versions are kept. A highlight you deleted here comes back if something was written in it in Zotero meanwhile.
 - **Only What You Changed Is Sent**: editing the title of a paper no longer touches its other fields. A date such as 2024-03-15 stays whole, and you are asked only when the same field was changed on both sides.

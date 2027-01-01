@@ -29,6 +29,7 @@ pub mod prompts;
 pub mod ranking;
 pub mod recommend;
 pub mod refcard;
+pub mod research;
 pub mod resources;
 pub mod roadmap;
 pub mod satellite;

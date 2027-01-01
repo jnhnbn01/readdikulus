@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react'
+import { newIdea, newQuestion } from './research'
+import { openResearch, saveEntry } from './researchStore'
 import type { Problem } from './BottomPanel'
 import type { PaletteAction } from './CommandPalette'
 import { toggleGlossaryTerms } from './GlossaryTerms'
@@ -137,6 +139,8 @@ export function useFinder({
           ? t('Hot Papers')
           : x.view === 'ranking'
           ? t('AI Ranking')
+          : x.view === 'research'
+              ? 'Research'
           : x.view === 'graph'
               ? t('Citation lineage graph')
               : x.view === 'roadmap'
@@ -222,6 +226,9 @@ export function useFinder({
         else if (action.id === 'arxiv') setView('arxiv')
         else if (action.id === 'hot') setView('hot')
         else if (action.id === 'ranking') setView('ranking')
+        else if (action.id === 'research') openResearch()
+        else if (action.id === 'new-question' || action.id === 'new-idea')
+          void saveEntry(null, action.id === 'new-idea' ? newIdea(t('New Idea')) : newQuestion(t('New Question'))).then(e => openResearch(e.id))
         else if (action.id === 'graph') setView('graph')
         else if (action.id === 'split') toggleSplit()
         else if (action.id === 'dock-ai') {

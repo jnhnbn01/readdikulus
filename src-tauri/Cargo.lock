@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "openpaper"
-version = "1.5.6"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "cff-parser",

@@ -1,13 +1,15 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { DockedAssistantPane } from './Assistant'
 import type { GlyphName } from './Glyph'
 import { GuidePanel } from './GuidePanel'
 import { CloseIcon } from './Icons'
 import { modelLogo } from './Model'
 import { NotesPanel } from './Notes'
+import { cardNote, PaperCard, PaperReturns, setNoteCalls, usePaperReturns } from './PaperCard'
 import { PanelTabs } from './PanelTabs'
 import { TranslationPanel } from './TranslationPanel'
 import { ViewBoundary } from './ViewBoundary'
+import { useReading } from './readingState'
 import { t } from './i18n'
 import type { AnnotationsState } from './useAnnotations'
 import type { AssistantChatState } from './useAssistantChat'
@@ -66,6 +68,18 @@ export function RightPanel({
   const { annotations, deleteAnnotation, exportStudyNote, openAnnotation, updateAnnotation } = marks
   const { keeper, noteShown, organize, organizing, showNote } = marking
   const { open, readingText, retryTranslationUnit } = loader
+  const card = cardNote(paperNotes)
+  const returns = usePaperReturns(doc?.id ?? null)
+  const read = (useReading()[doc?.id ?? '']?.progress ?? 0) > 0.93
+  /** The papers whose Note tab was looked at since they were opened: it need not call for it again. */
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set())
+  const looking = rightShown && rightTabNow === 'note' ? doc?.id : undefined
+  useEffect(() => {
+    if (looking) setSeen(s => (s.has(looking) ? s : new Set(s).add(looking)))
+  }, [looking])
+  const waits = !!doc && ((returns.length > 0 && !seen.has(doc.id)) || (read && !card))
+  useEffect(() => setNoteCalls(waits && !rightShown), [waits, rightShown])
+  useEffect(() => () => setNoteCalls(false), [])
   if (!doc || !rightShown) return null
 
   return (
@@ -82,7 +96,7 @@ export function RightPanel({
         }}
       />
       <div className="tr-shell-head">
-        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'note' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
+        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'note' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m], dot: m === 'note' && waits }))} open={rightTabNow} onOpen={setRightTab} />
         <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
           <CloseIcon size={12} />
         </button>
@@ -110,9 +124,15 @@ export function RightPanel({
           key={doc.id}
           docId={doc.id}
           docTitle={doc.title}
-          notes={paperNotes}
+          notes={card ? paperNotes.filter(n => n !== card) : paperNotes}
           error={annSyncError}
-          showNote={showNote}
+          top={
+            <>
+              <PaperCard key={doc.id} doc={doc} lang={lang} notes={paperNotes} annotations={annotations} onSave={savePaperNote} onDelete={deletePaperNote} onUpdateMark={updateAnnotation} onJump={jumpInPaper} />
+              <PaperReturns list={returns} />
+            </>
+          }
+          showNote={showNote === card?.id ? null : showNote}
           onNoteShown={noteShown}
           onSave={savePaperNote}
           onRest={docId => sendNotes(docId, 300)}

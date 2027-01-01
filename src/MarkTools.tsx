@@ -6,8 +6,10 @@ import { createPortal } from 'react-dom'
 import { useBesidePop } from './besidePop'
 import { t, useT } from './i18n'
 import { Glyph } from './Glyph'
-import { BLACK, colorsFor, keepColor, useLastColor, type MarkTool } from './markColors'
+import { BLACK, colorsFor, keepColor, keepPenRole, useLastColor, useLastRole, type MarkTool } from './markColors'
+import { RolePicker } from './RolePicker'
 import type { PdfTool } from './pdfBoxes'
+import type { Role } from './roles'
 
 const TOOLS: MarkTool[] = ['highlight', 'underline', 'text', 'image']
 const DRAWN: Record<MarkTool, ReactNode> = {
@@ -86,6 +88,16 @@ export function MarkTools(p: { tools: MarkTool[]; tool: MarkTool | null; setTool
                   setTool(shown.kind)
                 }}
               />
+              {(shown.kind === 'highlight' || shown.kind === 'underline') && (
+                <PenRole
+                  kind={shown.kind}
+                  onPick={role => {
+                    keepPenRole(shown.kind, role)
+                    hide()
+                    setTool(shown.kind)
+                  }}
+                />
+              )}
             </div>
           </div>,
           document.body
@@ -114,6 +126,8 @@ function ToolButton({ kind, on, name, onEnter, onLeave, onClick }: { kind: MarkT
     </button>
   )
 }
+
+const PenRole = ({ kind, onPick }: { kind: MarkTool; onPick: (role: Role | null) => void }) => <RolePicker role={useLastRole(kind)} onPick={onPick} />
 
 function Swatches({ kind, onPick }: { kind: MarkTool; onPick: (hex: string) => void }) {
   const color = useLastColor(kind)

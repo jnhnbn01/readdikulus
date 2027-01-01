@@ -8,6 +8,7 @@ import { noteDrafts } from './noteDrafts'
 import { problemsChanged, syncSoon } from './offlineQueue'
 import { withPictures, withoutPictures } from './notePictures'
 import { withTextFit } from './textBox'
+import { overviewSoon } from './researchStore'
 import type { NoticesState } from './useNotices'
 import type { PaperState } from './usePaper'
 import type { PaperNotesState } from './usePaperNotes'
@@ -282,6 +283,9 @@ export function useAnnotations({
     [syncAnnotations]
   )
   scheduleSyncRef.current = scheduleAutoSync
+
+  // Marks are also read together, over all papers.
+  useEffect(() => overviewSoon(), [annotations])
 
   const createAnnotation = useCallback(
     async (input: CreateAnnotationInput, openPanel = false, right = false, forDoc?: string) => {

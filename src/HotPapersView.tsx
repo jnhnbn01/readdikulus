@@ -4,6 +4,7 @@ import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk
 import { DockScroll } from './DockScroll'
 import { DockSeg } from './DockSeg'
 import { FeedSwitch } from './FeedSwitch'
+import { FitsBadge } from './FitsBadge'
 import { AllSourcesIcon, AlphaXivIcon, CheckIcon, ClockMiniIcon, CloseIcon, ExternalIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
 import { Glyph } from './Glyph'
 import type { Working } from './Working'
@@ -249,6 +250,7 @@ export function HotPapersView({
                       </div>
                     </div>
 
+                    <FitsBadge title={item.title} summary={item.summary} />
                     {item.summary && (
                       <p className="hot-card-summary" lang="en">
                         {item.summary}

@@ -312,6 +312,27 @@ export type PaperNote = {
   problem?: string | null
 }
 
+/** A mark with a role or a comment, and the Card of a paper, as they are over all papers here. */
+export type ResearchMark = { docId: string; id: string; role: 'Key' | 'Doubt' | 'Use' | 'Idea' | null; text: string; comment: string; page: string; date: string }
+export type ResearchCard = { docId: string; id: string; markdown: string; date: string }
+export type ResearchSource = { docId: string; title: string; itemKey: string | null; attachmentKey: string | null }
+export type ResearchOverview = { marks: ResearchMark[]; cards: ResearchCard[]; sources: ResearchSource[] }
+/** A paper here that this one cites (`cited`), or that cites this one. */
+export type Neighbour = { docId: string; cited: boolean }
+export type CardLines = { claim: string; doubt: string; forMe: string }
+/** What the AI said to a Card: what holds and what does not, each with where the paper shows it. */
+export type CardCheck = {
+  card: CardLines
+  findings: { line: keyof CardLines; verdict: 'right' | 'wrong' | 'missing'; note: string; at: { key: string; text: string } | null; evidence?: string }[]
+  question: string
+}
+export type ResearchPiece = { text: string; paper?: string; side?: string }
+export type Placed = { question: number; piece: number; side: 'For' | 'Against' | 'Method' | 'Gap'; why: string }
+export type ResearchGap = { text: string; from: number[] }
+export type NearestWork = { near: { hit: Hit; difference: string }[]; looked: number }
+/** The name Questions and Ideas are kept under among the notes. */
+export const RESEARCH = 'research'
+
 /** Rectangles of a passage on one page of the PDF: `[left, bottom, right, top]`, from the page's bottom left. */
 export type PdfPageRects = { pageIndex: number; rects: [number, number, number, number][] }
 
@@ -768,6 +789,14 @@ export const api = {
   /** The LaTeX of an equation known only by its picture, read by the AI once and then kept. */
   equationTex: (docId: string, block: number) => invoke<string[]>('equation_tex', { docId, block }),
   /** The saved reading guide, with its sentences where they are now. */
+  researchOverview: () => invoke<ResearchOverview>('research_overview'),
+  researchNeighbours: (docId: string, others: string[]) => invoke<Neighbour[]>('research_neighbours', { docId, others }),
+  cardCheckGet: (docId: string, lang: Lang) => invoke<CardCheck | null>('card_check_get', { docId, lang }),
+  cardCheckMake: (docId: string, card: CardLines, lang: Lang, request: string) => invoke<CardCheck>('card_check_make', { docId, card, lang, request }),
+  researchPlace: (paper: string, questions: string[], pieces: ResearchPiece[], lang: Lang, request: string) => invoke<Placed[]>('research_place', { paper, questions, pieces, lang, request }),
+  researchTerms: (text: string) => invoke<string[]>('research_terms', { text }),
+  researchGaps: (question: string, answer: string, pieces: ResearchPiece[], lang: Lang, request: string) => invoke<ResearchGap[]>('research_gaps', { question, answer, pieces, lang, request }),
+  researchNearest: (idea: string, terms: string[], lang: Lang, request: string) => invoke<NearestWork>('research_nearest', { idea, terms, lang, request }),
   guideGet: (docId: string, lang: Lang) => invoke<Guide | null>('guide_get', { docId, lang }),
   guideMake: (docId: string, lang: Lang, request: string) =>
     trackAi({ kind: 'guide', doc: docId, title: '' }, () => withText(docId, () => invoke<Guide>('guide_make', { docId, lang, request })), g => g.gist),

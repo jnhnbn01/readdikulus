@@ -11,7 +11,9 @@ import { useCardHeight } from './cardHeight'
 import { t, useT } from './i18n'
 import { copyText } from './clipboard'
 import { OPEN_SOURCE_EVENT, useLibraryMode } from './libraryMode'
-import type { LibrarySource } from './api'
+import type { Annotation, LibrarySource } from './api'
+import { RolePicker } from './RolePicker'
+import { asksWhy, ROLE_COLOR, type Role } from './roles'
 
 /** Where in a paper a passage is, as a highlight on it would be saved. */
 export type Passage = Pick<CreateAnnotationInput, 'text' | 'anchor' | 'position' | 'pageHint' | 'pageLabel'>
@@ -1295,12 +1297,43 @@ export function passageOf(range: Range, quote: string): Passage {
   return { text: el?.closest('.en') ? quote : anchor?.context || quote, anchor }
 }
 
+/** Asks why a passage was marked, right after. What was typed is kept however the card closes. */
+function WhyForm({ role, onSave, onDone }: { role: Role; onSave: (text: string) => void; onDone: () => void }) {
+  const [text, setText] = useState('')
+  const now = useRef({ text, onSave })
+  now.current = { text, onSave }
+  useEffect(
+    () => () => {
+      const typed = now.current.text.trim()
+      if (typed) now.current.onSave(typed)
+    },
+    []
+  )
+  return (
+    <form
+      className="sel-why"
+      style={{ '--role': ROLE_COLOR[role] } as React.CSSProperties}
+      onSubmit={e => {
+        e.preventDefault()
+        onDone()
+      }}
+    >
+      <span className="role-badge"><span className="role-dot" aria-hidden="true" />{role}</span>
+      <input autoFocus value={text} onChange={e => setText(e.target.value)} placeholder={role === 'Doubt' ? t('What makes you doubt it?') : t('What does it make you think of?')} aria-label={t('Why you marked this')} />
+      <button type="submit" className="sel-ask-send" title={text.trim() ? t('Save') : t('Skip')} aria-label={text.trim() ? t('Save') : t('Skip')}>
+        {text.trim() ? <CheckIcon size={14} /> : <CloseIcon size={12} />}
+      </button>
+    </form>
+  )
+}
+
 export function SelectionAsk({
   busy,
   resetKey,
   lang,
   onAsk,
   onAnnotate,
+  onRemark,
   onFindCode,
 }: {
   busy: boolean
@@ -1308,7 +1341,9 @@ export function SelectionAsk({
   lang: Lang
   /** `right`: the passage is in the right-hand paper of split view. */
   onAsk: (question: string, quote: string, at: Passage, right: boolean) => void
-  onAnnotate?: (input: CreateAnnotationInput, openPanel?: boolean, right?: boolean) => void
+  onAnnotate?: (input: CreateAnnotationInput, openPanel?: boolean, right?: boolean) => Promise<Annotation | undefined>
+  /** Adds the reason to a mark that was just made. */
+  onRemark?: (id: string, comment: string, right: boolean) => void
   /** Looks a sentence up in the paper's code. */
   onFindCode?: (key: string) => void
 }) {
@@ -1323,6 +1358,8 @@ export function SelectionAsk({
     return QUICK_COLORS.some(c => c.hex === last) ? last! : QUICK_COLORS[0]!.hex
   })
   const [noteText, setNoteText] = useState('')
+  /** A mark just made whose reason is being asked for. */
+  const [why, setWhy] = useState<{ role: Role; right: boolean; made: Promise<Annotation | undefined> } | null>(null)
   const el = useRef<HTMLDivElement>(null)
   const engaged = useRef(false)
 
@@ -1333,6 +1370,7 @@ export function SelectionAsk({
     setText('')
     setGloss({ state: 'idle' })
     setNoteText('')
+    setWhy(null)
   }, [])
 
   useEffect(hide, [resetKey, hide])
@@ -1355,6 +1393,7 @@ export function SelectionAsk({
         engaged.current = false
         setText('')
         setNoteText('')
+        setWhy(null)
         setGloss({ state: 'idle' })
         const kept = range.cloneRange()
         paintQuote(kept)
@@ -1400,7 +1439,8 @@ export function SelectionAsk({
   const place = useRef(() => {})
   place.current = () => {
     const b = el.current
-    if (!spot || !b) return
+    // Once it is marked, the text is drawn anew and the range is of no use.
+    if (!spot || !b || why) return
     const rects = Array.from(spot.range.getClientRects()).filter(r => r.width > 0 || r.height > 0)
     const all = spot.range.getBoundingClientRect()
     const lastRect = rects[rects.length - 1] ?? all
@@ -1432,9 +1472,9 @@ export function SelectionAsk({
     }
     return passageOf(spot.range, spot.quote)
   }
-  const mark = (kind: AnnotationType, hex: string) => {
+  const mark = (kind: AnnotationType, hex: string, tags: string[] = []) => {
     const comment = noteText.trim()
-    onAnnotate?.({ ...passage(), annotationType: kind, color: hex, comment }, !!comment, right)
+    return onAnnotate?.({ ...passage(), annotationType: kind, color: hex, comment, tags }, !!comment && !tags.length, right)
   }
   const done = () => {
     window.getSelection()?.removeAllRanges()
@@ -1443,15 +1483,22 @@ export function SelectionAsk({
   const createAnn = (hex: string) => {
     localStorage.setItem(MARK_COLOR_KEY, hex)
     setColor(hex)
-    mark(annKind, hex)
+    void mark(annKind, hex)
     done()
+  }
+  const createRole = (role: Role) => {
+    const made = mark(annKind, ROLE_COLOR[role], [role])
+    if (!made || !onRemark || !asksWhy(role) || noteText.trim()) return done()
+    window.getSelection()?.removeAllRanges()
+    paintQuote(null)
+    setWhy({ role, right, made })
   }
   const go = (q: string) => {
     const question = q.trim()
     if (!question || busy) return
     onAsk(question, spot.quote, passage(), right)
     // A note already written is not lost to the question.
-    if (noteText.trim()) mark(annKind, color)
+    if (noteText.trim()) void mark(annKind, color)
     done()
   }
   /** The key of the sentence the selection starts in. */
@@ -1485,6 +1532,13 @@ export function SelectionAsk({
   }
   const short = spot.quote.length <= GLOSS_MAX
 
+  if (why) {
+    return (
+      <div ref={el} className="sel-ask sel-ask-why" style={{ width: BUBBLE_W, left: el.current?.style.left, top: el.current?.style.top }}>
+        <WhyForm role={why.role} onDone={hide} onSave={text => void why.made.then(a => a && onRemark?.(a.id, text, why.right))} />
+      </div>
+    )
+  }
   return (
     <div
       ref={el}
@@ -1571,6 +1625,7 @@ export function SelectionAsk({
           </div>
         </div>
       )}
+      {onAnnotate && <RolePicker role={null} onPick={role => role && createRole(role)} />}
       {onAnnotate && (
         <form
           className="sel-note-form"

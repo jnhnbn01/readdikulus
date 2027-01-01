@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BilingualIcon, PdfIcon } from './AppIcons'
 import { GearIcon, ThemeToggleSunIcon } from './Icons'
 import { t } from './i18n'
+import { anyNew, useNewPapers } from './newPapers'
 import { shortcut } from './platform'
 import { type Theme, applyTheme, initialTheme, subscribeTheme } from './theme'
 import type { DialogsState } from './useDialogs'
@@ -14,8 +15,8 @@ import { type TabsState, lastFeed } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 
 const RAIL_ORDER_KEY = 'readdikulus.railOrder.v1'
-type RailItemId = 'library' | 'ai' | 'arxiv' | 'ranking' | 'graph'
-const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'ai', 'arxiv', 'ranking', 'graph']
+type RailItemId = 'library' | 'research' | 'ai' | 'arxiv' | 'ranking' | 'graph'
+const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'research', 'ai', 'arxiv', 'ranking', 'graph']
 
 function loadRailOrder(): RailItemId[] {
   try {
@@ -64,6 +65,8 @@ export function ActivityRail({
   const { pickPdf } = imports
   const { chat } = survey
 
+  useNewPapers()
+  const fresh = anyNew()
   const [theme, setTheme] = useState<Theme>(initialTheme)
   useEffect(() => subscribeTheme(() => setTheme(initialTheme())), [])
   const toggleAppTheme = () => {
@@ -167,6 +170,19 @@ export function ActivityRail({
         }
       },
       icon: <BilingualIcon width={17} height={14} />,
+    },
+    research: {
+      active: view === 'research',
+      title: fresh ? t('Research: new papers fit your Questions or Ideas') : t('Research: your Questions and Ideas'),
+      label: 'Research',
+      onClick: () => setView('research'),
+      icon: (
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5.7 10.9c-1.100-.800-1.800-2-1.800-3.400a4.100 4.100 0 0 1 8.200 0c0 1.400-.700 2.600-1.800 3.400-.400.300-.600.700-.600 1.200H6.300c0-.500-.200-.900-.600-1.200Z" />
+          <path d="M6.500 14.100h3" />
+        </svg>
+      ),
+      dot: fresh,
     },
     ai: {
       active: view === 'ai',

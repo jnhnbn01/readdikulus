@@ -9,6 +9,7 @@ import { t } from './i18n'
 import { BrandMark, BrandWord } from './logos/BrandMark'
 import { shortcut } from './platform'
 import { useUpdate, watchForUpdates } from './update'
+import { useNoteCalls } from './PaperCard'
 import type { DialogsState } from './useDialogs'
 import type { FinderState } from './useFinder'
 import type { ModelsState } from './useModels'
@@ -54,6 +55,7 @@ export function TopBar({
   const { sideFont, zoom, zoomShown } = textLook
   const { secondary } = split
   const { rightShown, showRight } = sides
+  const noteCalls = useNoteCalls()
   const { aiRole, checkLlm, llm } = models
   const { setCmdOpen, setSettingsTab } = dialogs
   const { newTab } = opener
@@ -134,6 +136,7 @@ export function TopBar({
             aria-label={t('Right panel')}
           >
             <RightSidebarIcon />
+            {noteCalls && <span className="tab-dot" aria-hidden="true" />}
           </button>
         )}
       </div>

@@ -10,7 +10,7 @@ use crate::model::{self, Doc};
 use crate::translate::Mode;
 use crate::{
     arxiv, ask, coderepo, graph, hotpapers, hybrid, llm, pdf, prompts,
-    recommend, resources, roadmap, satellite, search, storage, translate, update, zotero,
+    recommend, research, resources, roadmap, satellite, search, storage, translate, update, zotero,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -569,6 +569,119 @@ pub async fn guide_make(state: State<'_, Arc<AppState>>, doc_id: String, lang: L
     .await
 }
 
+// ---- From reading to research ---------------------------------------------------------------
+
+/// The marks that say something and the Cards, of every paper here.
+#[tauri::command]
+pub async fn research_overview(state: State<'_, Arc<AppState>>) -> Result<research::Overview, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(research::overview(&state.library))).await
+}
+
+/// Which of the papers `others` this one cites or is cited by.
+#[tauri::command]
+pub async fn research_neighbours(state: State<'_, Arc<AppState>>, doc_id: String, others: std::collections::HashSet<String>) -> Result<Vec<crate::graph::Neighbour>, String> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::graph::neighbours(&state.app_data, &state.library, &state.library.current_id(&doc_id), &others))).await
+}
+
+/// What the AI said to the Card of a paper, pointed at its text as it is now.
+#[tauri::command]
+pub async fn card_check_get(state: State<'_, Arc<AppState>>, doc_id: String, lang: Lang) -> Result<Option<research::Check>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let Some(check) = state.library.card_check(&doc_id, lang) else { return Ok(None) };
+        Ok(Some(research::fit(check, &*state.library.doc(&doc_id)?)))
+    })
+    .await
+}
+
+/// Has the AI hold the three lines of a Card against the paper. `ask_stop` ends it.
+#[tauri::command]
+pub async fn card_check_make(state: State<'_, Arc<AppState>>, doc_id: String, card: research::Card, lang: Lang, request: String) -> Result<research::Check, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let doc = state.library.doc(&doc_id)?;
+        let _usage = crate::usage::scope(Some(&doc_id), "research");
+        let marks: Vec<String> = state.library.annotations(&doc_id).iter().filter_map(research::said).collect();
+        let check = research::check(&state.backend("ask")?, &doc, &card, &marks, lang, running.cancel())?;
+        state.library.set_card_check(&doc_id, lang, &check)?;
+        Ok(check)
+    })
+    .await
+}
+
+/// Which of the reader's notes on a paper bear on which of their Questions.
+#[tauri::command]
+pub async fn research_place(
+    state: State<'_, Arc<AppState>>,
+    paper: String,
+    questions: Vec<String>,
+    pieces: Vec<research::Piece>,
+    lang: Lang,
+    request: String,
+) -> Result<Vec<research::Placed>, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "research");
+        research::place(&state.backend("ask")?, &paper, &questions, &pieces, lang, running.cancel())
+    })
+    .await
+}
+
+/// English search terms for a Question or an Idea, so that new papers can be told to fit it.
+#[tauri::command]
+pub async fn research_terms(state: State<'_, Arc<AppState>>, text: String) -> Result<Vec<String>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "research");
+        research::terms(&state.backend("ask")?, &text, &AtomicBool::new(false))
+    })
+    .await
+}
+
+/// What the evidence gathered for a Question leaves open.
+#[tauri::command]
+pub async fn research_gaps(
+    state: State<'_, Arc<AppState>>,
+    question: String,
+    answer: String,
+    pieces: Vec<research::Piece>,
+    lang: Lang,
+    request: String,
+) -> Result<Vec<research::Gap>, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "research");
+        research::gaps(&state.backend("research")?, &question, &answer, &pieces, lang, running.cancel())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NearestWork {
+    pub near: Vec<research::Near>,
+    /// How many papers were looked at.
+    pub looked: usize,
+}
+
+/// The papers on arXiv that come closest to an Idea.
+#[tauri::command]
+pub async fn research_nearest(state: State<'_, Arc<AppState>>, idea: String, terms: Vec<String>, lang: Lang, request: String) -> Result<NearestWork, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let _usage = crate::usage::scope(None, "research");
+        let (near, looked) = research::nearest(&state.backend("research")?, &idea, &terms, lang, running.cancel())?;
+        Ok(NearestWork { near, looked })
+    })
+    .await
+}
+
 /// The saved links between a paper and its code, pointed at the paper's text as it is now.
 #[tauri::command]
 pub async fn code_get(state: State<'_, Arc<AppState>>, doc_id: String, lang: Lang) -> Result<Option<crate::codelink::CodeMap>, String> {
@@ -827,21 +940,7 @@ pub fn ask_paper(
 }
 
 fn paper_annotation_snippets(state: &AppState, doc_id: &str) -> Vec<String> {
-    let mut out: Vec<String> = state
-        .library
-        .annotations(doc_id)
-        .into_iter()
-        .filter_map(|a| {
-            let s = if a.comment.is_empty() {
-                a.text
-            } else if a.text.is_empty() {
-                a.comment
-            } else {
-                format!("{} (Note: {})", a.text, a.comment)
-            };
-            (!s.trim().is_empty()).then_some(s)
-        })
-        .collect();
+    let mut out: Vec<String> = state.library.annotations(doc_id).iter().filter_map(research::said).collect();
     for n in zotero::load_local_notes(&state.library, doc_id) {
         if !n.markdown.trim().is_empty() {
             out.push(zotero::without_pictures(&n.markdown));
@@ -2326,26 +2425,7 @@ pub async fn ai_compare_papers(
                     p.url
                 ),
             };
-            let mut highlights: Vec<String> = state
-                .library
-                .annotations(&p.id)
-                .into_iter()
-                .filter_map(|a| {
-                    let s = if a.comment.is_empty() {
-                        a.text
-                    } else if a.text.is_empty() {
-                        a.comment
-                    } else {
-                        format!("{} (Note: {})", a.text, a.comment)
-                    };
-                    (!s.trim().is_empty()).then_some(s)
-                })
-                .collect();
-            for n in zotero::load_local_notes(&state.library, &p.id) {
-                if !n.markdown.trim().is_empty() {
-                    highlights.push(zotero::without_pictures(&n.markdown));
-                }
-            }
+            let highlights = paper_annotation_snippets(&state, &p.id);
             inputs.push(ask::ComparePaperInput {
                 id: p.id,
                 title: p.title,

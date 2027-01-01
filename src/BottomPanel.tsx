@@ -107,7 +107,7 @@ export function BottomPanel({
     failed: FailedOp[]
     problems: SyncProblem[]
   }
-  onOpenDoc: (id: string) => void
+  onOpenDoc: (id: string, noteOrMark?: string) => void
 }) {
   useT()
   const { pending, log } = useAiActivity()
@@ -308,7 +308,7 @@ export function BottomPanel({
               {offline.problems.map(p => (
                 <li key={`${p.docId}-${p.id}`} className="bp-task">
                   <span className="sb-dot err" aria-hidden="true" />
-                  <button type="button" className="bp-task-title" onClick={() => onOpenDoc(p.docId)} title={`${p.title}\n${p.text}`}>
+                  <button type="button" className="bp-task-title" onClick={() => onOpenDoc(p.docId, p.id)} title={`${p.title}\n${p.text}`}>
                     {p.text ? `“${p.text}”` : p.title} · {tError(p.reason)}
                   </button>
                 </li>

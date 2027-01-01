@@ -6,6 +6,8 @@ import { colorsFor } from './markColors'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { TagInput } from './TagInput'
+import { RolePicker } from './RolePicker'
+import { plainTags, roleOf, rolePatch, withRole } from './roles'
 
 /** `ids`: the annotations under the clicked point, the innermost first. */
 export type AnnPop = { ids: string[]; activeId: string; x: number; y: number; above: boolean }
@@ -63,14 +65,14 @@ function NoteEditor({ note, focus, onSave, onDone, onLeave }: { note: Annotation
 
 /** The tags being changed in the card: each change is saved, and kept here so that quick picks add up. */
 function TagsEditor({ note, onSave }: { note: Annotation; onSave: (id: string, tags: string[]) => void }) {
-  const [tags, setTags] = useState(note.tags)
+  const [tags, setTags] = useState(() => plainTags(note.tags))
   return (
     <TagInput
       autoFocus
       value={tags}
       onChange={next => {
         setTags(next)
-        onSave(note.id, next)
+        onSave(note.id, withRole(next, roleOf(note)))
       }}
     />
   )
@@ -281,6 +283,7 @@ export function AnnotationPopup({
           </div>
         </div>
       )}
+      {onUpdate && !fresh && active.annotationType !== 'text' && <RolePicker role={roleOf(active)} onPick={role => void onUpdate(active.id, rolePatch(active, role))} />}
       {active.text && <blockquote className="ann-pop-quote">{active.text}</blockquote>}
       {onUpdate && (memo || part === 'note') ? (
         <NoteEditor
@@ -301,9 +304,9 @@ export function AnnotationPopup({
       {onUpdate && part === 'tags' ? (
         <TagsEditor key={own} note={active} onSave={(id, tags) => id !== discarded.current && void onUpdate(id, { tags })} />
       ) : (
-        active.tags.length > 0 && (
+        plainTags(active.tags).length > 0 && (
           <div className="ann-pop-tags">
-            {active.tags.map(tag => (
+            {plainTags(active.tags).map(tag => (
               <span key={tag} className="ann-tag">
                 #{tag}
               </span>

@@ -5,6 +5,7 @@ import { LocalPapers } from './LocalPapers'
 import { ProblemNotice } from './Model'
 import { PaperStage } from './PaperStage'
 import { ContinueReading } from './ReadingBoard'
+import { RecallCard } from './RecallCard'
 import { RightPanel } from './RightPanel'
 import { ViewBoundary } from './ViewBoundary'
 import { ZoteroLibrary } from './Zotero'
@@ -35,6 +36,7 @@ import { PaperRoadmap } from './PaperRoadmap'
 const AiChat = lazy(() => import('./Ai').then(m => ({ default: m.AiChat })))
 const CitationGraphView = lazy(() => import('./CitationGraph').then(m => ({ default: m.CitationGraphView })))
 const RankingView = lazy(() => import('./RankingView').then(m => ({ default: m.RankingView })))
+const ResearchView = lazy(() => import('./ResearchView').then(m => ({ default: m.ResearchView })))
 const ArxivView = lazy(() => import('./ArxivView').then(m => ({ default: m.ArxivView })))
 const HotPapersView = lazy(() => import('./HotPapersView').then(m => ({ default: m.HotPapersView })))
 
@@ -106,7 +108,7 @@ export function MainView({
   const { aiMode, ask, chat, chatError, savedRoadmaps, setAiMode, setChat, showRoadmap } = survey
 
   return (
-    <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'graph' || view === 'arxiv' || view === 'hot' || view === 'ranking' ? ' in-workspace' : ''}`}>
+    <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'graph' || view === 'arxiv' || view === 'hot' || view === 'ranking' || view === 'research' ? ' in-workspace' : ''}`}>
       <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${paperView}`}>
       {llm?.problem && !llm.backups && <ProblemNotice status={llm} onOpen={() => setSettingsTab('model')} />}
       <ErrorNotice notices={notices} tabs={tabs} paper={paper} dialogs={dialogs} loader={loader} />
@@ -126,6 +128,7 @@ export function MainView({
         </div>
       )}
       {!tab.docId && busyTabs.has(tab.id) && <div className="notice">{t('Fetching the paper from arXiv…')}</div>}
+      {view === 'zotero' && <RecallCard />}
       {view === 'zotero' && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title)} />}
       {view === 'zotero' ? (
         <ZoteroLibrary
@@ -263,6 +266,17 @@ export function MainView({
             onFeed={setView}
             onAddZotero={(hit, onError) => void addHitToZotero(hit, onError)}
             onWeb={hit => openWeb(hit.id)}
+          />
+        </Suspense>
+      ) : view === 'research' ? (
+        <Suspense fallback={null}>
+          <ResearchView
+            lang={lang}
+            onOpenHit={hit => void openHit(hit, setError)}
+            onSurvey={q => {
+              setView('ai')
+              if (!chat.loading) void ask(q, 'search')
+            }}
           />
         </Suspense>
       ) : view === 'ranking' ? (

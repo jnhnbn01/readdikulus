@@ -13,6 +13,9 @@ export type PaletteCommandId =
   | 'hot'
   | 'ranking'
   | 'graph'
+  | 'research'
+  | 'new-question'
+  | 'new-idea'
   | 'split'
   | 'dock-ai'
   | 'toggle-theme'
@@ -105,6 +108,9 @@ export function CommandPalette({
       { id: 'arxiv', label: 'arXiv', sub: t('Newest AI papers on arXiv, and search') },
       { id: 'hot', label: t('Hot Papers'), sub: t('Trending AI papers from alphaXiv and Hugging Face') },
       { id: 'ranking', label: t('AI Ranking'), sub: t('Universities by their AI papers, from CSRankings') },
+      { id: 'research', label: 'Research', sub: t('Questions and Ideas from what you read') },
+      { id: 'new-question', label: t('New Question'), sub: 'Research' },
+      { id: 'new-idea', label: t('New Idea'), sub: 'Research' },
       { id: 'graph', label: t('Citation lineage graph'), sub: t('Explore library citation connections') },
       { id: 'quick-open', label: t('Quick open: tabs and papers'), sub: shortcutFor('quickOpen') },
       { id: 'go-symbol', label: t('Go to section, figure, table or equation'), sub: shortcutFor('goToSymbol') },

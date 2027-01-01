@@ -211,6 +211,11 @@ pub fn guide_suffix(lang: Lang) -> String {
     format!("{}.guide", lang.code())
 }
 
+/// File suffix of what the AI said to the paper's Card: `<lang>.check`.
+pub fn check_suffix(lang: Lang) -> String {
+    format!("{}.check", lang.code())
+}
+
 /// File suffix of the paper's links into its code: `<lang>.code`.
 pub fn code_suffix(lang: Lang) -> String {
     format!("{}.code", lang.code())
@@ -223,7 +228,7 @@ pub fn glossary_suffix(lang: Lang) -> String {
 
 /// What was worked out for a paper besides its translations. Another copy of the paper can use it as it is.
 fn made_suffixes() -> Vec<String> {
-    let each = [summary_suffix, roadmap_suffix, guide_suffix, code_suffix];
+    let each = [summary_suffix, roadmap_suffix, guide_suffix, code_suffix, check_suffix];
     let mut out = vec!["repo".to_string()];
     out.extend(Lang::ALL.iter().flat_map(|l| each.map(|f| f(*l))));
     out
@@ -245,7 +250,8 @@ fn all_suffixes() -> Vec<String> {
 
 /// Last dot-segments a paper id may not end with, besides language codes: they are file
 /// suffixes, so `X.ja` with suffix `easy` would name the same file as `X` with `ja.easy`.
-const RESERVED_SEGMENTS: [&str; 15] = [
+const RESERVED_SEGMENTS: [&str; 16] = [
+    "check",
     "doc",
     "meta",
     "style",
@@ -574,6 +580,15 @@ impl Library {
         self.put_now(id, &summary_suffix(lang), &serde_json::to_vec(text).unwrap())
     }
 
+    /// What the AI said to the Card of the paper, as it was made. `research::fit` points it at the paper as it is now.
+    pub fn card_check(&self, id: &str, lang: Lang) -> Option<crate::research::Check> {
+        serde_json::from_slice(&std::fs::read(self.path(id, &check_suffix(lang)).ok()?).ok()?).ok()
+    }
+
+    pub fn set_card_check(&self, id: &str, lang: Lang, check: &crate::research::Check) -> Result<(), String> {
+        self.put_now(id, &check_suffix(lang), &serde_json::to_vec(check).unwrap())
+    }
+
     /// The saved reading guide, as it was made. `guide::fit` points it at the paper as it is now.
     pub fn guide(&self, id: &str, lang: Lang) -> Option<crate::guide::Guide> {
         serde_json::from_slice(&std::fs::read(self.path(id, &guide_suffix(lang)).ok()?).ok()?).ok()
@@ -805,6 +820,14 @@ impl Library {
     pub fn zotero_link(&self, id: &str) -> Option<crate::annotations::ZoteroLink> {
         let bytes = std::fs::read(self.path(id, "zotero").ok()?).ok()?;
         serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Ties the Questions and Ideas kept here to a Zotero account, so that they never go to another one.
+    pub fn link_research(&self, user_id: &str) -> Result<crate::annotations::ZoteroLink, String> {
+        let _guard = self.write.lock().unwrap();
+        let link = crate::annotations::ZoteroLink { user_id: user_id.trim().into(), ..Default::default() };
+        write_atomic(&self.path(crate::research::HOME, "zotero")?, &serde_json::to_vec(&link).unwrap())?;
+        Ok(link)
     }
 
     pub fn set_zotero_link(

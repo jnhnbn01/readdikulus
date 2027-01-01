@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Annotation, type AnnotationPosition, type CreateAnnotationInput, type UpdateAnnotationInput } from './api'
 import { t } from './i18n'
-import { BLACK, lastColor, type MarkTool } from './markColors'
+import { BLACK, lastColor, penTags, type MarkTool } from './markColors'
 import { boxIn, type PageBox, type Rect } from './pdfGeometry'
 import { readPdfSelection } from './pdfLink'
 import { fitText, MAX_WIDTH, pulled, resized, roundRect, TEXT_SIZE, textSizeAfter } from './textBox'
@@ -429,7 +429,7 @@ export function usePdfBoxes(o: {
         swallow.current = moved
         if (!pick) return
         const { text, anchor, position, pageLabel } = pick
-        void now.current.onCreate({ annotationType: kind, color, text, comment: '', anchor, position, pageHint: position.pageIndex, pageLabel })
+        void now.current.onCreate({ annotationType: kind, color, text, comment: '', tags: penTags(kind), anchor, position, pageHint: position.pageIndex, pageLabel })
       }
       window.addEventListener('mouseup', up, { capture: true, once: true })
     }
