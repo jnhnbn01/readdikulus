@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+- **Distill**: a new tab beside the paper for what you will still need of it in some years, in your own words. The AI writes its own first and keeps it hidden. Stuck? Ask for a hint. When you are done, it holds your text against the paper: what to look at again, what is missing, and what only you saw. Your text is the one that stays.
+- **Mind Map**: one map of your papers, at the left edge. The paper you pick stands in the middle and those it is linked to spread to both sides. Every Roadmap you make joins it, and the AI links it to what was there. Distilled papers lie open and solid lines join them. Papers you have stand in a box; those you have never opened are a name only. Draw links of your own, with a line on why. A Roadmap made anew changes only what the old one brought.
+- **Color Names**: say what a color means to you, right where you pick it: in the dock, beside selected words, on a mark's card. Show all colors, or only the ones you named.
+- **One Pen**: highlight and underline share a button in the dock. Point at it to choose which, and the color.
+- **Auto Highlight in the Dock**: it left the right panel for a button beside the pen. Click to turn it on or off, point at it to see what was marked. In Annotation it has a button of its own, as the notes beside the pages do, and its sentences stand between your own marks, and one click makes one yours.
+- **Left Edge in Order**: your papers first (Library, Mind Map, Citation graph), then where new ones are found (AI Survey, arXiv), and AI Ranking last. Drag them into an order of your own as before.
+- **Roadmap in the Paper**: a roadmap is made and opened from its paper. AI Survey finds papers and nothing else.
+
 ## 1.5.6
 - **Changes on Both Sides Are Kept**: a highlight that you changed here and in Zotero, on an iPad for example, gets both changes, and both comments stay. Of a note changed on both sides, both versions are kept. A highlight you deleted here comes back if something was written in it in Zotero meanwhile.
 - **Only What You Changed Is Sent**: editing the title of a paper no longer touches its other fields. A date such as 2024-03-15 stays whole, and you are asked only when the same field was changed on both sides.

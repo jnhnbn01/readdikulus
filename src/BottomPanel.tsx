@@ -30,6 +30,8 @@ const KIND_LABEL: Record<string, string> = {
   library: 'Library Q&A',
   equation: 'Equation',
   guide: 'Auto Highlight',
+  distill: 'Distill',
+  mindmap: 'Mind Map',
   note: 'Answer to note',
   code: 'Paper and code',
   other: 'Other',

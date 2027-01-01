@@ -1,3 +1,5 @@
+import { stripFormatting } from './bookmarks'
+import { lastColor } from './markColors'
 import { useEffect, useState } from 'react'
 import { AnnotationsPanel } from './Annotations'
 import { SearchIcon } from './AppIcons'
@@ -94,7 +96,7 @@ export function SideBar({
   const { annSyncError, annSyncNotice, annSyncing } = notices
   const { refreshList, setPapers, setRecentIds } = library
   const { focusZoteroTab, setTabState, showPaper, tab, view } = tabs
-  const { crumbPath, doc, jumpToBlock, outline, refreshActiveTranslations, setDoc, setJumpTo } = paper
+  const { crumbPath, doc, jumpInPaper, jumpToBlock, outline, refreshActiveTranslations, setDoc, setJumpTo } = paper
   const { pickSideTab, resizeSide, setSideW, sideHidden, sideTab } = sides
   const { setSettingsTab } = dialogs
   const {
@@ -126,6 +128,14 @@ export function SideBar({
               <AnnotationsPanel
                 docId={doc.id}
                 tab={sideTab === 'info' ? 'info' : 'annotations'}
+                doc={doc}
+                lang={lang}
+                onGoTo={jumpInPaper}
+                onKeep={point => {
+                  const [unitId = 0, sentenceIndex = 0] = point.at.key.split(':').map(Number)
+                  const text = point.at.text
+                  void createAnnotation({ annotationType: 'highlight', color: lastColor('highlight'), text: stripFormatting(text), comment: '', anchor: { unitId, sentenceIndex, startOffset: 0, endOffset: text.length } })
+                }}
                 besidePages={besidePages}
                 annotations={annotations}
                 docTitle={doc.title}

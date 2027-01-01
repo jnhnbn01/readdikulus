@@ -62,13 +62,13 @@ export function App() {
   const zotero = useZoteroLibrary({ library, dialogs })
   const noteStore = usePaperNotes({ notices, paper })
   const marks = useAnnotations({ notices, tabs, paper, split, sides, zotero, noteStore })
-  const marking = useMarking({ notices, tabs, paper, split, assist, sides, noteStore, marks })
+  const marking = useMarking({ notices, tabs, lang: language.lang, paper, split, assist, sides, noteStore, marks })
   const arxiv = useArxivJobs()
   const loader = usePaperLoader({ notices, library, tabs, language, paper, noteStore, marks, zotero })
   const dock = useDockMenus({ notices, tabs, paper, split, assist, zotero })
   const opener = useOpenPapers({ notices, library, tabs, paper, split, sides, dialogs, zotero, arxiv, loader })
   const imports = useImports({ notices, zotero, opener })
-  const survey = useSurvey({ library, tabs, language, paper, zotero })
+  const survey = useSurvey({ tabs, language, paper })
   const workspace = useWorkspace({ tabs, sides })
   const finder = useFinder({ notices, library, tabs, paper, split, assist, sides, models, dialogs, zotero, arxiv, opener, imports, workspace })
   useAppShortcuts({ tabs, paper, split, assist, sides, dialogs, marks, dock, opener, workspace })
@@ -303,7 +303,7 @@ export function App() {
       {view !== 'ai' && view !== 'zotero' && (
         <>
           {/* The arXiv, hot-papers, ranking and graph docks have their own AI button; a second one floating beside it only confuses. */}
-          {view !== 'doc' && (assistant.open || (view !== 'arxiv' && view !== 'hot' && view !== 'ranking' && view !== 'graph')) && (
+          {view !== 'doc' && (assistant.open || (view !== 'arxiv' && view !== 'hot' && view !== 'ranking' && view !== 'graph' && view !== 'mindmap')) && (
             <FloatingAssistant
               ask={assistant}
               docTitle={shownDoc?.title ?? null}

@@ -2,6 +2,7 @@ import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, UpdateAnnotationInput } from './api'
 import { annotationTypeLabel } from './Annotations'
+import { ColorPicker } from './ColorPicker'
 import { colorsFor } from './markColors'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -263,22 +264,7 @@ export function AnnotationPopup({
               </button>
             </div>
           )}
-          <div className="ann-pop-swatches">
-            {colorsFor(active.annotationType).map(c => (
-              <button
-                key={c.hex}
-                type="button"
-                className={`ann-swatch${active.color.toLowerCase() === c.hex ? ' on' : ''}`}
-                style={{ background: c.hex }}
-                title={t(c.name)}
-                aria-label={t(c.name)}
-                onClick={() =>
-                  active.color.toLowerCase() !== c.hex &&
-                  void onUpdate(active.id, { color: c.hex })
-                }
-              />
-            ))}
-          </div>
+          <ColorPicker colors={colorsFor(active.annotationType)} value={active.color} line={active.annotationType === 'underline'} onPick={hex => active.color.toLowerCase() !== hex && void onUpdate(active.id, { color: hex })} />
         </div>
       )}
       {active.text && <blockquote className="ann-pop-quote">{active.text}</blockquote>}

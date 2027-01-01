@@ -40,3 +40,14 @@ export const useLastColor = (kind: MarkTool) => useSyncExternalStore(watch, () =
 export function keepBoxColor(ann: Annotation | undefined, color?: string) {
   if (color && (ann?.annotationType === 'text' || ann?.annotationType === 'image')) keepColor(ann.annotationType, color)
 }
+
+/** The two that go over words share one button in the dock; the one taken up last is on it. */
+export type Pen = 'highlight' | 'underline'
+export const isPen = (kind: string | null): kind is Pen => kind === 'highlight' || kind === 'underline'
+const PEN_KEY = 'readdikulus.pen'
+export const lastPen = (): Pen => (localStorage.getItem(PEN_KEY) === 'underline' ? 'underline' : 'highlight')
+export function keepPen(pen: Pen) {
+  localStorage.setItem(PEN_KEY, pen)
+  for (const f of watching) f()
+}
+export const useLastPen = () => useSyncExternalStore(watch, lastPen)

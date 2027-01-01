@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BilingualIcon, PdfIcon } from './AppIcons'
+import { Glyph } from './Glyph'
 import { GearIcon, ThemeToggleSunIcon } from './Icons'
 import { t } from './i18n'
 import { shortcut } from './platform'
@@ -13,9 +14,11 @@ import type { SurveyState } from './useSurvey'
 import { type TabsState, lastFeed } from './useTabs'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
 
-const RAIL_ORDER_KEY = 'readdikulus.railOrder.v1'
-type RailItemId = 'library' | 'ai' | 'arxiv' | 'ranking' | 'graph'
-const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'ai', 'arxiv', 'ranking', 'graph']
+// v2: the order changed in 1.6, and one saved before would have hidden it.
+const RAIL_ORDER_KEY = 'readdikulus.railOrder.v2'
+type RailItemId = 'library' | 'mindmap' | 'ai' | 'arxiv' | 'ranking' | 'graph'
+/** The reader's own papers, then where new ones are found, then what has to do with neither. */
+const DEFAULT_RAIL_ORDER: RailItemId[] = ['library', 'mindmap', 'graph', 'ai', 'arxiv', 'ranking']
 
 function loadRailOrder(): RailItemId[] {
   try {
@@ -167,6 +170,13 @@ export function ActivityRail({
         }
       },
       icon: <BilingualIcon width={17} height={14} />,
+    },
+    mindmap: {
+      active: view === 'mindmap',
+      title: 'Mind Map',
+      label: 'Mind Map',
+      onClick: () => setView('mindmap'),
+      icon: <Glyph name="mindmap" size={17} />,
     },
     ai: {
       active: view === 'ai',

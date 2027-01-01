@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { DockedAssistantPane } from './Assistant'
+import { DistillPanel } from './Distill'
 import type { GlyphName } from './Glyph'
-import { GuidePanel } from './GuidePanel'
 import { CloseIcon } from './Icons'
 import { modelLogo } from './Model'
 import { NotesPanel } from './Notes'
@@ -23,10 +23,10 @@ import type { TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 
 const CodePanel = lazy(() => import('./CodePanel').then(m => ({ default: m.CodePanel })))
-const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', guide: 'guide', code: 'code', note: 'file' }
-const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', guide: 'Auto Highlight', code: 'Code', note: 'Note' }
+const RIGHT_TAB_ICON: Record<RightTab, GlyphName> = { translation: 'translate', ai: 'spark', code: 'code', note: 'file', distill: 'distill' }
+const RIGHT_TAB_LABEL: Record<RightTab, string> = { translation: 'Translation', ai: 'AI', code: 'Code', note: 'Note', distill: 'Distill' }
 
-/** The panel to the right of the paper: translation, AI chat, Auto Highlight, code and note. */
+/** The panel to the right of the paper: translation, AI chat, code, note and Distill. */
 export function RightPanel({
   notices,
   tabs,
@@ -82,7 +82,7 @@ export function RightPanel({
         }}
       />
       <div className="tr-shell-head">
-        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'note' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
+        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'note' || m === 'distill' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
         <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
           <CloseIcon size={12} />
         </button>
@@ -99,12 +99,12 @@ export function RightPanel({
             setJumpTo(prev => ({ id: `ref:${refLabel}`, seq: (prev?.seq ?? 0) + 1 }))
           }}
         />
-      ) : rightTabNow === 'guide' ? (
-        <GuidePanel doc={doc} lang={lang} onJump={jumpInPaper} />
       ) : rightTabNow === 'code' ? (
         <Suspense>
           <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
         </Suspense>
+      ) : rightTabNow === 'distill' ? (
+        <DistillPanel key={doc.id} doc={doc} lang={lang} onJump={jumpInPaper} />
       ) : rightTabNow === 'note' ? (
         <NotesPanel
           key={doc.id}

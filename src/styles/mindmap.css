@@ -1,0 +1,74 @@
+/* The mind map: papers alone, spreading to both sides from the one in the middle. A distilled paper lies open, and a solid
+   line joins two of them; the others hang on dotted ones. */
+.mm { position: relative; display: flex; flex: 1; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--bg); }
+.mm-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.mm-stage:active { cursor: grabbing; }
+.mm.linking .mm-node { cursor: crosshair; }
+.mm-world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
+.mm-lines { position: absolute; width: 1px; height: 1px; overflow: visible; fill: none; stroke-linecap: round; pointer-events: none; animation: mm-lines .32s ease-out; }
+.mm-lines path { stroke: color-mix(in srgb, var(--text) 30%, var(--bg)); stroke-width: 1.5; stroke-dasharray: 1 5; }
+.mm-lines path.solid { stroke: var(--accent); stroke-width: 2.4; stroke-dasharray: none; }
+@keyframes mm-lines { from { opacity: 0; } 40% { opacity: 0; } }
+
+.mm-node { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; box-sizing: border-box; padding: 0 13px; border: 0; border-radius: 10px; background: var(--side); box-shadow: inset 0 0 0 1px var(--line-2); font: inherit; font-size: var(--fs-2); text-align: left; color: var(--text); transition: transform .28s cubic-bezier(.22, .8, .24, 1), background .12s ease; }
+.mm-node b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 550; line-height: 1.35; }
+.mm-node b > span, .mm-node b .katex { font-size: inherit; }
+/* A name ends where its line begins. */
+.mm-node.left:not(.d0, .distilled) { text-align: right; }
+.mm-node > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-family: var(--serif); line-height: 1.5; color: var(--text-2); }
+.mm-node:hover { background: color-mix(in srgb, var(--text) 7%, var(--side)); }
+.mm-node.distilled { background: color-mix(in srgb, var(--accent) 11%, var(--paper)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent); }
+.mm-node.distilled:not(.d0) b { display: block; flex: none; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.mm-node.distilled:hover { background: color-mix(in srgb, var(--accent) 17%, var(--paper)); }
+/* One the reader has never opened and does not have in Zotero is a name without a box. */
+.mm-node.unseen:not(.d0) { background: none; box-shadow: none; color: var(--muted); }
+.mm-node.unseen:not(.d0) b { font-weight: 450; }
+.mm-node.unseen:not(.d0):hover { background: var(--hover); color: var(--text); }
+.mm-node.d0 { padding: 0 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 15%, var(--paper)); box-shadow: inset 0 0 0 2px var(--accent); }
+.mm-node.d0 b { font-size: var(--fs-3); font-weight: 650; }
+.mm-node.d0:not(.distilled) b { -webkit-line-clamp: 4; }
+.mm-node.on { box-shadow: inset 0 0 0 2px var(--accent); }
+/* How many more there are beyond it */
+.mm-node i { position: absolute; top: 50%; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-1); font-style: normal; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; color: var(--muted); }
+.mm-node.right i { right: 0; transform: translate(50%, -50%); }
+.mm-node.left i { left: 0; transform: translate(-50%, -50%); }
+
+.mm-choice { position: absolute; top: 54px; left: 12px; width: 340px; max-height: min(440px, calc(100% - 80px)); margin: 0; padding: 5px; box-sizing: border-box; overflow-y: auto; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); list-style: none; }
+.mm-choice button { display: block; width: 100%; padding: 7px 10px; overflow: hidden; border: 0; border-radius: var(--r-2); background: none; font: inherit; font-size: var(--fs-2); text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.mm-choice button:hover { background: var(--hover); color: var(--text); }
+.mm-choice button.distilled { font-weight: 600; color: var(--text); }
+.mm-choice button.unseen { color: var(--muted); }
+.mm-choice button.on { background: var(--accent-soft); color: var(--accent); }
+.mm-known { display: flex; align-items: center; gap: 7px; margin: 0 0 10px; font-size: var(--fs-2); color: var(--text-2); }
+.mm-known::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.mm-known.unseen { color: var(--muted); }
+.mm-known.unseen::before { background: none; box-shadow: inset 0 0 0 1.2px currentColor; }
+.mm-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font-size: var(--fs-3); color: var(--muted); }
+
+.mm-bar { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px 0 4px; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--line); }
+.mm-bar .tr-easy { display: inline-flex; align-items: center; gap: 5px; }
+.mm-search { display: flex; align-items: center; gap: 7px; width: 190px; padding: 0 8px; color: var(--muted); }
+.mm-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: var(--fs-2); color: var(--text); }
+
+.mm-link { position: absolute; bottom: 18px; left: 50%; display: flex; align-items: center; gap: 10px; max-width: min(760px, calc(100% - 32px)); padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--paper); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); font-size: var(--fs-2); color: var(--text-2); transform: translateX(-50%); }
+.mm-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-link input { flex: 0 0 250px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-2); outline: none; background: var(--hover); font: inherit; color: var(--text); }
+
+.mm-card { display: flex; flex: 0 0 340px; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--side); }
+.mm-card header { display: flex; align-items: flex-start; gap: 6px; padding: 14px 10px 4px 16px; }
+.mm-card h2 { flex: 1; margin: 0; font-size: var(--fs-4); font-weight: 650; line-height: 1.35; text-wrap: pretty; }
+.mm-acts { display: flex; gap: 2px; padding: 0 10px 6px; }
+.mm-body { flex: 1; min-height: 0; padding: 4px 16px 24px; overflow-y: auto; }
+.mm-text { padding-bottom: 10px; font-family: var(--serif); font-size: var(--fs-3); line-height: 1.65; }
+.mm-text .tr-easy { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; font-family: var(--sans); }
+.mm-list { display: flex; flex-direction: column; margin: 8px -8px 0; padding: 8px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.mm-list li { display: flex; align-items: flex-start; border-radius: var(--r-2); }
+.mm-list li:hover { background: var(--hover); }
+.mm-list .ann-card-icon-btn { margin: 5px 4px 0 0; opacity: 0; }
+.mm-list li:is(:hover, :focus-within) .ann-card-icon-btn { opacity: 1; }
+.mm-other { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; padding: 7px 8px; border: 0; background: none; font: inherit; font-size: var(--fs-2); line-height: 1.45; text-align: left; color: var(--text); }
+.mm-other b { font-weight: 550; }
+.mm-other span { color: var(--muted); }
+
+.mm-toast { position: absolute; top: 60px; left: 12px; display: flex; align-items: center; gap: 12px; max-width: 420px; padding: 8px 14px; border-radius: 12px; background: var(--ink); font-size: var(--fs-2); color: var(--on-ink); box-shadow: var(--shadow); }
+.mm-toast button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-decoration: underline; color: inherit; }

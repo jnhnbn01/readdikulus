@@ -211,6 +211,11 @@ pub fn guide_suffix(lang: Lang) -> String {
     format!("{}.guide", lang.code())
 }
 
+/// File suffix of what the AI distilled of the paper: `<lang>.distilled`.
+pub fn distilled_suffix(lang: Lang) -> String {
+    format!("{}.distilled", lang.code())
+}
+
 /// File suffix of the paper's links into its code: `<lang>.code`.
 pub fn code_suffix(lang: Lang) -> String {
     format!("{}.code", lang.code())
@@ -223,7 +228,7 @@ pub fn glossary_suffix(lang: Lang) -> String {
 
 /// What was worked out for a paper besides its translations. Another copy of the paper can use it as it is.
 fn made_suffixes() -> Vec<String> {
-    let each = [summary_suffix, roadmap_suffix, guide_suffix, code_suffix];
+    let each = [summary_suffix, roadmap_suffix, guide_suffix, code_suffix, distilled_suffix];
     let mut out = vec!["repo".to_string()];
     out.extend(Lang::ALL.iter().flat_map(|l| each.map(|f| f(*l))));
     out
@@ -245,7 +250,9 @@ fn all_suffixes() -> Vec<String> {
 
 /// Last dot-segments a paper id may not end with, besides language codes: they are file
 /// suffixes, so `X.ja` with suffix `easy` would name the same file as `X` with `ja.easy`.
-const RESERVED_SEGMENTS: [&str; 15] = [
+const RESERVED_SEGMENTS: [&str; 17] = [
+    "distill",
+    "distilled",
     "doc",
     "meta",
     "style",
@@ -581,6 +588,41 @@ impl Library {
 
     pub fn set_guide(&self, id: &str, lang: Lang, guide: &crate::guide::Guide) -> Result<(), String> {
         self.put_now(id, &guide_suffix(lang), &serde_json::to_vec(guide).unwrap())
+    }
+
+    /// What the AI distilled of the paper, as it was made. `distill::fit` points it at the paper as it is now.
+    pub fn distilled(&self, id: &str, lang: Lang) -> Option<crate::distill::Written> {
+        serde_json::from_slice(&std::fs::read(self.path(id, &distilled_suffix(lang)).ok()?).ok()?).ok()
+    }
+
+    pub fn set_distilled(&self, id: &str, lang: Lang, written: &crate::distill::Written) -> Result<(), String> {
+        self.put_now(id, &distilled_suffix(lang), &serde_json::to_vec(written).unwrap())
+    }
+
+    fn distill_path(&self, id: &str) -> PathBuf {
+        self.root.join(format!("{id}.distill.json"))
+    }
+
+    /// What the reader distilled of a paper. It is theirs, so it stays when the paper's own files go.
+    pub fn distill(&self, id: &str) -> crate::distill::Distill {
+        if !valid_id(id) {
+            return Default::default();
+        }
+        std::fs::read(self.distill_path(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    pub fn set_distill(&self, id: &str, distill: &crate::distill::Distill) -> Result<(), String> {
+        if !valid_id(id) {
+            return Err("Couldn't find the paper".into());
+        }
+        let _guard = self.write.lock().unwrap();
+        write_durable(&self.distill_path(id), &serde_json::to_vec(distill).unwrap())
+    }
+
+    /// Every paper something was distilled of, by its id.
+    pub fn distills(&self) -> Vec<(String, crate::distill::Distill)> {
+        let names = std::fs::read_dir(&self.root).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+        names.filter_map(|n| n.strip_suffix(".distill.json").map(String::from)).map(|id| (id.clone(), self.distill(&id))).filter(|(_, d)| d.is_written()).collect()
     }
 
     /// The saved links into the paper's code. `codelink::fit` points them at the paper as it is now.
@@ -1026,6 +1068,12 @@ impl Library {
             }
         }
 
+        let (ours, theirs) = (self.distill(from_id), self.distill(to_id));
+        if ours.is_written() {
+            self.set_distill(to_id, &crate::distill::join(ours, theirs))?;
+            migrated = true;
+        }
+
         Ok(migrated)
     }
 
@@ -1084,6 +1132,10 @@ impl Library {
             return false;
         }
         let _ = std::fs::remove_file(self.root.join(format!("{from_id}.notes.json")));
+        // It was handed over above.
+        if self.distill(to_id).text.contains(self.distill(from_id).text.trim()) {
+            let _ = std::fs::remove_file(self.distill_path(from_id));
+        }
         self.goes_on_as(from_id, to_id);
         true
     }

@@ -3,7 +3,8 @@ import { CODE_ICON } from './aids'
 import { readPdfSelection, type PdfPick } from './pdfLink'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errorText, type AnnotationType, type CompareRequestPaper, type CreateAnnotationInput, type Lang, type TextAnchor } from './api'
-import { QUICK_COLORS } from './Annotations'
+import { ColorPicker } from './ColorPicker'
+import { ZOTERO_COLORS } from './markColors'
 import { Logo, type LogoId } from './logos'
 import { RichMarkdown } from './RichMarkdown'
 import { CheckIcon, CloseIcon, TranslateIcon } from './Icons'
@@ -1320,9 +1321,11 @@ export function SelectionAsk({
   /** The colour last marked with: a note saved by itself gets it too. */
   const [color, setColor] = useState(() => {
     const last = localStorage.getItem(MARK_COLOR_KEY)
-    return QUICK_COLORS.some(c => c.hex === last) ? last! : QUICK_COLORS[0]!.hex
+    return ZOTERO_COLORS.some(c => c.hex === last) ? last! : ZOTERO_COLORS[0]!.hex
   })
   const [noteText, setNoteText] = useState('')
+  /** The colours are being named: the rest of the card makes room for that. */
+  const [naming, setNaming] = useState(false)
   const el = useRef<HTMLDivElement>(null)
   const engaged = useRef(false)
 
@@ -1418,7 +1421,7 @@ export function SelectionAsk({
     b.style.setProperty('--tail', `${Math.min(Math.max(s2.x - left, 16), BUBBLE_W - 16)}px`)
     b.classList.toggle('above', !fitsBelow)
   }
-  useLayoutEffect(() => place.current(), [spot, gloss, noteText])
+  useLayoutEffect(() => place.current(), [spot, gloss, noteText, naming])
 
   if (!spot) return null
 
@@ -1488,7 +1491,7 @@ export function SelectionAsk({
   return (
     <div
       ref={el}
-      className="sel-ask"
+      className={`sel-ask${naming ? ' naming' : ''}`}
       style={{ width: BUBBLE_W }}
       // Clicking the send button must not move focus; only the input takes it.
       onMouseDown={e => {
@@ -1520,24 +1523,7 @@ export function SelectionAsk({
               <u>U</u>
             </button>
           </div>
-          <div className={`sel-ann-colors${annKind === 'underline' ? ' is-underline' : ''}`} role="group" aria-label={t('Highlight color')}>
-            {QUICK_COLORS.map(c => {
-              const label = annKind === 'underline' ? t('Underline ({color})', { color: t(c.name) }) : t('Highlight ({color})', { color: t(c.name) })
-              return (
-                <button
-                  key={c.hex}
-                  type="button"
-                  className={`ann-swatch${annKind === 'underline' ? ' swatch-u' : ''}${color === c.hex ? ' on' : ''}`}
-                  style={annKind === 'underline' ? ({ '--sw': c.hex } as React.CSSProperties) : { background: c.hex }}
-                  title={label}
-                  aria-label={label}
-                  onClick={() => createAnn(c.hex)}
-                >
-                  {annKind === 'underline' && <span aria-hidden="true">U</span>}
-                </button>
-              )
-            })}
-          </div>
+          <ColorPicker value={color} line={annKind === 'underline'} label={annKind === 'underline' ? t('Underline') : t('Highlight')} onPick={createAnn} onEditing={setNaming} />
           <div className="sel-ann-actions">
           {onFindCode && sentence() && (
             <button

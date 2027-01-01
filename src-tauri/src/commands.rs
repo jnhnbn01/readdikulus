@@ -9,7 +9,7 @@ use crate::library::{Folder, Library, Meta};
 use crate::model::{self, Doc};
 use crate::translate::Mode;
 use crate::{
-    arxiv, ask, coderepo, graph, hotpapers, hybrid, llm, pdf, prompts,
+    arxiv, ask, coderepo, distill, graph, hotpapers, hybrid, llm, mindmap, pdf, prompts,
     recommend, resources, roadmap, satellite, search, storage, translate, update, zotero,
 };
 use serde::{Deserialize, Serialize};
@@ -418,13 +418,11 @@ pub async fn ai_recommend(
     request: String,
     history: Vec<recommend::Turn>,
     lang: Lang,
-    mode: Option<String>,
 ) -> Result<recommend::Answer, String> {
     let state = state.inner().clone();
-    let roadmap = mode.as_deref() == Some("roadmap");
     blocking(move || {
-        let _usage = crate::usage::scope(None, if roadmap { "roadmap" } else { "search" });
-        recommend::recommend(&state.backend("research")?, &request, &history, lang, roadmap)
+        let _usage = crate::usage::scope(None, "search");
+        recommend::recommend(&state.backend("research")?, &request, &history, lang)
     })
     .await
 }
@@ -565,6 +563,195 @@ pub async fn guide_make(state: State<'_, Arc<AppState>>, doc_id: String, lang: L
         let guide = crate::guide::make(&state.backend("guide")?, &doc, lang, running.cancel())?;
         state.library.set_guide(&doc_id, lang, &guide)?;
         Ok(guide)
+    })
+    .await
+}
+
+// ---- Distill, and the mind map it is opened from ----
+
+/// What the reader distilled of a paper, its comments pointed at the paper as it is now.
+#[tauri::command]
+pub async fn distill_get(state: State<'_, Arc<AppState>>, doc_id: String) -> Result<distill::Distill, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let id = state.library.current_id(&doc_id);
+        let d = state.library.distill(&id);
+        Ok(match state.library.doc(&id) {
+            Ok(doc) => distill::fit_comments(d, &doc),
+            Err(_) => d,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn distill_save(state: State<'_, Arc<AppState>>, doc_id: String, distill: distill::Distill) -> Result<(), String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let id = state.library.current_id(&doc_id);
+        // Its name stays with it: the paper's own files may go.
+        let title = state.library.meta(&id).map(|m| m.title).unwrap_or_else(|| distill.title.clone());
+        state.library.set_distill(&id, &distill::Distill { title, ..distill })
+    })
+    .await
+}
+
+/// What the AI distilled of the paper. The window keeps it back until the reader has written theirs.
+#[tauri::command]
+pub async fn distilled_get(state: State<'_, Arc<AppState>>, doc_id: String, lang: Lang) -> Result<Option<distill::Written>, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let Some(w) = state.library.distilled(&doc_id, lang) else { return Ok(None) };
+        Ok(Some(distill::fit(w, &*state.library.doc(&doc_id)?)))
+    })
+    .await
+}
+
+/// Has the AI distill the paper, with what the reader marked and noted in it. `ask_stop` ends it.
+#[tauri::command]
+pub async fn distilled_make(state: State<'_, Arc<AppState>>, doc_id: String, lang: Lang, request: String) -> Result<distill::Written, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let doc = state.library.doc(&doc_id)?;
+        let _usage = crate::usage::scope(Some(&doc_id), "distill");
+        let marks: Vec<String> = state.library.annotations(&doc_id).into_iter().filter_map(|a| (!a.text.trim().is_empty() || !a.comment.trim().is_empty()).then(|| if a.comment.trim().is_empty() { a.text } else { format!("{} (Note: {})", a.text, a.comment) })).collect();
+        let written = distill::write(&state.backend("guide")?, &doc, &marks, lang, running.cancel())?;
+        state.library.set_distilled(&doc_id, lang, &written)?;
+        Ok(written)
+    })
+    .await
+}
+
+/// Holds what the reader wrote against the paper. `ask_stop` ends it.
+#[tauri::command]
+pub async fn distill_compare(state: State<'_, Arc<AppState>>, doc_id: String, text: String, lang: Lang, request: String) -> Result<Vec<distill::Comment>, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let doc = state.library.doc(&doc_id)?;
+        let _usage = crate::usage::scope(Some(&doc_id), "distill");
+        let written = state.library.distilled(&doc_id, lang).ok_or("The AI has not read the paper yet")?;
+        distill::compare(&state.backend("guide")?, &doc, &text, &written, lang, running.cancel())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapNode {
+    #[serde(flatten)]
+    node: mindmap::Node,
+    /// The paper in the library.
+    doc_id: Option<String>,
+    /// What the reader distilled of it.
+    distill: Option<String>,
+}
+#[derive(Serialize)]
+pub struct MapView {
+    nodes: Vec<MapNode>,
+    links: Vec<mindmap::Link>,
+}
+
+/// The papers of the library by title and by arXiv ID, to find those of the map.
+struct Shelf {
+    papers: Vec<(Meta, String)>,
+    distills: HashMap<String, distill::Distill>,
+}
+impl Shelf {
+    fn of(state: &AppState) -> Self {
+        let papers = state.library.list().into_iter().map(|m| (m.clone(), arxiv_of(&m))).collect();
+        Self { papers, distills: state.library.distills().into_iter().collect() }
+    }
+    /// Of several copies, the one something was distilled of.
+    fn doc(&self, n: &mindmap::Node) -> Option<String> {
+        let mut found: Vec<&str> = self.papers.iter().filter(|(m, ax)| mindmap::same(&m.title, ax, n)).map(|(m, _)| m.id.as_str()).collect();
+        found.sort_by_key(|id| !self.distills.contains_key(*id));
+        found.first().map(|id| id.to_string())
+    }
+    /// It was opened here once, or distilled.
+    fn knows(&self, n: &mindmap::Node) -> bool {
+        self.doc(n).is_some() || self.distill(n).is_some()
+    }
+    /// What was distilled of it, also when the paper itself is no longer in the library.
+    fn distill(&self, n: &mindmap::Node) -> Option<String> {
+        let here = self.doc(n).and_then(|id| self.distills.get(&id));
+        here.or_else(|| self.distills.values().find(|d| mindmap::same(&d.title, "", n))).map(|d| d.text.clone())
+    }
+}
+fn arxiv_of(m: &Meta) -> String {
+    m.id.strip_prefix("arxiv-").map(|id| search::strip_version(&id.replace('_', "/")).to_string()).unwrap_or_default()
+}
+
+/// Roadmaps the map does not have yet go into it, those made anew in place of the old.
+fn merge_roadmaps(state: &AppState, shelf: &Shelf, lang: Lang, only: Option<&str>) -> Result<Vec<String>, String> {
+    let mut maps = state.library.list_roadmaps(lang);
+    maps.retain(|(id, _)| only.is_none_or(|o| o == id));
+    // Of two copies of a paper, the later roadmap counts.
+    maps.sort_by_key(|(_, r)| r.created_at);
+    mindmap::edit(&state.app_data, |map| {
+        let mut new = Vec::new();
+        for (id, r) in &maps {
+            if let Some((m, arxiv)) = shelf.papers.iter().find(|(m, _)| m.id == *id) {
+                new.extend(map.merge(id, &m.title, arxiv, r, &|n| shelf.knows(n)));
+            }
+        }
+        new
+    })
+}
+
+#[tauri::command]
+pub async fn mindmap_get(state: State<'_, Arc<AppState>>, lang: Lang) -> Result<MapView, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let shelf = Shelf::of(&state);
+        merge_roadmaps(&state, &shelf, lang, None)?;
+        // A paper something was distilled of is on the map, roadmap or not.
+        mindmap::edit(&state.app_data, |m| {
+            for (id, d) in &shelf.distills {
+                let arxiv = shelf.papers.iter().find(|(p, _)| p.id == *id).map(|(_, a)| a.as_str()).unwrap_or_default();
+                m.put(&mindmap::Paper { title: &d.title, arxiv, year: None });
+            }
+        })?;
+        let map = mindmap::read(&state.app_data);
+        let links = map.shown_links();
+        let nodes = map
+            .nodes
+            .into_iter()
+            .map(|node| {
+                let doc_id = shelf.doc(&node);
+                MapNode { distill: shelf.distill(&node), node, doc_id }
+            })
+            .collect();
+        Ok(MapView { nodes, links })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn mindmap_change(state: State<'_, Arc<AppState>>, change: mindmap::Change) -> Result<mindmap::Taken, String> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let shelf = Shelf::of(&state);
+        mindmap::edit(&state.app_data, |m| m.change(change, &|n| shelf.knows(n)))
+    })
+    .await
+}
+
+/// Has the AI link a paper's new roadmap to what is on the map or, without a paper, the groups that stand apart.
+#[tauri::command]
+pub async fn mindmap_connect(state: State<'_, Arc<AppState>>, doc_id: Option<String>, lang: Lang, request: String) -> Result<usize, String> {
+    let state = state.inner().clone();
+    let running = ask::Running::start(Some(request));
+    blocking(move || {
+        let shelf = Shelf::of(&state);
+        let new = merge_roadmaps(&state, &shelf, lang, doc_id.as_deref())?;
+        if doc_id.is_some() && new.is_empty() {
+            return Ok(0);
+        }
+        let _usage = crate::usage::scope(doc_id.as_deref(), "mindmap");
+        let about = |n: &mindmap::Node| shelf.distill(n).unwrap_or_default();
+        mindmap::connect(&state.app_data, &state.backend("guide")?, &new, about, lang, running.cancel())
     })
     .await
 }
@@ -2759,55 +2946,6 @@ pub async fn paper_resources(
     blocking(move || {
         let doc = state.library.doc(&doc_id)?;
         Ok(resources::extract_resources(&doc))
-    })
-    .await
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedRoadmapSummary {
-    pub doc_id: String,
-    pub seed_title: String,
-    pub title: String,
-    pub stage_count: usize,
-    pub item_count: usize,
-    pub created_at: u64,
-}
-
-#[tauri::command]
-pub async fn roadmap_list(
-    state: State<'_, Arc<AppState>>,
-    lang: Lang,
-) -> Result<Vec<SavedRoadmapSummary>, String> {
-    let state = state.inner().clone();
-    blocking(move || {
-        let metas: HashMap<String, String> = state
-            .library
-            .list()
-            .into_iter()
-            .map(|m| (m.id, m.title))
-            .collect();
-        let list = state
-            .library
-            .list_roadmaps(lang)
-            .into_iter()
-            .map(|(doc_id, rm)| {
-                let item_count = rm.stages.iter().map(|s| s.items.len()).sum();
-                let seed_title = metas
-                    .get(&doc_id)
-                    .cloned()
-                    .unwrap_or_else(|| rm.title.clone());
-                SavedRoadmapSummary {
-                    doc_id,
-                    seed_title,
-                    title: rm.title,
-                    stage_count: rm.stages.len(),
-                    item_count,
-                    created_at: rm.created_at,
-                }
-            })
-            .collect();
-        Ok(list)
     })
     .await
 }

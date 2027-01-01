@@ -2,7 +2,7 @@
 
 use crate::annotations::SyncState;
 use crate::lang::Lang;
-use crate::library::{Library, Meta, code_suffix, guide_suffix, roadmap_suffix, summary_suffix, translation_suffix};
+use crate::library::{Library, Meta, distilled_suffix, code_suffix, guide_suffix, roadmap_suffix, summary_suffix, translation_suffix};
 use crate::model::{Block, Doc};
 use crate::translate::Mode;
 use serde::Serialize;
@@ -75,6 +75,7 @@ fn known_suffixes() -> (HashSet<String>, HashSet<String>) {
         ai.insert(summary_suffix(lang));
         ai.insert(roadmap_suffix(lang));
         ai.insert(guide_suffix(lang));
+        ai.insert(distilled_suffix(lang));
         ai.insert(code_suffix(lang));
     }
     (tr, ai)
@@ -114,7 +115,7 @@ fn classify_paper_file<'a>(
     }
     let kind = match suffix {
         "doc" | "meta" | "pdfmap" | "align" | "areas" | "popups" | "zotero" => FileKind::Doc,
-        "annotations" | "notes" => FileKind::Annotation,
+        "annotations" | "notes" | "distill" => FileKind::Annotation,
         s if tr_suffixes.contains(s) => FileKind::Translation,
         s if ai_suffixes.contains(s) => FileKind::AiCache,
         _ => FileKind::Other,

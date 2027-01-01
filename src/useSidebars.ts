@@ -23,7 +23,7 @@ const TR_SIDE_MIN = 200
 const TR_SIDE_MAX = 4000
 
 const PAPER_BESIDE_MIN_W = 340
-export type RightTab = 'translation' | 'ai' | 'guide' | 'code' | 'note'
+export type RightTab = 'translation' | 'ai' | 'code' | 'note' | 'distill'
 export type SideTab = 'library' | 'outline' | 'notes' | 'pieces' | 'info'
 
 /** The two sidebars: which tab each shows, whether it is open, and its width. */
@@ -156,7 +156,7 @@ export function useSidebars({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // The right sidebar: the translation beside the PDF, the AI chat, the reading guide, the
+  // The right sidebar: the translation beside the PDF, the AI chat, the
   // paper's code and the notes on it. The text view has the translation in a column of its own.
   // Closed until it is opened once: a paper starts as its pages alone.
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('readdikulus.trPanel') === '1')
@@ -167,7 +167,7 @@ export function useSidebars({
   const [cutSlot, setCutSlot] = useState<HTMLElement | null>(null)
   const [rightTab, setRightTab] = useState<RightTab>('translation')
   const rightShown = view === 'doc' && !!doc && (inPdf ? rightOpen : chatOpen)
-  const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'guide', 'code', 'note'] : inSplit ? ['ai', 'note'] : ['ai', 'guide', 'code', 'note']
+  const rightTabs: RightTab[] = inPdf ? ['translation', 'ai', 'code', 'note', 'distill'] : inSplit ? ['ai', 'note', 'distill'] : ['ai', 'code', 'note', 'distill']
   const rightTabNow = rightTabs.includes(rightTab) ? rightTab : rightTabs[0]!
   /** The translation is beside the PDF. */
   const trSide = rightShown && rightTabNow === 'translation'
@@ -193,7 +193,7 @@ export function useSidebars({
     setRightTab('ai')
     showRight(true)
   }
-  const openAid = (tab: 'guide' | 'code') => {
+  const openAid = (tab: 'code') => {
     if (inSplit) return
     setRightTab(tab)
     showRight(true)
@@ -201,6 +201,12 @@ export function useSidebars({
   const openNotes = () => {
     setRightTab('note')
     showRight(true)
+  }
+  /** In whichever view the paper is shown, or is about to be. */
+  const openDistill = () => {
+    setRightTab('distill')
+    showRight(true, true)
+    showRight(true, false)
   }
   const openNotesRef = useRef(openNotes)
   openNotesRef.current = openNotes
@@ -229,7 +235,7 @@ export function useSidebars({
   const rightPanelsW = rightShown ? trWShown : 0
 
   return {
-    aiSide, annOpen, app, codeLinked, cutSlot, dockChat, fold, folded, openAid, openNotesRef, openSideChat,     paperW, pdfControls, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
+    aiSide, annOpen, app, codeLinked, cutSlot, dockChat, fold, folded, openAid, openDistill, openNotesRef, openSideChat, paperW, pdfControls, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
     rightShown, rightTabNow, rightTabs, setAnnOpen, setCutSlot, setFolded, setPdfControls,
     setRightTab, setSideW, setTrSideW, showRight, showSidebar, sideHidden, sideTab, sideWNow,
     toggleTranslationSide, trSide,

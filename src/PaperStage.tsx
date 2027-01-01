@@ -75,6 +75,7 @@ export function PaperStage({
     annotations,
     tocDepth,
     margins,
+    besidePen: marking.autoHighlight,
     controls: pdfControls,
     cutSlot,
     anchor: anchorLink,

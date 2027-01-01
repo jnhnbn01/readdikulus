@@ -25,6 +25,9 @@ macOS-native Zotero-first research paper reader and side-by-side AI translator b
   - Links each equation and step of the method to the lines of the paper's GitHub or Hugging Face repository that carry it out (the app finds the repository itself, and asks before linking one from a web search), shows what the code calls each symbol, compares the reported settings with the ones in the code, and points out where the two differ. The whole repository can be browsed and searched in the app, and any sentence or equation can be looked up in it. The repository is downloaded and read, never run.
   - Marks the key sentences by role in the PDF and the text, with the table or figure behind each, and explains the paper's symbols and abbreviations.
   - Hovering a citation shows the cited paper's title, venue, citations and abstract. The text of that bibliography entry is looked up in OpenAlex.
+- **Distill & Mind Map**
+  - **Distill**, a tab beside the paper: write what you will still need of it in some years, with hints when you are stuck. The AI writes its own first and keeps it hidden; then it holds your text against the paper and says what to look at again, what is missing and what only you saw.
+  - **Mind Map**, one map that every Roadmap joins: the paper you pick in the middle, those it is linked to on both sides. Distilled papers lie open and solid lines join them; links can be drawn by hand.
 - **Citation Graph**
   - Library-wide citation graph built from local bibliographies (downloaded papers and Zotero's local PDFs) and OpenAlex `referenced_works`, with preprint/published editions merged, manual edges, and an optional OpenAlex API key.
   - AI-subfield clustering (title, tags, OpenAlex topics, abstract; neighbours for unclear papers), AI-discovered or custom domains, timeline layout, and dashed similar-topic links for papers without citations.

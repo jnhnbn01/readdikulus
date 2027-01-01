@@ -1,7 +1,10 @@
 import { AreaPicture } from './AreaPicture'
-import { Glyph } from './Glyph'
+import { Glyph, type GlyphName } from './Glyph'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink } from './api'
+import { api, errorText, type Annotation, type AnnotationPosition, type AnnotationType, type Doc, type Lang, type UpdateAnnotationInput, type ZoteroCollection, type ZoteroItem, type ZoteroLink } from './api'
+import { AutoEntry, useAutoHighlight, type AutoPoint } from './AutoHighlight'
+import { Making } from './GuidePanel'
+import { guides } from './aids'
 import { CollapsibleCollectionPicker } from './Zotero'
 import { CheckIcon, CloseIcon } from './Icons'
 import { t, tError, useT } from './i18n'
@@ -9,10 +12,8 @@ import { editOf, enqueueOfflineOp, inOrder, isNetworkError } from './offlineQueu
 import { TagInput } from './TagInput'
 import { inline } from './render'
 import { showMarginNotes, useMarginNotes } from './marginNotes'
+import { ColorPicker } from './ColorPicker'
 import { colorsFor, ZOTERO_COLORS } from './markColors'
-
-/** Primary 5 quick-pick colors shown in the floating selection bar. */
-export const QUICK_COLORS = ZOTERO_COLORS.slice(0, 5)
 
 export type SentenceHighlight = {
   annotation: Annotation
@@ -537,7 +538,7 @@ export function annotationTypeLabel(type: AnnotationType): string {
   }
 }
 
-type Filter = 'all' | 'highlight' | 'underline' | 'note' | 'other'
+type Filter = 'all' | 'highlight' | 'underline' | 'note' | 'other' | 'auto'
 
 /** Zotero-compatible annotations and the paper's Zotero details, in the left sidebar. */
 function SyncSvg({ size = 13 }: { size?: number }) {
@@ -632,18 +633,7 @@ function NewNoteForm({ draft, onCancel, onAdd }: { draft: React.RefObject<string
         autoFocus
       />
       <div className="ann-composer-foot">
-        <div className="ann-swatches">
-          {ZOTERO_COLORS.slice(0, 6).map(c => (
-            <button
-              key={c.hex}
-              type="button"
-              className={`ann-swatch${color === c.hex ? ' on' : ''}`}
-              style={{ background: c.hex }}
-              title={t(c.name)}
-              onClick={() => setColor(c.hex)}
-            />
-          ))}
-        </div>
+        <ColorPicker value={color} onPick={setColor} />
         <div className="ann-composer-btns">
           <button type="button" onClick={onCancel} className="ico" title={t('Cancel')} aria-label={t('Cancel')}><Glyph name="close" /></button>
           <button type="submit" className="primary ico" disabled={!text.trim()} title={t('Save')} aria-label={t('Save')}><Glyph name="check" /></button>
@@ -653,9 +643,23 @@ function NewNoteForm({ draft, onCancel, onAdd }: { draft: React.RefObject<string
   )
 }
 
+/** What the list and the pages show besides the marks, turned on and off here. */
+function Switch({ icon, name, on, busy = false, onClick }: { icon: GlyphName; name: string; on: boolean; busy?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} className={`ann-switch${on ? ' on' : ''}${busy ? ' auto-hl making' : ''}`} onClick={onClick}>
+      <Glyph name={icon} size={18} />
+      <span>{name}</span>
+    </button>
+  )
+}
+
 export function AnnotationsPanel({
   docId,
   tab,
+  doc,
+  lang,
+  onGoTo,
+  onKeep,
   besidePages,
   annotations,
   docTitle = '',
@@ -681,6 +685,12 @@ export function AnnotationsPanel({
 }: {
   docId?: string
   tab: 'annotations' | 'info'
+  doc: Doc
+  lang: Lang
+  /** To a sentence, table or figure of the paper. */
+  onGoTo: (target: string) => void
+  /** Makes a key sentence of Auto Highlight a mark of the reader's. */
+  onKeep: (point: AutoPoint) => void
   /** The paper is shown as its PDF, so memos can be put beside its pages. */
   besidePages: boolean
   annotations: Annotation[]
@@ -783,15 +793,23 @@ export function AnnotationsPanel({
     }
   }
 
+  const auto = useAutoHighlight(doc, lang)
+  const autoOn = auto.on
+
   const pendingCount = useMemo(
     () => annotations.filter(a => a.syncState === 'pending-create' || a.syncState === 'pending-update').length,
     [annotations]
   )
 
+  // Turned off, there is nothing of it to filter for.
+  useEffect(() => {
+    if (filter === 'auto' && !autoOn) setFilter('all')
+  }, [filter, autoOn])
   const filtered = useMemo(
     () =>
       annotations.filter(a => {
         if (colorFilter && a.color.toLowerCase() !== colorFilter.toLowerCase()) return false
+        if (filter === 'auto') return false
         if (filter === 'highlight') return a.annotationType === 'highlight'
         if (filter === 'underline') return a.annotationType === 'underline'
         if (filter === 'note') return a.annotationType === 'note' || a.annotationType === 'text'
@@ -801,10 +819,38 @@ export function AnnotationsPanel({
     [annotations, filter, colorFilter]
   )
 
+  /** The colours there are marks in: the others filter nothing. */
+  const used = useMemo(() => new Set([...annotations.map(a => a.color.toLowerCase()), ...(colorFilter ? [colorFilter] : [])]), [annotations, colorFilter])
+
+  /** The reader's marks and, while Auto Highlight is on, its sentences between them, in the order of the paper. */
+  const entries = useMemo(() => {
+    const mine = filtered.map(a => ({ a, point: null as AutoPoint | null }))
+    if (!auto.on || colorFilter || (filter !== 'all' && filter !== 'auto')) return mine
+    const order = (key: string | undefined) => {
+      const [unit, sentence] = (key ?? '').split(':').map(Number)
+      return Number.isFinite(unit) ? unit! * 1000 + (sentence || 0) : null
+    }
+    const { targetKey } = matchAnnotationsToDoc(doc, annotations)
+    const points = [...auto.guide!.points].map(point => ({ point, at: order(point.at.key) ?? 0 })).sort((x, y) => x.at - y.at)
+    const out: { a: Annotation | null; point: AutoPoint | null }[] = []
+    for (const m of mine) {
+      const at = order(targetKey.get(m.a.id))
+      while (at !== null && points.length && points[0]!.at <= at) out.push({ a: null, point: points.shift()!.point })
+      out.push(m)
+    }
+    return [...out, ...points.map(p => ({ a: null, point: p.point }))]
+  }, [filtered, auto.on, auto.guide, colorFilter, filter, doc, annotations])
+
   const startEdit = (a: Annotation) => setEditingId(a.id)
 
   return (
     <aside className="ann-panel" aria-label={t('Annotations')}>
+      {tab === 'annotations' && (
+        <div className="ann-switches">
+          <Switch icon="autoMarker" name="Auto Highlight" on={auto.on} busy={auto.making} onClick={auto.toggle} />
+          {besidePages && <Switch icon="marginNote" name={t('Margin notes')} on={margins} onClick={() => showMarginNotes(!margins)} />}
+        </div>
+      )}
       {tab === 'annotations' && (
         <div className="ann-ide-bar">
           <select
@@ -818,20 +864,9 @@ export function AnnotationsPanel({
             <option value="underline">{t('Underlines')}</option>
             <option value="note">{t('Notes')}</option>
             <option value="other">{t('Ink')}</option>
+            {auto.on && <option value="auto">Auto Highlight</option>}
           </select>
           <div className="ann-ide-bar-right">
-            {besidePages && (
-              <button
-                type="button"
-                className={`ann-card-icon-btn${margins ? ' on' : ''}`}
-                aria-pressed={margins}
-                aria-label={t('Memos in the margins')}
-                title={margins ? t('Hide the memos beside the pages') : t('Show the memos of annotations beside the pages')}
-                onClick={() => showMarginNotes(!margins)}
-              >
-                <Glyph name="marginNote" size={15} />
-              </button>
-            )}
             {zoteroLink && (
               <button
                 type="button"
@@ -890,18 +925,8 @@ export function AnnotationsPanel({
               </button>
             )}
           </div>
-          <div className="ann-color-dots" role="group" aria-label={t('Filter by color')}>
-            {QUICK_COLORS.map(c => (
-              <button
-                key={c.hex}
-                type="button"
-                className={`ann-swatch${colorFilter === c.hex ? ' on' : ''}`}
-                style={{ background: c.hex }}
-                title={t(c.name)}
-                aria-label={t(c.name)}
-                onClick={() => setColorFilter(prev => (prev === c.hex ? null : c.hex))}
-              />
-            ))}
+          <div className="ann-color-dots">
+            <ColorPicker colors={ZOTERO_COLORS.filter(c => used.has(c.hex))} value={colorFilter} label={t('Filter by color')} editable={false} onPick={hex => setColorFilter(prev => (prev === hex ? null : hex))} />
           </div>
         </div>
       )}
@@ -1090,7 +1115,10 @@ export function AnnotationsPanel({
       )}
 
       <div className="ann-list">
-        {filtered.map(a => {
+        {auto.making && <Making text={t('Reading the paper…')} onStop={() => guides.stop(doc.id, lang)} />}
+        {auto.error && <div className="ann-error" role="alert">{auto.error}</div>}
+        {entries.map(({ a, point }) => {
+          if (!a) return <AutoEntry key={`auto:${point!.at.key}`} doc={doc} point={point!} onJump={onGoTo} onKeep={onKeep} />
           const isEditing = editingId === a.id
           const isSelected = selectedId === a.id
           return (
@@ -1200,18 +1228,7 @@ export function AnnotationsPanel({
                         onClick={() => a.annotationType !== 'underline' && void onUpdate(a.id, { annotationType: 'underline' })} title={t('Underline')} aria-label={t('Underline')}><Glyph name="underline" /></button>
                     </div>
                   )}
-                  <div className="ann-swatches">
-                    {colorsFor(a.annotationType).map(c => (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        className={`ann-swatch${a.color.toLowerCase() === c.hex ? ' on' : ''}`}
-                        style={{ background: c.hex }}
-                        title={t(c.name)}
-                        onClick={() => void onUpdate(a.id, { color: c.hex })}
-                      />
-                    ))}
-                  </div>
+                  <ColorPicker colors={colorsFor(a.annotationType)} value={a.color} line={a.annotationType === 'underline'} onPick={hex => void onUpdate(a.id, { color: hex })} />
                   <AnnotationFields
                     annotation={a}
                     onCancel={() => setEditingId(null)}
@@ -1249,7 +1266,7 @@ export function AnnotationsPanel({
             </article>
           )
         })}
-        {filtered.length === 0 && (
+        {entries.length === 0 && !auto.making && (
           <div className="ann-empty">
             {annotations.length === 0
               ? t('Select text in the paper to highlight, underline, or add a Zotero-compatible note.')

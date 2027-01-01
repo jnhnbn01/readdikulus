@@ -8,9 +8,10 @@ type Shown<K> = { kind: K; el: HTMLElement; x: number; y: number; below: boolean
 
 /**
  * A card over a dock's button, there while the pointer is on either of them. It is drawn into the body, since the
- * dock scrolls and would cut it off. `half`: half of its width, kept inside the window.
+ * dock scrolls and would cut it off. `half`: half of its width, kept inside the window. `wait`: how
+ * long the pointer rests before it opens.
  */
-export function useBesidePop<K>(half: number) {
+export function useBesidePop<K>(half: number, wait = OPEN) {
   const [shown, setShown] = useState<Shown<K> | null>(null)
   const timer = useRef(0)
   const after = useCallback((ms: number, next: () => void) => {
@@ -51,7 +52,7 @@ export function useBesidePop<K>(half: number) {
       window.clearTimeout(timer.current)
       setShown(beside(kind, el))
     }, [beside]),
-    enter: useCallback((kind: K, el: HTMLElement) => after(OPEN, () => el.isConnected && setShown(beside(kind, el))), [after, beside]),
+    enter: useCallback((kind: K, el: HTMLElement) => after(wait, () => el.isConnected && setShown(beside(kind, el))), [after, beside, wait]),
     leave: useCallback(() => after(CLOSE, () => setShown(null)), [after]),
     stay: useCallback(() => window.clearTimeout(timer.current), []),
   }

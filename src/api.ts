@@ -126,9 +126,6 @@ export type LlmStatus = {
   /** How many saved backups are set up and could take over. */
   backups: number
 }
-/** The two tabs of AI search: find papers, or build a reading roadmap. */
-export type AiMode = 'search' | 'roadmap'
-
 export type RoadmapStep = 'references' | 'citing' | 'ordering'
 export type RoadmapRelation = 'key-reference' | 'reference' | 'citing' | 'recent-citing'
 export type RoadmapItem = {
@@ -582,9 +579,8 @@ export const api = {
       r => r.note
     ),
   llmTest: (role: RoleOrMain = '') => invoke<{ reply: string; ms: number }>('llm_test', { role }),
-  /** `mode`: the AI search tab; `roadmap` always answers with a roadmap. */
-  recommend: (request: string, history: { role: string; text: string }[], lang: Lang, mode: AiMode = 'search') =>
-    invoke<{ reply: string; picks: { hit: Hit; why: string }[]; roadmap?: string }>('ai_recommend', { request, history, lang, mode }),
+  recommend: (request: string, history: { role: string; text: string }[], lang: Lang) =>
+    invoke<{ reply: string; picks: { hit: Hit; why: string }[] }>('ai_recommend', { request, history, lang }),
   /** The saved roadmap of a paper unless `fresh`, else a new one; `onStep` reports progress. */
   roadmap: (docId: string, lang: Lang, fresh: boolean, onStep: (step: RoadmapStep) => void) => {
     const onEvent = new Channel<{ event: 'step'; data: { step: RoadmapStep } }>()
@@ -771,6 +767,19 @@ export const api = {
   guideGet: (docId: string, lang: Lang) => invoke<Guide | null>('guide_get', { docId, lang }),
   guideMake: (docId: string, lang: Lang, request: string) =>
     trackAi({ kind: 'guide', doc: docId, title: '' }, () => withText(docId, () => invoke<Guide>('guide_make', { docId, lang, request })), g => g.gist),
+  distillGet: (docId: string) => invoke<Distill>('distill_get', { docId }),
+  distillSave: (docId: string, distill: Distill) => invoke<void>('distill_save', { docId, distill }),
+  distilledGet: (docId: string, lang: Lang) => invoke<Distilled | null>('distilled_get', { docId, lang }),
+  // What it wrote is not told to the list of AI jobs: it is hidden until the reader has written theirs.
+  distilledMake: (docId: string, lang: Lang, request: string) =>
+    trackAi({ kind: 'distill', doc: docId, title: '' }, () => withText(docId, () => invoke<Distilled>('distilled_make', { docId, lang, request }))),
+  distillCompare: (docId: string, text: string, lang: Lang, request: string) =>
+    trackAi({ kind: 'distill', doc: docId, title: '' }, () => withText(docId, () => invoke<Distill['comments']>('distill_compare', { docId, text, lang, request }))),
+  mindmapGet: (lang: Lang) => invoke<{ nodes: MapNode[]; links: MapLink[] }>('mindmap_get', { lang }),
+  mindmapChange: (change: MapChange) => invoke<MapTaken>('mindmap_change', { change }),
+  /** The AI links a paper's new roadmap to the map or, without a paper, the groups that stand apart. How many links came. */
+  mindmapConnect: (docId: string | null, lang: Lang, request: string) =>
+    trackAi({ kind: 'mindmap', doc: docId, title: '' }, () => invoke<number>('mindmap_connect', { docId, lang, request })),
   codeGet: (docId: string, lang: Lang) => invoke<CodeMap | null>('code_get', { docId, lang }),
   /** Reads a repository on GitHub or Hugging Face and links it to the paper. `onStep` is told `download`, `pair`, `read` and `settings`. */
   codeMake: (docId: string, repo: string, lang: Lang, request: string, onStep: (step: string) => void) => {
@@ -912,8 +921,6 @@ export const api = {
   librarySearchHybrid: (query: string, lang: Lang, limit = 30) =>
     invoke<HybridHit[]>('library_search_hybrid', { query, lang, limit }),
   paperResources: (docId: string) => invoke<PaperResource[]>('paper_resources', { docId }),
-  roadmapList: (lang: Lang) =>
-    invoke<SavedRoadmapSummary[]>('roadmap_list', { lang }),
   aiChatLoad: () => invoke<string | null>('ai_chat_load'),
   aiChatSave: (payload: string) => invoke<void>('ai_chat_save', { payload }),
   libraryCitationGraph: (opts?: {
@@ -958,6 +965,40 @@ export type HybridHit = {
 }
 
 /** A sentence (`12:0`) or an equation (`b:40`, its block), and its words. */
+/** What the reader distilled of a paper, with the comments it got when it was held against the AI's. */
+export type Distill = {
+  title: string
+  text: string
+  updatedAt: number
+  /** The text that was compared; empty until then, and the AI's stays hidden. */
+  compared: string
+  comments: { kind: 'wrong' | 'missing' | 'yours'; text: string; quote: string; at: AidSpot | null; place: string; evidence: string; done: boolean }[]
+  hints: number
+}
+/** What the AI distilled, with its hints to the reader. */
+export type Distilled = {
+  gist: string
+  parts: { title: string; lines: { text: string; at: AidSpot | null; place: string; evidence: string; reading: boolean }[] }[]
+  hints: { text: string; at: AidSpot | null; place: string }[]
+}
+export type MapNode = {
+  id: string
+  title: string
+  arxiv: string
+  year: number | null
+  /** A roadmap was made of it. */
+  seed: boolean
+  docId: string | null
+  distill: string | null
+}
+export type MapLink = { a: string; b: string; why: string; by: 'roadmap' | 'ai' | 'reader'; /** `b` is read after `a`, as a roadmap says. */ after?: boolean | null }
+/** What a removal took off the map, to put it back. */
+export type MapTaken = { nodes: unknown[]; links: unknown[] }
+export type MapChange =
+  | { do: 'link'; a: string; b: string; why: string }
+  | { do: 'unlink'; a: string; b: string }
+  | { do: 'remove'; id: string }
+  | ({ do: 'restore' } & MapTaken)
 export type AidSpot = { key: string; text: string }
 export type GuideKind = 'problem' | 'idea' | 'method' | 'result' | 'limit'
 export type Guide = {
@@ -1025,15 +1066,6 @@ export type PaperResource = {
   kind: 'github' | 'huggingface' | 'openreview' | 'project'
   label: string
   url: string
-}
-
-export type SavedRoadmapSummary = {
-  docId: string
-  seedTitle: string
-  title: string
-  stageCount: number
-  itemCount: number
-  createdAt: number
 }
 
 export type AiSubfield =
