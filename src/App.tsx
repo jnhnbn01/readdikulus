@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { ActivityRail } from './ActivityRail'
 import { AppDialogs } from './AppDialogs'
 import { FloatingAssistant, SelectionAsk } from './Assistant'
@@ -15,13 +15,11 @@ import { StatusBar } from './StatusBar'
 import { TopBar } from './TopBar'
 import { ViewBoundary } from './ViewBoundary'
 import { findCode } from './aids'
-import { api, RESEARCH } from './api'
+import { api } from './api'
 import { DETACHED, inTauri } from './appWindow'
 import { t, useT } from './i18n'
 import { setLibraryMode } from './libraryMode'
 import { setNotePaper } from './noteTarget'
-import { lookForNew } from './newPapers'
-import { loadResearch, OPEN_RESEARCH_EVENT, openResearch } from './researchStore'
 import { initialTheme } from './theme'
 import { useAnnotations } from './useAnnotations'
 import { useAppShortcuts } from './useAppShortcuts'
@@ -64,13 +62,13 @@ export function App() {
   const zotero = useZoteroLibrary({ library, dialogs })
   const noteStore = usePaperNotes({ notices, paper })
   const marks = useAnnotations({ notices, tabs, paper, split, sides, zotero, noteStore })
-  const marking = useMarking({ notices, tabs, paper, split, assist, sides, noteStore, marks })
+  const marking = useMarking({ notices, tabs, lang: language.lang, paper, split, assist, sides, noteStore, marks })
   const arxiv = useArxivJobs()
   const loader = usePaperLoader({ notices, library, tabs, language, paper, noteStore, marks, zotero })
   const dock = useDockMenus({ notices, tabs, paper, split, assist, zotero })
   const opener = useOpenPapers({ notices, library, tabs, paper, split, sides, dialogs, zotero, arxiv, loader })
   const imports = useImports({ notices, zotero, opener })
-  const survey = useSurvey({ library, tabs, language, paper, zotero })
+  const survey = useSurvey({ tabs, language, paper })
   const workspace = useWorkspace({ tabs, sides })
   const finder = useFinder({ notices, library, tabs, paper, split, assist, sides, models, dialogs, zotero, arxiv, opener, imports, workspace })
   useAppShortcuts({ tabs, paper, split, assist, sides, dialogs, marks, dock, opener, workspace })
@@ -86,7 +84,7 @@ export function App() {
   const { setBoardOpen } = dialogs
   const { offlineQueue, zoteroConnected } = zotero
   const refusedByZotero = offlineQueue.failed.length + offlineQueue.problems.length
-  const { createAnnotation, updateAnnotation } = marks
+  const { createAnnotation } = marks
   const { open } = loader
   const { setDockPop } = dock
   const { openPaperInTab } = opener
@@ -95,24 +93,6 @@ export function App() {
     setBottomTab, setZen, zen,
   } = workspace
   const { libraryMode, problems, reading, titleOf } = finder
-  const setViewRef = useRef(setView)
-  setViewRef.current = setView
-  useEffect(() => {
-    const show = () => setViewRef.current('research')
-    window.addEventListener(OPEN_RESEARCH_EVENT, show)
-    return () => window.removeEventListener(OPEN_RESEARCH_EVENT, show)
-  }, [])
-  // New papers that fit a Question or an Idea: looked for once a day, also in an app that is never closed.
-  useEffect(() => {
-    if (DETACHED) return
-    loadResearch()
-    const first = window.setTimeout(() => void lookForNew(), 20_000)
-    const later = window.setInterval(() => void lookForNew(), 3_600_000)
-    return () => {
-      window.clearTimeout(first)
-      window.clearInterval(later)
-    }
-  }, [])
   useEffect(() => {
     if (!inTauri) return
     void api.setWindowAppearance(initialTheme() === 'dark').catch(() => {})
@@ -248,7 +228,7 @@ export function App() {
           docTitle={view === 'doc' ? (doc?.title ?? null) : null}
           titleOf={titleOf}
           offline={{ ...offlineQueue, syncNow: () => void offlineQueue.syncNow() }}
-          onOpenDoc={(id, at) => (id === RESEARCH ? openResearch(at) : openPaperInTab(id, titleOf(id) ?? id))}
+          onOpenDoc={id => openPaperInTab(id, titleOf(id) ?? id)}
         />
         </ViewBoundary>
       )}
@@ -323,7 +303,7 @@ export function App() {
       {view !== 'ai' && view !== 'zotero' && (
         <>
           {/* The arXiv, hot-papers, ranking and graph docks have their own AI button; a second one floating beside it only confuses. */}
-          {view !== 'doc' && (assistant.open || (view !== 'arxiv' && view !== 'hot' && view !== 'ranking' && view !== 'graph' && view !== 'research')) && (
+          {view !== 'doc' && (assistant.open || (view !== 'arxiv' && view !== 'hot' && view !== 'ranking' && view !== 'graph' && view !== 'mindmap')) && (
             <FloatingAssistant
               ask={assistant}
               docTitle={shownDoc?.title ?? null}
@@ -347,8 +327,7 @@ export function App() {
               const docId = right ? secondary.docId : shownDoc?.id
               assistant.send(q, quote, undefined, docId ? { ...at, docId } : undefined)
             }}
-            onAnnotate={shownDoc ? (input, openPanel, right) => createAnnotation(input, openPanel, right) : undefined}
-            onRemark={(id, comment, right) => void (right ? secondary.updateAnnotation(id, { comment }) : updateAnnotation(id, { comment }))}
+            onAnnotate={shownDoc ? (input, openPanel, right) => void createAnnotation(input, openPanel, right) : undefined}
             onFindCode={shownDoc && !inSplit && codeLinked ? key => findCode(shownDoc.id, lang, key) : undefined}
           />
         </>

@@ -13,9 +13,8 @@ export type PaletteCommandId =
   | 'hot'
   | 'ranking'
   | 'graph'
-  | 'research'
-  | 'new-question'
-  | 'new-idea'
+  | 'mindmap'
+  | 'distill'
   | 'split'
   | 'dock-ai'
   | 'toggle-theme'
@@ -108,12 +107,11 @@ export function CommandPalette({
       { id: 'arxiv', label: 'arXiv', sub: t('Newest AI papers on arXiv, and search') },
       { id: 'hot', label: t('Hot Papers'), sub: t('Trending AI papers from alphaXiv and Hugging Face') },
       { id: 'ranking', label: t('AI Ranking'), sub: t('Universities by their AI papers, from CSRankings') },
-      { id: 'research', label: 'Research', sub: t('Questions and Ideas from what you read') },
-      { id: 'new-question', label: t('New Question'), sub: 'Research' },
-      { id: 'new-idea', label: t('New Idea'), sub: 'Research' },
+      { id: 'mindmap', label: 'Mind Map', sub: t('Your papers and what links them') },
       { id: 'graph', label: t('Citation lineage graph'), sub: t('Explore library citation connections') },
       { id: 'quick-open', label: t('Quick open: tabs and papers'), sub: shortcutFor('quickOpen') },
       { id: 'go-symbol', label: t('Go to section, figure, table or equation'), sub: shortcutFor('goToSymbol') },
+      { id: 'distill', label: 'Distill', sub: t('Write what of the paper is to last') },
       { id: 'guide', label: t('Auto Highlight'), sub: t('Key sentences, evidence and symbols') },
       { id: 'code', label: t('Paper and code'), sub: t('The lines that carry out each equation') },
       { id: 'zen', label: t('Toggle focus mode'), sub: shortcutFor('toggleZen') },

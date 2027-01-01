@@ -144,7 +144,6 @@ export function NotesPanel({
   organizing = false,
   onCopy,
   onExport,
-  top,
   alone,
 }: {
   docId: string
@@ -164,8 +163,6 @@ export function NotesPanel({
   organizing?: boolean
   onCopy: () => Promise<void> | void
   onExport: () => void
-  /** What stands above the notes. */
-  top?: React.ReactNode
   /** In a window of its own: only this note, `null` for a new one. `onId` tells which one it is, once it is saved. */
   alone?: { noteId: string | null; loaded: boolean; onId: (id: string | null) => void }
 }) {
@@ -409,7 +406,6 @@ export function NotesPanel({
       </div>
       {(windowError ?? error) && <div className="ann-error" role="alert">{windowError ?? error}</div>}
       <div className="ann-list note-list">
-        {top}
         {notes.map(n => {
           const { title, rest } = brief(n.markdown)
           const away = !!noteWindows.of(docId, n.id)

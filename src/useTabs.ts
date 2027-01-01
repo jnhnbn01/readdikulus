@@ -8,7 +8,7 @@ import { defaultView, pdfDefaultIsNew } from './defaultView'
 import type { NoticesState } from './useNotices'
 
 export const PREVIEW_TABS_KEY = 'readdikulus.previewTabs'
-const VIEWS = ['doc', 'ai', 'arxiv', 'hot', 'ranking', 'roadmap', 'zotero', 'graph', 'research'] as const
+const VIEWS = ['doc', 'ai', 'arxiv', 'hot', 'ranking', 'roadmap', 'zotero', 'graph', 'mindmap'] as const
 type View = (typeof VIEWS)[number]
 /** Two lists of new papers that share a tab and a button in the rail; the dock switches between them. */
 export type Feed = 'arxiv' | 'hot'

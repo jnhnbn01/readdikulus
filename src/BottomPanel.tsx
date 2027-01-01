@@ -30,6 +30,8 @@ const KIND_LABEL: Record<string, string> = {
   library: 'Library Q&A',
   equation: 'Equation',
   guide: 'Auto Highlight',
+  distill: 'Distill',
+  mindmap: 'Mind Map',
   note: 'Answer to note',
   code: 'Paper and code',
   other: 'Other',
@@ -107,7 +109,7 @@ export function BottomPanel({
     failed: FailedOp[]
     problems: SyncProblem[]
   }
-  onOpenDoc: (id: string, noteOrMark?: string) => void
+  onOpenDoc: (id: string) => void
 }) {
   useT()
   const { pending, log } = useAiActivity()
@@ -308,7 +310,7 @@ export function BottomPanel({
               {offline.problems.map(p => (
                 <li key={`${p.docId}-${p.id}`} className="bp-task">
                   <span className="sb-dot err" aria-hidden="true" />
-                  <button type="button" className="bp-task-title" onClick={() => onOpenDoc(p.docId, p.id)} title={`${p.title}\n${p.text}`}>
+                  <button type="button" className="bp-task-title" onClick={() => onOpenDoc(p.docId)} title={`${p.title}\n${p.text}`}>
                     {p.text ? `“${p.text}”` : p.title} · {tError(p.reason)}
                   </button>
                 </li>

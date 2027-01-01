@@ -1569,8 +1569,9 @@ table.img-grid-table td.has-img { padding: 4px; }
   cursor: default;
   padding: 9px 8px 9px 13px;
 }
+/* As wide as the field below it, and clear of it */
 .prompt-fb-seg-wrap {
-  padding: 8px 12px 0;
+  padding: 0 8px 8px;
 }
 .prompt-fb-seg-wrap .seg-control {
   width: 100%;

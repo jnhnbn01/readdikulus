@@ -2,7 +2,6 @@ import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type CompareRequestPaper, type Hit, type LibrarySource, type Meta, type RefCard, type ZoteroImportResult, type ZoteroItem, api, arxivDocId, errorText, isUnread } from './api'
 import { OPEN_SOURCE_EVENT } from './libraryMode'
-import { OPEN_PLACE_EVENT, type PlaceToOpen } from './researchStore'
 import { movePaperState } from './moveReading'
 import { OPEN_REF_EVENT, type OpenRef, openReference, plainTitle, setLibraryPapers } from './refCards'
 import { GO_TO_PAPER_EVENT, type Origin, setOrigin } from './trail'
@@ -415,35 +414,6 @@ export function useOpenPapers({
     window.addEventListener(OPEN_SOURCE_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_SOURCE_EVENT, onOpen)
   }, [showPaper])
-  // The place a piece of evidence is from: that paper, at the mark.
-  const openPlace = async ({ docId, title, key, arxiv, mark }: PlaceToOpen) => {
-    const at = (id: string, title: string) => {
-      if (mark && id === loadedRef.current?.id && viewRef.current === 'doc') {
-        showPaper()
-        setJumpTo(prev => ({ id: mark, seq: (prev?.seq ?? 0) + 1 }))
-        return
-      }
-      if (mark) pendingJumpRef.current = { docId: id, target: mark }
-      openPaperInTab(id, title)
-    }
-    const here = papers.find(p => p.id === docId || (key && p.id === `zotero-${key.toLowerCase()}`))
-    if (here) return at(here.id, here.title)
-    const item = key && allZoteroItems.find(x => x.key === key || x.attachmentKey === key)
-    try {
-      if (item) await handleZoteroImported(await api.zoteroImport(item))
-      else if (arxiv && !(await openKnown(arxiv))) openWeb(arxiv)
-      else if (!arxiv) setError(t('That paper is no longer in your library'))
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
-  const openPlaceRef = useRef(openPlace)
-  openPlaceRef.current = openPlace
-  useEffect(() => {
-    const onOpen = (e: Event) => void openPlaceRef.current((e as CustomEvent<PlaceToOpen>).detail)
-    window.addEventListener(OPEN_PLACE_EVENT, onOpen)
-    return () => window.removeEventListener(OPEN_PLACE_EVENT, onOpen)
-  }, [])
 
   return {
     goToPiece, handleMergedDuplicates, handleZoteroImported, imported, newTab, openCompareForZoteroItems, openHit,

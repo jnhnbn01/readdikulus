@@ -25,7 +25,7 @@ fn plan_prompt(lang: Lang) -> Cow<'static, str> {
     Cow::Owned(crate::prompts::with_json_guard(
         raw,
         "\"queries\"",
-        r#"Reply with ONLY this JSON: {"intent": "search" | "roadmap", "seed": string, "queries": [string, ...], "ids": [string, ...]}"#,
+        r#"Reply with ONLY this JSON: {"queries": [string, ...], "ids": [string, ...]}"#,
     ))
 }
 
@@ -47,10 +47,6 @@ pub struct Turn {
 
 #[derive(Deserialize, Default)]
 struct Plan {
-    #[serde(default)]
-    intent: String,
-    #[serde(default)]
-    seed: String,
     #[serde(default)]
     queries: Vec<String>,
     #[serde(default)]
@@ -84,11 +80,6 @@ pub struct Pick {
 pub struct Answer {
     pub reply: String,
     pub picks: Vec<Pick>,
-    /// Set when the user asked for a reading roadmap: the arXiv ID it starts from, `this` for
-    /// the paper open in the app, or empty for a topic, when `picks` holds the papers found
-    /// and the first one is the starting paper. The app builds the roadmap itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub roadmap: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -158,14 +149,11 @@ fn resolve(picks: Vec<RawPick>, candidates: &[Hit]) -> Vec<Pick> {
 }
 
 /// Recommends real arXiv papers for `request`; `reply` and each `why` are written in `lang`.
-/// `roadmap_mode`: the user picked the Roadmap tab, so the request is a roadmap whatever the
-/// plan says; otherwise the plan's `intent` decides.
 pub fn recommend(
     backend: &crate::llm::Backend,
     request: &str,
     history: &[Turn],
     lang: Lang,
-    roadmap_mode: bool,
 ) -> Result<Answer, String> {
     let request = request.trim();
     if request.is_empty() {
@@ -180,29 +168,6 @@ pub fn recommend(
         &serde_json::json!({ "request": request, "history": history }),
         &cancel,
     )?;
-    let wants_roadmap = roadmap_mode || plan.intent.trim().eq_ignore_ascii_case("roadmap");
-    if wants_roadmap {
-        let seed = crate::arxiv::parse_id(&plan.seed)
-            .or_else(|| crate::arxiv::parse_id(request))
-            .map(|id| search::strip_version(&id).to_string())
-            .unwrap_or_else(|| {
-                if plan.seed.trim().eq_ignore_ascii_case("this") {
-                    "this".into()
-                } else {
-                    String::new()
-                }
-            });
-        if !seed.is_empty() {
-            return Ok(Answer {
-                reply: String::new(),
-                picks: Vec::new(),
-                roadmap: Some(seed),
-            });
-        }
-        // A topic: find papers as usual; the app builds the roadmap from the first pick.
-    }
-    let topic_roadmap = wants_roadmap;
-
     // IDs the model knows plus any the user pasted are checked against arXiv before use.
     let mut ids: Vec<String> = plan
         .ids
@@ -257,7 +222,6 @@ pub fn recommend(
             None => Ok(Answer {
                 reply: lang.no_papers_found().into(),
                 picks: Vec::new(),
-                roadmap: topic_roadmap.then(String::new),
             }),
         };
     }
@@ -286,7 +250,6 @@ pub fn recommend(
     Ok(Answer {
         reply,
         picks,
-        roadmap: topic_roadmap.then(String::new),
     })
 }
 

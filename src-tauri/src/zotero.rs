@@ -5662,10 +5662,7 @@ fn update_local_notes(library: &Library, doc_id: &str, change: impl FnOnce(&mut 
     Ok(notes)
 }
 
-/// The tag by which Questions and Ideas are found again among the notes of a library.
-const RESEARCH_TAG: &str = "Readdikulus Research";
-
-/// The Zotero account and item a paper's notes go to. Questions and Ideas have no item, so their `parent` is empty.
+/// The Zotero account and item a paper's notes go to.
 struct NoteHome {
     api: Api,
     parent: String,
@@ -5722,11 +5719,8 @@ struct Written {
 
 impl NoteHome {
     fn of(library: &Library, store: &Store, doc_id: &str) -> Option<Self> {
-        let (api, user_id, settings) = connect(store).ok()?;
-        let link = match library.zotero_link(doc_id) {
-            None if doc_id == crate::research::HOME => library.link_research(&user_id).ok()?,
-            link => link?,
-        };
+        let link = library.zotero_link(doc_id)?;
+        let (api, _, settings) = connect(store).ok()?;
         Some(Self { api, parent: link.item_key, settings, webdav_pass: store.webdav_password(), pictures: pictures_dir(library) })
     }
 
@@ -5734,11 +5728,7 @@ impl NoteHome {
 
     /// All notes of the paper's item, by key.
     fn list(&self) -> Result<HashMap<String, RemoteNote>, PushError> {
-        let path = match self.parent.as_str() {
-            "" => format!("items/top?itemType=note&tag={}", RESEARCH_TAG.replace(' ', "%20")),
-            parent => format!("items/{parent}/children?itemType=note"),
-        };
-        let all = match self.api.list(&path) {
+        let all = match self.api.list(&format!("items/{}/children?itemType=note", self.parent)) {
             Err(PushError::Gone) => return Err(PushError::Gone),
             all => all?.items,
         };
@@ -6162,14 +6152,15 @@ impl NoteHome {
         })
         .map_err(PushError::Refused)?;
         let Some(key) = key else { return Ok(()) };
-        let mut item = serde_json::json!({ "key": key, "version": 0, "itemType": "note", "note": html, "tags": [], "relations": {} });
-        if self.parent.is_empty() {
-            item["tags"] = serde_json::json!([{ "tag": RESEARCH_TAG }]);
-            item["collections"] = serde_json::json!([]);
-        } else {
-            item["parentItem"] = self.parent.as_str().into();
-        }
-        let there = match self.post(item) {
+        let there = match self.post(serde_json::json!({
+            "key": key,
+            "version": 0,
+            "itemType": "note",
+            "parentItem": self.parent,
+            "note": html,
+            "tags": [],
+            "relations": {}
+        })) {
             Ok((_, version)) => RemoteNote { version: version.unwrap_or(0), html, date: annotations::now_iso() },
             Err(PushError::AlreadySent) => match self.read(&key)? {
                 Some(r) => {
@@ -6280,7 +6271,7 @@ pub struct SyncProblem {
 pub fn sync_problems(library: &Library, store: &Store) -> Vec<SyncProblem> {
     let user_id = store.settings().user_id;
     let ours = |id: &String| library.zotero_link(id).is_some_and(|l| !of_other_account(&l, &user_id));
-    let title = |id: &str| if id == crate::research::HOME { "Research".into() } else { library.meta(id).map(|m| m.title).unwrap_or_default() };
+    let title = |id: &str| library.meta(id).map(|m| m.title).unwrap_or_default();
     let start = |text: &str| text.trim().chars().take(80).collect::<String>();
     let mut out = Vec::new();
     for doc_id in library.annotated_ids().into_iter().filter(ours) {
@@ -6529,13 +6520,6 @@ mod tests {
                         Some(keys) => keys.split(',').any(|k| i["key"] == k),
                         None => i["data"]["itemType"] == "attachment" && i["version"].as_u64().unwrap_or(0) > since,
                     };
-                    self.total = self.items.iter().filter(own).count();
-                    (200, Value::Array(self.items.iter().filter(own).cloned().collect()))
-                }
-                "GET" if path.contains("/items/top?itemType=note") => {
-                    let tag = path.split("tag=").nth(1).and_then(|t| t.split('&').next()).unwrap_or_default().replace("%20", " ");
-                    let tagged = |d: &Value| d["tags"].as_array().is_some_and(|all| all.iter().any(|t| t["tag"] == tag.as_str()));
-                    let own = |i: &&Value| i["data"]["itemType"] == "note" && i["data"]["parentItem"].is_null() && i["data"]["deleted"] != 1 && tagged(&i["data"]);
                     self.total = self.items.iter().filter(own).count();
                     (200, Value::Array(self.items.iter().filter(own).cloned().collect()))
                 }
@@ -7025,67 +7009,6 @@ one <strong>bold</strong>
         let n = save_paper_note(library, PAPER, id, text, None)?;
         let all = sync_paper_notes(library, store, PAPER)?.notes;
         Ok(all.into_iter().find(|x| x.id == n.id).unwrap())
-    }
-
-    /// What the app writes for a Card, a Question and an Idea; `tests/research.test.mjs` reads the same files.
-    const RESEARCH_NOTES: [&str; 3] = [include_str!("../../tests/notes/card.md"), include_str!("../../tests/notes/question.md"), include_str!("../../tests/notes/idea.md")];
-
-    #[test]
-    fn cards_questions_and_ideas_come_back_from_zotero_as_they_were() {
-        for text in RESEARCH_NOTES {
-            let html = note_html(text.trim(), "");
-            assert_eq!(zotero_html_to_markdown(&html), text.trim(), "{html}");
-        }
-    }
-
-    #[test]
-    fn questions_and_ideas_are_notes_of_their_own_in_zotero() {
-        use crate::research::HOME;
-        let (library, store, fake) = synced_library("research");
-        let sync = || sync_paper_notes(&library, &store, HOME).unwrap();
-        // A note of a paper, and one of the library that is none of ours.
-        send_note(&library, &store, None, "about the paper").unwrap();
-        fake.lock().unwrap().handle("POST", "/users/1/items", &json!([{"key": "OTHER001", "version": 0, "itemType": "note", "note": "<p>shopping</p>", "tags": []}]).to_string());
-
-        let q = save_paper_note(&library, HOME, None, RESEARCH_NOTES[1], None).unwrap();
-        let r = sync();
-        assert_eq!((r.notes.len(), r.waiting, r.error), (1, 0, None));
-        let key = r.notes[0].zotero_key.clone().unwrap();
-        {
-            let f = fake.lock().unwrap();
-            let there = &f.items.iter().find(|i| i["key"] == key.as_str()).unwrap()["data"];
-            assert!(there["parentItem"].is_null() && there["tags"][0]["tag"] == RESEARCH_TAG, "{there}");
-        }
-        assert_eq!(load_local_notes(&library, PAPER).len(), 1);
-
-        // Written on in Zotero, and then here while it is out of reach.
-        let html = note_there(&fake, &key).replace("아직 확실하지 않다", "iPad에서 고침");
-        change_there(&fake, &key, json!({ "note": html }));
-        assert!(sync().notes[0].markdown.contains("iPad에서 고침"));
-        fake.lock().unwrap().down = true;
-        save_paper_note(&library, HOME, Some(&q.id), "# Shorter\n\nQuestion · Open", None).unwrap();
-        assert!(sync().error.is_some());
-        fake.lock().unwrap().down = false;
-        let r = sync_pending(&library, &store, false).unwrap();
-        assert_eq!((r.waiting, r.notes), (0, vec![HOME.to_string()]), "sent with everything else that waits");
-        assert!(note_there(&fake, &key).contains("Shorter"));
-
-        // Another Mac, which has none of them yet, finds them by their tag.
-        let _ = std::fs::remove_file(library.root().join("research.notes.json"));
-        assert_eq!(sync().notes.iter().map(|n| n.markdown.as_str()).collect::<Vec<_>>(), ["# Shorter\n\nQuestion · Open"]);
-
-        // With another account connected they stay where they are.
-        let id = load_local_notes(&library, HOME)[0].id.clone();
-        save_paper_note(&library, HOME, Some(&id), "# Mine", None).unwrap();
-        let writes = fake.lock().unwrap().writes;
-        store.save_settings(&Settings { user_id: "2".into(), ..store.settings() }).unwrap();
-        assert_eq!(sync().error.as_deref(), Some(OTHER_ACCOUNT));
-        assert_eq!((fake.lock().unwrap().writes, waiting_elsewhere(&library, &store)), (writes, 1));
-        store.save_settings(&Settings { user_id: "1".into(), ..store.settings() }).unwrap();
-
-        delete_paper_note(&library, HOME, &id).unwrap();
-        assert!(sync().notes.is_empty());
-        assert_eq!(notes_there(&fake), 2, "the paper's and the one that is not ours");
     }
 
     #[test]

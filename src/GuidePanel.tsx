@@ -1,7 +1,7 @@
 import { Glyph } from './Glyph'
 import { useEffect, useRef } from 'react'
 import type { Doc, Lang } from './api'
-import { GUIDE_KINDS, guides, setGuideMarks, shownPoints, stepGuide, toggleKind, useGuideMarks, useHiddenKinds } from './aids'
+import { GUIDE_KINDS, guides, shownPoints, stepGuide, toggleKind, useHiddenKinds } from './aids'
 import { ChevronDownIcon, RefreshMiniIcon } from './Icons'
 import { t, useT } from './i18n'
 import { inline, tex } from './render'
@@ -30,13 +30,12 @@ export function Making({ text, onStop }: { text: string; onStop: () => void }) {
 }
 
 /**
- * Auto Highlight beside the paper: its key sentences by role with the table or figure that backs
+ * What Auto Highlight found: the paper's key sentences by role with the table or figure that backs
  * each, and its symbols and abbreviations. Everything goes to the sentence it comes from.
  */
 export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump: (target: string) => void }) {
   useT()
   const { data: guide, loaded, making, error, at } = guides.use(doc.id, lang)
-  const marks = useGuideMarks()
   const hidden = useHiddenKinds()
   const list = useRef<HTMLOListElement>(null)
   useEffect(() => {
@@ -107,9 +106,6 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
             <ChevronDownIcon size={13} />
           </button>
         </span>
-        <button type="button" className={`ann-card-icon-btn${marks ? ' on' : ''}`} aria-pressed={marks} onClick={() => setGuideMarks(!marks)} title={t('Mark in the paper')} aria-label={t('Mark in the paper')}>
-          <Glyph name="marker" size={14} />
-        </button>
         <button type="button" className="ann-card-icon-btn" disabled={!!making} onClick={make} title={t('Run Auto Highlight again')} aria-label={t('Run Auto Highlight again')}>
           <RefreshMiniIcon size={13} />
         </button>

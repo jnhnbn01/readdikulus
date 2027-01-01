@@ -2,12 +2,11 @@ import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Annotation, UpdateAnnotationInput } from './api'
 import { annotationTypeLabel } from './Annotations'
+import { ColorPicker } from './ColorPicker'
 import { colorsFor } from './markColors'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
 import { TagInput } from './TagInput'
-import { RolePicker } from './RolePicker'
-import { plainTags, roleOf, rolePatch, withRole } from './roles'
 
 /** `ids`: the annotations under the clicked point, the innermost first. */
 export type AnnPop = { ids: string[]; activeId: string; x: number; y: number; above: boolean }
@@ -65,14 +64,14 @@ function NoteEditor({ note, focus, onSave, onDone, onLeave }: { note: Annotation
 
 /** The tags being changed in the card: each change is saved, and kept here so that quick picks add up. */
 function TagsEditor({ note, onSave }: { note: Annotation; onSave: (id: string, tags: string[]) => void }) {
-  const [tags, setTags] = useState(() => plainTags(note.tags))
+  const [tags, setTags] = useState(note.tags)
   return (
     <TagInput
       autoFocus
       value={tags}
       onChange={next => {
         setTags(next)
-        onSave(note.id, withRole(next, roleOf(note)))
+        onSave(note.id, next)
       }}
     />
   )
@@ -265,25 +264,9 @@ export function AnnotationPopup({
               </button>
             </div>
           )}
-          <div className="ann-pop-swatches">
-            {colorsFor(active.annotationType).map(c => (
-              <button
-                key={c.hex}
-                type="button"
-                className={`ann-swatch${active.color.toLowerCase() === c.hex ? ' on' : ''}`}
-                style={{ background: c.hex }}
-                title={t(c.name)}
-                aria-label={t(c.name)}
-                onClick={() =>
-                  active.color.toLowerCase() !== c.hex &&
-                  void onUpdate(active.id, { color: c.hex })
-                }
-              />
-            ))}
-          </div>
+          <ColorPicker colors={colorsFor(active.annotationType)} value={active.color} line={active.annotationType === 'underline'} onPick={hex => active.color.toLowerCase() !== hex && void onUpdate(active.id, { color: hex })} />
         </div>
       )}
-      {onUpdate && !fresh && active.annotationType !== 'text' && <RolePicker role={roleOf(active)} onPick={role => void onUpdate(active.id, rolePatch(active, role))} />}
       {active.text && <blockquote className="ann-pop-quote">{active.text}</blockquote>}
       {onUpdate && (memo || part === 'note') ? (
         <NoteEditor
@@ -304,9 +287,9 @@ export function AnnotationPopup({
       {onUpdate && part === 'tags' ? (
         <TagsEditor key={own} note={active} onSave={(id, tags) => id !== discarded.current && void onUpdate(id, { tags })} />
       ) : (
-        plainTags(active.tags).length > 0 && (
+        active.tags.length > 0 && (
           <div className="ann-pop-tags">
-            {plainTags(active.tags).map(tag => (
+            {active.tags.map(tag => (
               <span key={tag} className="ann-tag">
                 #{tag}
               </span>

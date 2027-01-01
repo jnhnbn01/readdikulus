@@ -5,7 +5,6 @@ import { LocalPapers } from './LocalPapers'
 import { ProblemNotice } from './Model'
 import { PaperStage } from './PaperStage'
 import { ContinueReading } from './ReadingBoard'
-import { RecallCard } from './RecallCard'
 import { RightPanel } from './RightPanel'
 import { ViewBoundary } from './ViewBoundary'
 import { ZoteroLibrary } from './Zotero'
@@ -31,12 +30,12 @@ import type { SurveyState } from './useSurvey'
 import type { TabsState } from './useTabs'
 import type { TextSettingsState } from './useTextSettings'
 import type { ZoteroLibraryState } from './useZoteroLibrary'
+import { MindMapView } from './MindMap'
 import { PaperRoadmap } from './PaperRoadmap'
 
 const AiChat = lazy(() => import('./Ai').then(m => ({ default: m.AiChat })))
 const CitationGraphView = lazy(() => import('./CitationGraph').then(m => ({ default: m.CitationGraphView })))
 const RankingView = lazy(() => import('./RankingView').then(m => ({ default: m.RankingView })))
-const ResearchView = lazy(() => import('./ResearchView').then(m => ({ default: m.ResearchView })))
 const ArxivView = lazy(() => import('./ArxivView').then(m => ({ default: m.ArxivView })))
 const HotPapersView = lazy(() => import('./HotPapersView').then(m => ({ default: m.HotPapersView })))
 
@@ -90,7 +89,7 @@ export function MainView({
   const { lang } = language
   const { doc, refreshActiveTranslations, setDoc, status, tr } = paper
   const { inSplit } = split
-  const { rightShown } = sides
+  const { openDistill, rightShown } = sides
   const { activeLogo, llm } = models
   const { openPromptSettings, setSettingsTab } = dialogs
   const {
@@ -105,10 +104,10 @@ export function MainView({
     handleMergedDuplicates, handleZoteroImported, openCompareForZoteroItems, openHit, openPaperInTab, openWeb,
   } = opener
   const { openLink, pickPdf } = imports
-  const { aiMode, ask, chat, chatError, savedRoadmaps, setAiMode, setChat, showRoadmap } = survey
+  const { ask, chat, chatError, setChat, showRoadmap } = survey
 
   return (
-    <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'graph' || view === 'arxiv' || view === 'hot' || view === 'ranking' || view === 'research' ? ' in-workspace' : ''}`}>
+    <main className={`main${inSplit ? ' in-split' : ''}${view === 'ai' || view === 'graph' || view === 'mindmap' || view === 'arxiv' || view === 'hot' || view === 'ranking' ? ' in-workspace' : ''}`}>
       <ViewBoundary resetKey={`${tab.id}:${view}:${doc?.id ?? ''}:${paperView}`}>
       {llm?.problem && !llm.backups && <ProblemNotice status={llm} onOpen={() => setSettingsTab('model')} />}
       <ErrorNotice notices={notices} tabs={tabs} paper={paper} dialogs={dialogs} loader={loader} />
@@ -128,7 +127,6 @@ export function MainView({
         </div>
       )}
       {!tab.docId && busyTabs.has(tab.id) && <div className="notice">{t('Fetching the paper from arXiv…')}</div>}
-      {view === 'zotero' && <RecallCard />}
       {view === 'zotero' && <ContinueReading papers={papers} onOpen={(id, title) => openPaperInTab(id, title)} />}
       {view === 'zotero' ? (
         <ZoteroLibrary
@@ -235,18 +233,14 @@ export function MainView({
           <AiChat
           state={chat}
           lang={lang}
-          mode={aiMode}
-          onMode={setAiMode}
           inZotero={zoteroArxivIds}
           working={working}
-          savedRoadmaps={savedRoadmaps}
           zoteroConnected={zoteroConnected}
           addingZotero={addingZotero}
           onAsk={q => void ask(q)}
           onTranslate={hit => void openHit(hit, chatError)}
           onAddZotero={hit => void addHitToZotero(hit, chatError)}
           onWeb={hit => openWeb(hit.id)}
-          onOpenRoadmap={(docId, title) => showRoadmap(docId, title, 'saved')}
           onClearChat={() => setChat({ messages: [], loading: false })}
           onOpenPromptSettings={openPromptSettings}
         />
@@ -266,17 +260,6 @@ export function MainView({
             onFeed={setView}
             onAddZotero={(hit, onError) => void addHitToZotero(hit, onError)}
             onWeb={hit => openWeb(hit.id)}
-          />
-        </Suspense>
-      ) : view === 'research' ? (
-        <Suspense fallback={null}>
-          <ResearchView
-            lang={lang}
-            onOpenHit={hit => void openHit(hit, setError)}
-            onSurvey={q => {
-              setView('ai')
-              if (!chat.loading) void ask(q, 'search')
-            }}
           />
         </Suspense>
       ) : view === 'ranking' ? (
@@ -361,6 +344,23 @@ export function MainView({
             onBuildRoadmap={(pid, title) => showRoadmap(pid, title, false)}
           />
         </Suspense>
+      ) : view === 'mindmap' ? (
+        <MindMapView
+          lang={lang}
+          zoteroItems={allZoteroItems}
+          onOpenZotero={item => void api.zoteroImport(item).then(handleZoteroImported).catch(e => setError(errorText(e)))}
+          onOpen={openPaperInTab}
+          onFind={n =>
+            n.arxiv
+              ? void openHit({ id: n.arxiv, title: n.title, authors: [], summary: '', published: n.year ? String(n.year) : '', category: '' }, setError)
+              : void api.openExternalUrl(`https://scholar.google.com/scholar?q=${encodeURIComponent(n.title)}`).catch(e => setError(errorText(e)))
+          }
+          onDistill={(docId, title) => {
+            openPaperInTab(docId, title)
+            openDistill()
+          }}
+          onRoadmap={(docId, title) => showRoadmap(docId, title, 'saved')}
+        />
       ) : view === 'roadmap' && roadmap ? (
         <PaperRoadmap
           state={roadmap}

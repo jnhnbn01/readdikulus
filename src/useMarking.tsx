@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Keeper, Kept } from './Assistant'
+import { setGuideMarks } from './aids'
+import { AutoHighlightButton } from './AutoHighlight'
 import { MarkTools } from './MarkTools'
 import { api, errorText, type Lang } from './api'
 import { t } from './i18n'
@@ -25,6 +27,7 @@ const ORGANIZE =
 export function useMarking({
   notices,
   tabs,
+  lang,
   paper,
   split,
   assist,
@@ -34,6 +37,7 @@ export function useMarking({
 }: {
   notices: NoticesState
   tabs: TabsState
+  lang: Lang
   paper: PaperState
   split: SplitViewState
   assist: AssistantChatState
@@ -43,7 +47,7 @@ export function useMarking({
 }) {
   const { flashAnnUndo } = notices
   const { paperView, tab } = tabs
-  const { doc, loadedRef, setJumpTo } = paper
+  const { doc, jumpInPaper, loadedRef, setJumpTo } = paper
   const { inSplit, secondaryRef, textPane } = split
   const { assistant, assistantRef } = assist
   const { openNotesRef, setAnnOpen } = sides
@@ -54,7 +58,19 @@ export function useMarking({
     (textPane.left || textPane.right) && !(assistant.open && !inSplit) ? `${tab.id}:${doc!.id}:${paperView}:${inSplit}` : null,
     (input, right) => void createAnnotation(input, false, right)
   )
-  const textPens = <MarkTools tools={PENS} tool={pen.tool} setTool={pen.setTool} />
+  /** Beside the pens, for the one paper on screen. */
+  const autoHighlight = doc && !inSplit && (
+    <AutoHighlightButton
+      doc={doc}
+      lang={lang}
+      onJump={jumpInPaper}
+      onSide={() => {
+        setGuideMarks(true)
+        setAnnOpen(true)
+      }}
+    />
+  )
+  const textPens = <MarkTools tools={PENS} tool={pen.tool} setTool={pen.setTool} beside={autoHighlight} />
 
   const [showNote, setShowNote] = useState<string | null>(null)
   const noteShown = useCallback(() => setShowNote(null), [])
@@ -135,6 +151,6 @@ export function useMarking({
     [savePaperNote, flashAnnUndo]
   )
 
-  return { keeper, noteShown, organize, organizing, showNote, textPens }
+  return { autoHighlight, keeper, noteShown, organize, organizing, showNote, textPens }
 }
 export type MarkingState = ReturnType<typeof useMarking>

@@ -210,6 +210,7 @@ export function PdfViewer({
   cutSlot,
   split = false,
   margins = false,
+  besidePen,
   held = false,
   roaming = false,
   onBeside,
@@ -243,6 +244,8 @@ export function PdfViewer({
   split?: boolean
   /** The memos on the annotations are shown beside the pages. */
   margins?: boolean
+  /** What stands next to the pen in the dock. */
+  besidePen?: React.ReactNode
   /** Anchor View: this side stays where it is; what it leads to is shown on the other side. */
   held?: boolean
   /** Anchor View: the free side. Where it goes isn't where the paper was left. */
@@ -2194,7 +2197,7 @@ export function PdfViewer({
       {ready &&
         controls &&
         !held &&
-        createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} cutSlot={cutSlot} />, controls)}
+        createPortal(<MarkTools tool={boxes.tool} setTool={boxes.setTool} cutSlot={cutSlot} beside={besidePen} />, controls)}
 
       <div className="pdf-stage" ref={stage}>
         <div ref={progressBar} className="pdf-progress" aria-hidden="true" />

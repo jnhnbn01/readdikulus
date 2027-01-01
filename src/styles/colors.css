@@ -1,0 +1,89 @@
+/* Picking a colour to mark with: dots, or the names the reader gave them, and the card those are written in. One look in the
+   dock, beside selected words, on a mark's card and in the list of marks. */
+.cp { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.cp-dot { display: block; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .1); }
+.cp-dot.line { height: 4px; border-radius: 2px; }
+.cp-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; transition: transform .12s ease; }
+.cp-swatch:hover { transform: scale(1.14); }
+.cp-swatch.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cp.named { gap: 4px; }
+.cp-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 170px; height: 26px; padding: 0 10px 0 7px; border: 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 15%, transparent); font-size: var(--fs-2); color: var(--text); transition: background .12s ease;
+}
+.cp-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-chip .cp-dot { width: 10px; height: 10px; }
+.cp-chip .cp-dot.line { width: 12px; height: 3px; }
+.cp-chip:hover { background: color-mix(in srgb, var(--c) 28%, transparent); }
+.cp-chip.on { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 75%, var(--text)); }
+.cp-name { display: grid; place-items: center; width: 24px; height: 24px; margin-left: 2px; padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); }
+.cp-name:hover { background: var(--hover); color: var(--text); }
+
+.cp-edit { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 214px; }
+.cp-rows { display: flex; flex-direction: column; }
+.cp-row { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: var(--r-1); cursor: text; }
+.cp-row:hover { background: var(--hover); }
+.cp-row:focus-within { background: color-mix(in srgb, var(--c) 14%, transparent); }
+.cp-row .cp-dot { width: 12px; height: 12px; }
+.cp-row input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: var(--fs-2); color: var(--text); }
+.cp-row input::placeholder { color: var(--placeholder); }
+.cp-foot { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.cp-modes { display: flex; flex: 1; gap: 2px; padding: 2px; border-radius: var(--r-2); background: var(--hover); }
+.cp-modes button { flex: 1; height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-1); background: none; font-size: var(--fs-1); white-space: nowrap; color: var(--muted); }
+.cp-modes button.on { background: var(--paper); box-shadow: var(--shadow-1); color: var(--text); }
+.cp-modes button:disabled { opacity: .45; }
+.cp-done { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-2); background: none; color: var(--accent); }
+.cp-done:hover { background: var(--accent-soft); }
+
+/* Highlight or underline, before the colours of either */
+.pen-kinds { display: flex; flex: none; gap: 1px; }
+.pen-kinds button { display: grid; place-items: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); }
+.pen-kinds button:hover { color: var(--text); background: var(--hover); }
+.pen-kinds button.on { background: var(--accent-soft); color: var(--accent); }
+
+
+/* In the dock: a card that grows with what is in it */
+.mark-colors-card.pen-card { display: flex; align-items: center; gap: 8px; max-width: min(420px, calc(100vw - 32px)); padding: 6px 8px; border-radius: 14px; }
+.mark-colors-card.pen-card .pen-kinds + .cp, .mark-colors-card.pen-card .pen-kinds + .cp-edit { padding-left: 8px; border-left: 1px solid var(--line); }
+.mark-colors-card.pen-card.editing { align-items: flex-start; padding: 8px; }
+.mark-colors-card.pen-card.editing .pen-kinds { display: none; }
+.mark-colors-card.pen-card.editing .cp-edit { padding-left: 0; border-left: 0; }
+
+/* Beside selected words: names take a line of their own, and the whole card while they are written */
+.sel-ask.naming > :not(.sel-ann-bar) { display: none; }
+.sel-ask.naming .sel-ann-bar { padding-bottom: 0; }
+.sel-ask.naming :is(.sel-kind-switch, .sel-ann-actions) { display: none; }
+.sel-ann-bar { flex-wrap: wrap; }
+.sel-ann-bar .cp { flex: 1; gap: 0; }
+.sel-ann-bar .cp-swatch { width: 23px; }
+.sel-ann-bar .cp.named { gap: 4px; }
+.sel-ann-bar .cp.named, .sel-ann-bar .cp-edit { order: 1; flex: 1 0 100%; }
+.ann-pop-style:has(.cp-edit), .ann-pop-style:has(.cp.named) { flex-wrap: wrap; }
+.ann-pop-style .cp-edit, .ann-pop-style .cp.named { flex: 1 0 100%; }
+
+/* ---- Auto Highlight: its button, the card over it, and its sentences among the marks ---- */
+.auto-hl.making svg { animation: auto-read 1.4s ease-in-out infinite; }
+@keyframes auto-read { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .auto-hl.making svg { animation: none; opacity: .5; } }
+.auto-card { position: relative; display: flex; flex-direction: column; width: min(408px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 170px)); overflow: hidden; border-radius: 16px; background: var(--side); box-shadow: var(--shadow); animation: dock-in .12s ease-out; }
+.auto-card .asst-head { flex: none; padding: 9px 8px 6px 14px; cursor: default; }
+.auto-card .asst-title { display: inline-flex; align-items: center; gap: 7px; }
+.auto-card .gd-panel { padding-bottom: 14px; }
+.ann-card.auto { --ann-color: var(--k); cursor: pointer; }
+.ann-card.auto::before { opacity: .5; }
+.ann-card.auto .ann-kind { display: inline-flex; align-items: center; gap: 5px; color: color-mix(in srgb, var(--k) 80%, var(--text)); }
+.ann-card.auto .ann-quote { text-decoration: none; }
+.ann-card.auto .gd-evidence { margin: 0 0 0 8px; }
+.ann-list > .gd-making { margin: 8px 8px 4px 0; }
+
+/* ---- At the top of the marks: what is shown besides them, each a button that is lit while it is on ---- */
+.ann-switches { display: flex; flex: none; flex-direction: column; gap: 3px; padding: 0 9px 6px 4px; }
+.ann-switch {
+  display: flex; flex: none; align-items: center; gap: 9px; width: 100%; min-width: 0; height: 29px; padding: 0 10px; border: 0; border-radius: var(--r-2);
+  background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); transition: background .14s ease, color .14s ease;
+}
+.ann-switch > svg { flex: none; }
+.ann-switch > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-switch:hover { background: var(--hover); color: var(--text); }
+.ann-switch.on { background: color-mix(in srgb, var(--accent) 24%, var(--paper)); box-shadow: none; font-weight: 600; color: var(--accent); }
+.ann-switch.on:hover { background: color-mix(in srgb, var(--accent) 32%, var(--paper)); }

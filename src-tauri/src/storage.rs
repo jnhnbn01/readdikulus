@@ -2,7 +2,7 @@
 
 use crate::annotations::SyncState;
 use crate::lang::Lang;
-use crate::library::{Library, Meta, check_suffix, code_suffix, guide_suffix, roadmap_suffix, summary_suffix, translation_suffix};
+use crate::library::{Library, Meta, distilled_suffix, code_suffix, guide_suffix, roadmap_suffix, summary_suffix, translation_suffix};
 use crate::model::{Block, Doc};
 use crate::translate::Mode;
 use serde::Serialize;
@@ -75,8 +75,8 @@ fn known_suffixes() -> (HashSet<String>, HashSet<String>) {
         ai.insert(summary_suffix(lang));
         ai.insert(roadmap_suffix(lang));
         ai.insert(guide_suffix(lang));
+        ai.insert(distilled_suffix(lang));
         ai.insert(code_suffix(lang));
-        ai.insert(check_suffix(lang));
     }
     (tr, ai)
 }
@@ -87,10 +87,6 @@ fn classify_paper_file<'a>(
     tr_suffixes: &HashSet<String>,
     ai_suffixes: &HashSet<String>,
 ) -> Option<(&'a str, FileKind)> {
-    // The reader's Questions and Ideas are no paper, and nothing that is cleared away.
-    if file_name.split('.').next() == Some(crate::research::HOME) {
-        return None;
-    }
     if let Some(id) = file_name.strip_suffix(".source.pdf") {
         return Some((id, FileKind::Doc));
     }
@@ -119,7 +115,7 @@ fn classify_paper_file<'a>(
     }
     let kind = match suffix {
         "doc" | "meta" | "pdfmap" | "align" | "areas" | "popups" | "zotero" => FileKind::Doc,
-        "annotations" | "notes" => FileKind::Annotation,
+        "annotations" | "notes" | "distill" => FileKind::Annotation,
         s if tr_suffixes.contains(s) => FileKind::Translation,
         s if ai_suffixes.contains(s) => FileKind::AiCache,
         _ => FileKind::Other,
@@ -1373,18 +1369,6 @@ mod tests {
         assert!(lib.root().join("arxiv-1.notes.json").exists() && lib.glossary("arxiv-1", Lang::Ko).len() == 1);
         let names: Vec<_> = std::fs::read_dir(lib.root()).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
         assert!(names.iter().all(|n| n.starts_with("arxiv-1.")), "{names:?}");
-
-        // Questions and Ideas are not storage to be cleared, sent or not.
-        for (name, text) in [("research.notes.json", r#"[{"id":"q","markdown":"mine","dateModified":"2027-01-01","syncState":"synced"}]"#), ("research.zotero.json", "{}")] {
-            std::fs::write(lib.root().join(name), text).unwrap();
-        }
-        assert!(inspect(&lib).papers.iter().all(|p| p.id != "research"));
-        clear_all_papers(&lib, true);
-        for name in ["research.notes.json", "research.zotero.json"] {
-            let file = lib.root().join(name);
-            assert!(file.exists(), "{name}");
-            std::fs::remove_file(file).unwrap();
-        }
 
         // Removed by hand: a note Zotero never got stays for when the paper is opened again, but is no paper.
         lib.remove("arxiv-1").unwrap();

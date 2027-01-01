@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AiMode, Hit, Lang, PromptId, SavedRoadmapSummary } from './api'
+import type { Hit, Lang, PromptId } from './api'
 import { ExternalIcon, NewChatIcon } from './Icons'
 import { t, tx, useT } from './i18n'
 import { PromptFeedbackButton, SendIcon } from './PromptHarness'
@@ -9,8 +9,8 @@ export type Pick = { hit: Hit; why: string }
 
 export type ChatMsg =
   | { role: 'user'; text: string }
-  /** `lang` is the language the reply was asked in; `roadmapRef` lets the user reopen a built roadmap directly. */
-  | { role: 'assistant'; text: string; picks: Pick[]; lang: Lang; roadmapRef?: { docId: string; title: string } }
+  /** `lang` is the language the reply was asked in. */
+  | { role: 'assistant'; text: string; picks: Pick[]; lang: Lang }
   | { role: 'error'; text: string }
 
 export type ChatState = { messages: ChatMsg[]; loading: boolean }
@@ -18,26 +18,19 @@ export type ChatState = { messages: ChatMsg[]; loading: boolean }
 type Props = {
   state: ChatState
   lang: Lang
-  mode: AiMode
-  onMode: (mode: AiMode) => void
   inZotero: Set<string>
   working: Working
-  savedRoadmaps?: SavedRoadmapSummary[]
   zoteroConnected?: boolean
   addingZotero?: Set<string>
   onAsk: (text: string) => void
   onTranslate: (hit: Hit) => void
   onAddZotero?: (hit: Hit) => void
   onWeb: (hit: Hit) => void
-  onOpenRoadmap?: (docId: string, title: string) => void
   onClearChat?: () => void
   onOpenPromptSettings?: (id: PromptId) => void
 }
 
-const examples = (mode: AiMode) =>
-  mode === 'roadmap'
-    ? [t('I want to research how LLMs store knowledge'), t('A reading roadmap for this paper'), t('Where to start with diffusion models')]
-    : [t('Surveys on storing knowledge in LLM parameters'), t('The original RAG paper and recent improvements'), t('Faster attention for long contexts')]
+const examples = () => [t('Surveys on storing knowledge in LLM parameters'), t('The original RAG paper and recent improvements'), t('Faster attention for long contexts')]
 
 function authors(list: string[]): string {
   if (list.length <= 2) return list.join(', ')
@@ -47,18 +40,14 @@ function authors(list: string[]): string {
 export function AiChat({
   state,
   lang,
-  mode,
-  onMode,
   inZotero,
   working,
-  savedRoadmaps = [],
   zoteroConnected,
   addingZotero,
   onAsk,
   onTranslate,
   onAddZotero,
   onWeb,
-  onOpenRoadmap,
   onClearChat,
   onOpenPromptSettings,
 }: Props) {
@@ -88,42 +77,14 @@ export function AiChat({
 
   return (
     <section className="workspace-view ai-view">
-      {mode === 'roadmap' && savedRoadmaps.length > 0 && onOpenRoadmap && (
-        <div className="ai-saved-roadmaps">
-          <div className="ai-saved-roadmaps-head">{t('Saved roadmaps')}</div>
-          <div className="ai-saved-roadmaps-row">
-            {savedRoadmaps.slice(0, 12).map(rm => (
-              <button
-                key={rm.docId}
-                type="button"
-                className="ai-saved-rm-chip"
-                onClick={() => onOpenRoadmap(rm.docId, rm.seedTitle)}
-                title={rm.title}
-              >
-                <span className="ai-saved-rm-title">{rm.title || rm.seedTitle}</span>
-                <small>{rm.itemCount}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
       <div className="ai-scroll">
         <div className="ai-log">
           {messages.length === 0 && (
             <div className="ai-empty">
-              {mode === 'roadmap' ? (
-                <>
-                  <h2>{t('What do you want to research?')}</h2>
-                  <p>{t('Name a topic or a paper and get papers to read in order. "This paper" means the one you have open.')}</p>
-                </>
-              ) : (
-                <>
-                  <h2>{t('What are you looking for?')}</h2>
-                  <p>{tx('Describe a topic or question and AI picks papers from arXiv. Click {translate} on a pick to read it side by side.', { translate: <b>{t('Translate')}</b> })}</p>
-                </>
-              )}
+              <h2>{t('What are you looking for?')}</h2>
+              <p>{tx('Describe a topic or question and AI picks papers from arXiv. Click {translate} on a pick to read it side by side.', { translate: <b>{t('Translate')}</b> })}</p>
               <div className="ai-examples">
-                {examples(mode).map(e => (
+                {examples().map(e => (
                   <button key={e} type="button" onClick={() => send(e)}>{e}</button>
                 ))}
               </div>
@@ -138,18 +99,6 @@ export function AiChat({
               <div key={i} className="msg bot">
                 <div className="bubble">
                   <p className="reply" lang={m.lang}>{m.text}</p>
-                  {m.roadmapRef && onOpenRoadmap && (
-                    <div className="ai-rm-card">
-                      <span className="ai-rm-card-title">{m.roadmapRef.title}</span>
-                      <button
-                        type="button"
-                        className="ui-btn primary"
-                        onClick={() => onOpenRoadmap(m.roadmapRef!.docId, m.roadmapRef!.title)}
-                      >
-                        {t('Open roadmap')}
-                      </button>
-                    </div>
-                  )}
                   {m.picks.map(({ hit, why }) => {
                     const isInZotero = inZotero.has(hit.id)
                     const isAddingZotero = !!addingZotero?.has(hit.id)
@@ -199,7 +148,7 @@ export function AiChat({
         </div>
       </div>
 
-      {/* Floating dock: Mode + Prompt Feedback + Inline Chat Composer */}
+      {/* Floating dock: Prompt Feedback + Inline Chat Composer */}
       <div className="ws-dock-wrap ai-dock-wrap">
         <form
           className="reader-dock ai-dock"
@@ -208,26 +157,9 @@ export function AiChat({
             send(text)
           }}
         >
-          <div className="view-switch ai-dock-modes" role="tablist" aria-label={t('AI search')}>
-            {(['search', 'roadmap'] as const).map(m => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={mode === m}
-                className={mode === m ? 'on' : ''}
-                onClick={() => {
-                  if (mode !== m) onMode(m)
-                  box.current?.focus()
-                }}
-              >
-                {m === 'search' ? t('Find papers') : t('Roadmap')}
-              </button>
-            ))}
-          </div>
           <PromptFeedbackButton
-            promptId={mode === 'roadmap' ? 'roadmap' : 'survey_pick'}
-            promptOptions={mode === 'roadmap' ? undefined : ['survey_pick', 'survey_plan']}
+            promptId="survey_pick"
+            promptOptions={['survey_pick', 'survey_plan']}
             lang={lang}
             placement="up"
             compact
@@ -258,8 +190,8 @@ export function AiChat({
                   send(text)
                 }
               }}
-              placeholder={mode === 'roadmap' ? t('e.g. I want to research how LLMs store knowledge') : t('e.g. papers on compressing the transformer KV cache')}
-              aria-label={mode === 'roadmap' ? t('What to research') : t('Papers to find')}
+              placeholder={t('e.g. papers on compressing the transformer KV cache')}
+              aria-label={t('Papers to find')}
               spellCheck={false}
             />
             <button

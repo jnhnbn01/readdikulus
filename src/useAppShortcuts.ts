@@ -109,7 +109,7 @@ export function useAppShortcuts({
         if (viewRef.current === 'doc') {
           setDockPop(null)
           assistant.setOpen(true)
-        } else if (viewRef.current === 'arxiv' || viewRef.current === 'hot' || viewRef.current === 'ranking' || viewRef.current === 'graph' || viewRef.current === 'ai') {
+        } else if (viewRef.current === 'arxiv' || viewRef.current === 'hot' || viewRef.current === 'ranking' || viewRef.current === 'graph' || viewRef.current === 'mindmap' || viewRef.current === 'ai') {
           window.dispatchEvent(new Event('readdikulus-focus-ai'))
         } else {
           setView('ai')

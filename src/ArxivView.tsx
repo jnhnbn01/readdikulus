@@ -4,7 +4,6 @@ import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk
 import { DockPop } from './DockPop'
 import { DockScroll } from './DockScroll'
 import { FeedSwitch } from './FeedSwitch'
-import { FitsBadge } from './FitsBadge'
 import { Glyph } from './Glyph'
 import { ClockMiniIcon, CloseIcon, ExternalIcon, RefreshMiniIcon } from './Icons'
 import { WorkingLabel, type Working } from './Working'
@@ -229,7 +228,6 @@ export function ArxivView({
                     </>
                   )}
                 </div>
-                <FitsBadge title={h.title} summary={h.summary} />
                 <p className="hit-summary" lang="en">{h.summary}</p>
                 <div className="hit-actions">
                   <button type="button" className="open" onClick={open} title={working.has(h.id) ? t('Opening in a new tab. Click to go to it') : undefined}>

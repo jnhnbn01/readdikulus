@@ -5,7 +5,7 @@ import { type LlmStatus, type Role, type RoleOrMain, api } from './api'
 import type { RightTab, SidebarsState } from './useSidebars'
 import type { TabsState } from './useTabs'
 
-const RIGHT_TAB_ROLE: Record<RightTab, Role> = { translation: 'translate', ai: 'ask', guide: 'guide', code: 'code', note: 'ask' }
+const RIGHT_TAB_ROLE: Record<RightTab, Role> = { translation: 'translate', ai: 'ask', code: 'code', note: 'ask', distill: 'guide' }
 
 /** The AI models in use and whether they work. */
 export function useModels({ tabs, sides }: { tabs: TabsState; sides: SidebarsState }) {

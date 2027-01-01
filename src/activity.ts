@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-export type AiKind = 'ask' | 'summary' | 'gloss' | 'compare' | 'glossary' | 'translate' | 'roadmap' | 'search' | 'library' | 'guide' | 'code' | 'note' | 'other'
+export type AiKind = 'ask' | 'summary' | 'gloss' | 'compare' | 'glossary' | 'translate' | 'roadmap' | 'search' | 'library' | 'guide' | 'distill' | 'mindmap' | 'code' | 'note' | 'other'
 
 export type AiTask = { id: number; kind: AiKind; doc: string | null; title: string; startedAt: number }
 

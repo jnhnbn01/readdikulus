@@ -1,12 +1,13 @@
 # Changelog
 
-## 2.0.0
-- **Research Flow**: what you read now leads on to what you do next, in four steps: Mark, Card, Question and Idea. All of it is kept in Zotero too. Marks you already have stay as they are.
-- **Mark**: a highlight or an underline can say what it is for: Key, Doubt, Use or Idea. After a Doubt or an Idea you are asked why, in one line you can skip. The pens in the dock can mark with a role as well.
-- **Card**: three lines on a paper once it is read, at the top of the Note tab: its Claim, your Doubt, and what is in it For me. The AI then checks them with the paper and shows where a line is off. It never writes them for you.
-- **Research Tab, Questions**: gather what many papers say to one question, for it, against it, as a way to test it or as a gap. The AI can point out what this evidence leaves open.
-- **Research Tab, Ideas**: a hypothesis, where it comes from, the closest papers on arXiv, the smallest experiment, and when to drop it. Park one that has to wait, with what it waits for.
-- **Return**: what you left in a paper comes back when you open one that cites it or is cited by it. New arXiv papers that fit a Question or an Idea are found once a day, on this Mac. And one Card a day asks what you still remember.
+## 1.6.0
+- **Distill**: a new tab beside the paper for what you will still need of it in some years, in your own words. The AI writes its own first and keeps it hidden. Stuck? Ask for a hint. When you are done, it holds your text against the paper: what to look at again, what is missing, and what only you saw. Your text is the one that stays.
+- **Mind Map**: one map of your papers, at the left edge. The paper you pick stands in the middle and those it is linked to spread to both sides. Every Roadmap you make joins it, and the AI links it to what was there. Distilled papers lie open and solid lines join them. Papers you have stand in a box; those you have never opened are a name only. Draw links of your own, with a line on why. A Roadmap made anew changes only what the old one brought.
+- **Color Names**: say what a color means to you, right where you pick it: in the dock, beside selected words, on a mark's card. Show all colors, or only the ones you named.
+- **One Pen**: highlight and underline share a button in the dock. Point at it to choose which, and the color.
+- **Auto Highlight in the Dock**: it left the right panel for a button beside the pen. Click to turn it on or off, point at it to see what was marked. In Annotation it has a button of its own, as the notes beside the pages do, and its sentences stand between your own marks, and one click makes one yours.
+- **Left Edge in Order**: your papers first (Library, Mind Map, Citation graph), then where new ones are found (AI Survey, arXiv), and AI Ranking last. Drag them into an order of your own as before.
+- **Roadmap in the Paper**: a roadmap is made and opened from its paper. AI Survey finds papers and nothing else.
 
 ## 1.5.6
 - **Changes on Both Sides Are Kept**: a highlight that you changed here and in Zotero, on an iPad for example, gets both changes, and both comments stay. Of a note changed on both sides, both versions are kept. A highlight you deleted here comes back if something was written in it in Zotero meanwhile.

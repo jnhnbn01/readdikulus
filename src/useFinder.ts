@@ -1,9 +1,8 @@
 import { useCallback, useMemo, useRef } from 'react'
-import { newIdea, newQuestion } from './research'
-import { openResearch, saveEntry } from './researchStore'
 import type { Problem } from './BottomPanel'
 import type { PaletteAction } from './CommandPalette'
 import { toggleGlossaryTerms } from './GlossaryTerms'
+import { setGuideMarks } from './aids'
 import { STATUS_LABEL } from './ReadingBoard'
 import { ZOTERO_DUPLICATES_COL, ZOTERO_LOCAL_COL, ZOTERO_SAVED_PREFIX, ZOTERO_TRASH_COL, ZOTERO_UNFILED_COL } from './Zotero'
 import { api, arxivDocId, errorText } from './api'
@@ -64,7 +63,7 @@ export function useFinder({
   const { activeTranslations, doc, pendingJumpRef, setJumpTo, status, tr } = paper
   const { toggleSplit } = split
   const { assistant } = assist
-  const { openAid, openSideChat, setAnnOpen } = sides
+  const { openAid, openDistill, openSideChat, setAnnOpen } = sides
   const { llms } = models
   const { setBoardOpen, setCmdOpen, setQuickOpen, setSettingsTab, setShortcutsOpen } = dialogs
   const { offlineQueue, savedSearches, selectedColName, selectedZoteroCol, setSelectedZoteroCol } = zotero
@@ -139,8 +138,8 @@ export function useFinder({
           ? t('Hot Papers')
           : x.view === 'ranking'
           ? t('AI Ranking')
-          : x.view === 'research'
-              ? 'Research'
+          : x.view === 'mindmap'
+              ? 'Mind Map'
           : x.view === 'graph'
               ? t('Citation lineage graph')
               : x.view === 'roadmap'
@@ -226,15 +225,17 @@ export function useFinder({
         else if (action.id === 'arxiv') setView('arxiv')
         else if (action.id === 'hot') setView('hot')
         else if (action.id === 'ranking') setView('ranking')
-        else if (action.id === 'research') openResearch()
-        else if (action.id === 'new-question' || action.id === 'new-idea')
-          void saveEntry(null, action.id === 'new-idea' ? newIdea(t('New Idea')) : newQuestion(t('New Question'))).then(e => openResearch(e.id))
         else if (action.id === 'graph') setView('graph')
+        else if (action.id === 'mindmap') setView('mindmap')
+        else if (action.id === 'distill') openDistill()
         else if (action.id === 'split') toggleSplit()
         else if (action.id === 'dock-ai') {
           openSideChat()
-        } else if (action.id === 'guide' || action.id === 'code') {
-          openAid(action.id)
+        } else if (action.id === 'guide') {
+          setGuideMarks(true)
+          setAnnOpen(true)
+        } else if (action.id === 'code') {
+          openAid('code')
         } else if (action.id === 'toggle-theme') {
           applyTheme(initialTheme() === 'dark' ? 'light' : 'dark', true)
         } else if (action.id === 'toggle-reader-light') {

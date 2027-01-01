@@ -5,7 +5,7 @@ import { Glyph } from './Glyph'
  * The tabs of a sidebar: drawings, with the name beside the open one's. The others tell theirs when pointed at,
  * and so does the open one where the sidebar is too narrow for its name.
  */
-export function PanelTabs<T extends string>({ label, tabs, open, onOpen }: { label: string; tabs: { id: T; name: string; icon: React.ComponentProps<typeof Glyph>['name']; /** Something waits there. */ dot?: boolean }[]; open: T; onOpen: (id: T) => void }) {
+export function PanelTabs<T extends string>({ label, tabs, open, onOpen }: { label: string; tabs: { id: T; name: string; icon: React.ComponentProps<typeof Glyph>['name'] }[]; open: T; onOpen: (id: T) => void }) {
   const room = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const [named, setNamed] = useState(true)
@@ -41,7 +41,6 @@ export function PanelTabs<T extends string>({ label, tabs, open, onOpen }: { lab
           return (
             <button key={x.id} type="button" role="tab" aria-selected={on} className={`${on ? 'on' : ''}${on && named ? ' named' : ''}`} onClick={() => onOpen(x.id)} title={on && named ? undefined : x.name} aria-label={x.name}>
               <Glyph name={x.icon} size={15} />
-              {x.dot && !on && <span className="tab-dot" aria-hidden="true" />}
               {on && named && <span>{x.name}</span>}
             </button>
           )

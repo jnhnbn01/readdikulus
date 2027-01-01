@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CreateAnnotationInput } from './api'
 import { passageOf } from './Assistant'
-import { lastColor, penTags, type MarkTool } from './markColors'
+import { lastColor, type MarkTool } from './markColors'
 
 export const PENS: MarkTool[] = ['highlight', 'underline']
 const NOT_TEXT = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false"])'
@@ -51,7 +51,7 @@ export function useTextPen(where: string | null, onMark: (input: CreateAnnotatio
         const inside = range.commonAncestorContainer
         const el = inside instanceof Element ? inside : inside.parentElement
         if (quote.length < 2 || quote.length > 2000 || !el?.closest('.reader')) return
-        mark.current({ ...passageOf(range, quote), annotationType: tool, color, comment: '', tags: penTags(tool) }, !!el.closest('.split-right-col'))
+        mark.current({ ...passageOf(range, quote), annotationType: tool, color, comment: '' }, !!el.closest('.split-right-col'))
       }
       window.addEventListener('mouseup', up, true)
     }

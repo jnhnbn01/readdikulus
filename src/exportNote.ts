@@ -1,6 +1,5 @@
 import type { Annotation, Doc, PaperNote, ZoteroItem } from './api'
 import { generateCitekey, zoteroToCitation } from './citations'
-import { roleOf } from './roles'
 
 function stripMathPlaceholders(s: string, math: string[]): string {
   return s.replace(/⟦M(\d+)⟧/g, (_m, idx) => {
@@ -68,7 +67,7 @@ export function buildStudyNoteMarkdown({
     for (const ann of annotations) {
       const page = ann.pageLabel ? `p.${ann.pageLabel}` : ''
       const kind = { highlight: 'Highlight', underline: 'Underline', note: 'Note', text: 'Text box', image: 'Area', ink: 'Drawing' }[ann.annotationType]
-      const header = [roleOf(ann), kind, page].filter(Boolean).join(' · ')
+      const header = [kind, page].filter(Boolean).join(' · ')
       if (ann.text.trim()) {
         lines.push(`> ${stripMathPlaceholders(ann.text.trim(), doc.math)}`)
         // Include paired translation sentence when anchored!
