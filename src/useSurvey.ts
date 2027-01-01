@@ -90,7 +90,7 @@ export function useSurvey({
     } else {
       patchTab(inTab, () => ({ view: 'roadmap', roadmapSeed: { docId, seedTitle } }))
     }
-    setRoadmapIn(inTab, () => ({ docId, seedTitle, data: null, step: null, error: null, looking: true }))
+    setRoadmapIn(inTab, () => ({ docId, seedTitle, data: null, step: fresh === true ? 'references' : null, error: null, looking: true }))
     // Only the tab's latest request may update it (another paper, language or a newer build).
     const mine = (r: RoadmapState | null) => seq === roadmapSeq.current.get(inTab) && r?.docId === docId
     const set = (f: (r: RoadmapState) => RoadmapState) => setRoadmapIn(inTab, r => (mine(r) ? f(r!) : r))

@@ -67,7 +67,7 @@
 
 /* Reading roadmap */
 .roadmap { max-width: 760px; margin: 0 auto; padding: 22px 32px 90px; }
-.rm-top h1 { margin: 0 0 6px; font-family: var(--serif); font-size: calc(26px * var(--fz, 1)); font-weight: 600; letter-spacing: -.022em; line-height: 1.28; text-wrap: balance; }
+.rm-top h1 { margin: 0 0 6px; font-size: calc(26px * var(--fz, 1)); font-weight: 600; letter-spacing: -.022em; line-height: 1.28; text-wrap: balance; }
 .rm-stage { position: relative; padding: 0 0 18px 34px; }
 .rm-stage::before { content: ''; position: absolute; left: 11px; top: 30px; bottom: 4px; width: 1px; background: var(--line-2); }
 .rm-stage-head { display: flex; gap: 10px; margin-left: -34px; margin-bottom: 4px; }
@@ -76,7 +76,7 @@
 .rm-stage ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .rm-card { padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
 .rm-card:last-child { border-bottom: 0; }
-.rm-card-head b { font-family: var(--serif); font-size: var(--fs-4); font-weight: 500; line-height: 1.4; color: var(--text); }
+.rm-card-head b { font-size: var(--fs-4); font-weight: 500; line-height: 1.4; color: var(--text); }
 .rm-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 
 /* ---- Notes, info, AI (in the sidebar) ---- */
@@ -136,8 +136,8 @@
 /* A note in the list is a card with its first line and the start of the rest; a click opens it over the whole panel. */
 .note-card { position: relative; display: flex; flex-direction: column; flex: none; padding: 9px 12px 7px; border-radius: var(--r-2); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow .14s ease; }
 .note-card:hover { box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-1); }
-.note-card-title { overflow: hidden; padding: 0; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: var(--fs-3); font-weight: 600; line-height: 1.45; color: var(--text); }
-.note-card-rest { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 0; font-family: var(--serif); font-size: var(--fs-2); line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }
+.note-card-title { overflow: hidden; padding: 0; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-3); font-weight: 600; line-height: 1.45; color: var(--text); }
+.note-card-rest { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 0; font-size: var(--fs-2); line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }
 .note-card-head { display: flex; align-items: center; gap: 6px; min-height: 22px; margin: 2px -6px 0 0; font-size: var(--fs-1); color: var(--muted); }
 .note-card-meta { margin-right: auto; }
 .note-card-head .ann-card-icon-btn { opacity: 0; width: 22px; height: 22px; }
@@ -154,7 +154,7 @@
 .ann-kind, .ann-page { flex: none; white-space: nowrap; }
 
 /* Markdown written where it is read (liveEditor): rendered, with the marks of what the cursor touches written out. */
-.live-md { gap: 0; font-family: var(--serif); font-size: var(--fs-3); line-height: 1.65; }
+.live-md { gap: 0; font-size: var(--fs-3); line-height: 1.65; }
 .live-md { position: relative; outline: none; cursor: text; caret-color: var(--accent); }
 .live-md[data-empty]::before { content: attr(data-placeholder); position: absolute; padding: 1px 0; color: var(--placeholder); pointer-events: none; }
 .lm-line { min-width: 0; padding: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

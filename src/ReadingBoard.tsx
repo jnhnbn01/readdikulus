@@ -1,3 +1,4 @@
+import { FirstPage } from './FirstPage'
 import { CloseIcon } from './Icons'
 import { useMemo, useState } from 'react'
 import type { Meta } from './api'
@@ -34,12 +35,15 @@ export function ContinueReading({ papers, onOpen }: { papers: Meta[]; onOpen: (i
           const pct = Math.round((info.progress ?? 0) * 100)
           return (
             <button key={id} type="button" className="continue-card" onClick={() => onOpen(id, title)} title={`${title} · ${ago(info.openedAt)}`}>
-              <span className="continue-card-title">{title}</span>
-              <span className="continue-meta">
-                <span className="continue-bar" aria-hidden="true">
-                  <span style={{ width: `${pct}%` }} />
+              <FirstPage docId={id} large />
+              <span className="continue-words">
+                <span className="continue-card-title">{title}</span>
+                <span className="continue-meta">
+                  <span className="continue-bar" aria-hidden="true">
+                    <span style={{ width: `${pct}%` }} />
+                  </span>
+                  <span>{pct}%</span>
                 </span>
-                <span>{pct}%</span>
               </span>
             </button>
           )

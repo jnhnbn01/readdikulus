@@ -1,5 +1,6 @@
 //! Tauri commands and the translation job runner.
 
+use crate::files::Held;
 use crate::annotations::{
     self, Annotation, CreateAnnotationInput, SyncState, SyncSummary, UpdateAnnotationInput,
     ZoteroLink,
@@ -88,7 +89,7 @@ impl AppState {
     /// The translation jobs. A worker that panicked while holding the lock must not take every
     /// later status, start or cancel call down with it, so a poisoned lock is recovered.
     pub(crate) fn jobs(&self) -> std::sync::MutexGuard<'_, HashMap<(String, Mode, Lang), Job>> {
-        self.jobs.lock().unwrap_or_else(|e| e.into_inner())
+        self.jobs.held()
     }
 
     pub fn cancel_all(&self) {
@@ -601,6 +602,7 @@ pub async fn distill_save(state: State<'_, Arc<AppState>>, doc_id: String, disti
 pub async fn distilled_get(state: State<'_, Arc<AppState>>, doc_id: String, lang: Lang) -> Result<Option<distill::Written>, String> {
     let state = state.inner().clone();
     blocking(move || {
+        let doc_id = state.library.current_id(&doc_id);
         let Some(w) = state.library.distilled(&doc_id, lang) else { return Ok(None) };
         Ok(Some(distill::fit(w, &*state.library.doc(&doc_id)?)))
     })
@@ -613,6 +615,7 @@ pub async fn distilled_make(state: State<'_, Arc<AppState>>, doc_id: String, lan
     let state = state.inner().clone();
     let running = ask::Running::start(Some(request));
     blocking(move || {
+        let doc_id = state.library.current_id(&doc_id);
         let doc = state.library.doc(&doc_id)?;
         let _usage = crate::usage::scope(Some(&doc_id), "distill");
         let marks: Vec<String> = state.library.annotations(&doc_id).into_iter().filter_map(|a| (!a.text.trim().is_empty() || !a.comment.trim().is_empty()).then(|| if a.comment.trim().is_empty() { a.text } else { format!("{} (Note: {})", a.text, a.comment) })).collect();
@@ -629,6 +632,7 @@ pub async fn distill_compare(state: State<'_, Arc<AppState>>, doc_id: String, te
     let state = state.inner().clone();
     let running = ask::Running::start(Some(request));
     blocking(move || {
+        let doc_id = state.library.current_id(&doc_id);
         let doc = state.library.doc(&doc_id)?;
         let _usage = crate::usage::scope(Some(&doc_id), "distill");
         let written = state.library.distilled(&doc_id, lang).ok_or("The AI has not read the paper yet")?;
@@ -656,18 +660,24 @@ pub struct MapView {
 /// The papers of the library by title and by arXiv ID, to find those of the map.
 struct Shelf {
     papers: Vec<(Meta, String)>,
+    by: mindmap::Finder<String>,
     distills: HashMap<String, distill::Distill>,
+    /// Those whose paper may be gone from the library.
+    distilled: mindmap::Finder<String>,
 }
 impl Shelf {
     fn of(state: &AppState) -> Self {
-        let papers = state.library.list().into_iter().map(|m| (m.clone(), arxiv_of(&m))).collect();
-        Self { papers, distills: state.library.distills().into_iter().collect() }
+        let papers: Vec<(Meta, String)> = state.library.list().into_iter().map(|m| (m.clone(), arxiv_of(&m))).collect();
+        let distills: HashMap<String, distill::Distill> = state.library.distills().into_iter().collect();
+        let (mut by, mut distilled) = (mindmap::Finder::default(), mindmap::Finder::default());
+        papers.iter().for_each(|(m, arxiv)| by.add(&m.title, arxiv, m.id.clone()));
+        distills.iter().for_each(|(id, d)| distilled.add(&d.title, "", id.clone()));
+        Self { papers, by, distills, distilled }
     }
     /// Of several copies, the one something was distilled of.
     fn doc(&self, n: &mindmap::Node) -> Option<String> {
-        let mut found: Vec<&str> = self.papers.iter().filter(|(m, ax)| mindmap::same(&m.title, ax, n)).map(|(m, _)| m.id.as_str()).collect();
-        found.sort_by_key(|id| !self.distills.contains_key(*id));
-        found.first().map(|id| id.to_string())
+        let found = self.by.all(&n.title, &n.arxiv);
+        found.iter().find(|id| self.distills.contains_key(*id)).or(found.first()).cloned()
     }
     /// It was opened here once, or distilled.
     fn knows(&self, n: &mindmap::Node) -> bool {
@@ -676,7 +686,7 @@ impl Shelf {
     /// What was distilled of it, also when the paper itself is no longer in the library.
     fn distill(&self, n: &mindmap::Node) -> Option<String> {
         let here = self.doc(n).and_then(|id| self.distills.get(&id));
-        here.or_else(|| self.distills.values().find(|d| mindmap::same(&d.title, "", n))).map(|d| d.text.clone())
+        here.or_else(|| self.distills.get(&self.distilled.first(&n.title, "")?)).map(|d| d.text.clone())
     }
 }
 fn arxiv_of(m: &Meta) -> String {
@@ -684,19 +694,17 @@ fn arxiv_of(m: &Meta) -> String {
 }
 
 /// Roadmaps the map does not have yet go into it, those made anew in place of the old.
-fn merge_roadmaps(state: &AppState, shelf: &Shelf, lang: Lang, only: Option<&str>) -> Result<Vec<String>, String> {
+fn merge_roadmaps(state: &AppState, shelf: &Shelf, lang: Lang, only: Option<&str>) -> Result<(), String> {
     let mut maps = state.library.list_roadmaps(lang);
     maps.retain(|(id, _)| only.is_none_or(|o| o == id));
     // Of two copies of a paper, the later roadmap counts.
     maps.sort_by_key(|(_, r)| r.created_at);
     mindmap::edit(&state.app_data, |map| {
-        let mut new = Vec::new();
         for (id, r) in &maps {
             if let Some((m, arxiv)) = shelf.papers.iter().find(|(m, _)| m.id == *id) {
-                new.extend(map.merge(id, &m.title, arxiv, r, &|n| shelf.knows(n)));
+                map.merge(id, &m.title, arxiv, r, &|n| shelf.knows(n));
             }
         }
-        new
     })
 }
 
@@ -707,12 +715,9 @@ pub async fn mindmap_get(state: State<'_, Arc<AppState>>, lang: Lang) -> Result<
         let shelf = Shelf::of(&state);
         merge_roadmaps(&state, &shelf, lang, None)?;
         // A paper something was distilled of is on the map, roadmap or not.
-        mindmap::edit(&state.app_data, |m| {
-            for (id, d) in &shelf.distills {
-                let arxiv = shelf.papers.iter().find(|(p, _)| p.id == *id).map(|(_, a)| a.as_str()).unwrap_or_default();
-                m.put(&mindmap::Paper { title: &d.title, arxiv, year: None });
-            }
-        })?;
+        let arxiv: HashMap<&str, &str> = shelf.papers.iter().map(|(p, a)| (p.id.as_str(), a.as_str())).collect();
+        let papers = shelf.distills.iter().map(|(id, d)| (mindmap::Paper { title: &d.title, arxiv: arxiv.get(id.as_str()).copied().unwrap_or_default(), year: None }, d.updated_at / 1000));
+        mindmap::edit(&state.app_data, |m| m.put_all(papers))?;
         let map = mindmap::read(&state.app_data);
         let links = map.shown_links();
         let nodes = map
@@ -745,13 +750,19 @@ pub async fn mindmap_connect(state: State<'_, Arc<AppState>>, doc_id: Option<Str
     let running = ask::Running::start(Some(request));
     blocking(move || {
         let shelf = Shelf::of(&state);
-        let new = merge_roadmaps(&state, &shelf, lang, doc_id.as_deref())?;
+        merge_roadmaps(&state, &shelf, lang, doc_id.as_deref())?;
+        // Also what joined the map before the AI could be asked, or when it did not answer.
+        let new = doc_id.as_ref().map(|id| mindmap::read(&state.app_data).fresh(id)).unwrap_or_default();
         if doc_id.is_some() && new.is_empty() {
             return Ok(0);
         }
         let _usage = crate::usage::scope(doc_id.as_deref(), "mindmap");
         let about = |n: &mindmap::Node| shelf.distill(n).unwrap_or_default();
-        mindmap::connect(&state.app_data, &state.backend("guide")?, &new, about, lang, running.cancel())
+        let links = mindmap::connect(&state.app_data, &state.backend("guide")?, &new, about, lang, running.cancel())?;
+        if let Some(id) = &doc_id {
+            mindmap::edit(&state.app_data, |m| m.seen(id))?;
+        }
+        Ok(links)
     })
     .await
 }
@@ -1477,7 +1488,7 @@ pub fn start_translation(
                         if cancel.load(Ordering::Relaxed) {
                             return;
                         }
-                        let Some(batch) = queue.lock().unwrap_or_else(|e| e.into_inner()).next() else {
+                        let Some(batch) = queue.held().next() else {
                             return;
                         };
                         match translate::translate_batch_with_glossary(
@@ -1505,7 +1516,7 @@ pub fn start_translation(
                                 }
                             }
                             Err(e) => {
-                                first_error.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
+                                first_error.held().get_or_insert(e);
                                 cancel.store(true, Ordering::Relaxed);
                                 return;
                             }
@@ -2312,24 +2323,81 @@ pub async fn paper_pdf_align(
 pub async fn paper_pdf_areas(state: State<'_, Arc<AppState>>, doc_id: String) -> Result<tauri::ipc::Response, String> {
     let state = state.inner().clone();
     blocking(move || {
-        let library = &state.library;
-        let stamp = library.pdf_map_stamp(&doc_id).map(|s| format!("{}-{s}", crate::pdflow::AREAS));
-        if let Some(saved) = stamp.as_ref().and_then(|of| library.pdf_areas(&doc_id, of)) {
-            return Ok(tauri::ipc::Response::new(saved));
-        }
-        let bytes = zotero::resolve_pdf_bytes_for_doc(library, &state.zotero, &doc_id)?;
-        let found = std::panic::catch_unwind(move || {
-            let text = crate::pdfread::read(&bytes).ok()?;
-            Some(crate::pdflow::areas(text.pages, &text.outline))
-        });
-        let found = found.ok().flatten().ok_or("Couldn't read the text of this PDF")?;
-        let json = serde_json::to_string(&found).map_err(|e| e.to_string())?;
-        if let Some(of) = stamp {
-            library.set_pdf_areas(&doc_id, &of, &json);
-        }
-        Ok(tauri::ipc::Response::new(json))
+        let (library, store) = (&state.library, &state.zotero);
+        pdf_areas(library, &doc_id, || zotero::resolve_pdf_bytes_for_doc(library, store, &doc_id)).map(tauri::ipc::Response::new)
     })
     .await
+}
+
+/// What `paper_pdf_areas` answers: as it was kept, or found in the PDF and then kept.
+fn pdf_areas(library: &crate::library::Library, doc_id: &str, pdf: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<String, String> {
+    let stamp = library.pdf_map_stamp(doc_id).map(|s| format!("{}-{s}", crate::pdflow::AREAS));
+    if let Some(saved) = stamp.as_ref().and_then(|of| library.pdf_areas(doc_id, of)) {
+        return Ok(saved);
+    }
+    let bytes = pdf()?;
+    let found = std::panic::catch_unwind(move || {
+        let text = crate::pdfread::read(&bytes).ok()?;
+        Some(crate::pdflow::areas(text.pages, &text.outline))
+    });
+    let found = found.ok().flatten().ok_or("Couldn't read the text of this PDF")?;
+    let json = serde_json::to_string(&found).map_err(|e| e.to_string())?;
+    if let Some(of) = stamp {
+        library.set_pdf_areas(doc_id, &of, &json);
+    }
+    Ok(json)
+}
+
+/// Where "Figure 3" or "Table 4" is: the page, and the part of it whose caption begins so.
+fn float_named(areas: &serde_json::Value, label: &str) -> Option<(usize, [f64; 4])> {
+    let (kind, number) = label.split_once(' ')?;
+    let is = |caption: &str| {
+        let caption = caption.trim_start();
+        let Some(head) = caption.get(..3).filter(|h| h.eq_ignore_ascii_case(&kind[..3.min(kind.len())])) else { return false };
+        let rest = caption[head.len()..].trim_start_matches(|c: char| c.is_alphabetic() || c == '.').trim_start();
+        rest.strip_prefix(number).is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    areas.as_array()?.iter().find_map(|page| {
+        let float = page["floats"].as_array()?.iter().find(|f| f["caption"].as_str().is_some_and(is))?;
+        Some((page["pageIndex"].as_u64()? as usize, serde_json::from_value(float["rect"].clone()).ok()?))
+    })
+}
+
+/// A figure or table of a paper by its name, as its PDF prints it. Only from a PDF that is on this Mac: nothing is fetched to
+/// illustrate an answer.
+#[tauri::command]
+pub async fn paper_float(state: State<'_, Arc<AppState>>, doc_id: String, label: String, width: f64) -> Result<Option<String>, String> {
+    use base64::Engine;
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let state = state.inner().clone();
+    blocking(move || {
+        let _one = ONE.held();
+        let Some(bytes) = zotero::pdf_here(&state.library, &state.zotero, &doc_id).and_then(|p| std::fs::read(p).ok()) else { return Ok(None) };
+        let areas = pdf_areas(&state.library, &doc_id, || Ok(bytes.clone()))?;
+        let Some((page, rect)) = serde_json::from_str(&areas).ok().and_then(|a| float_named(&a, &label)) else { return Ok(None) };
+        let scale = (width / (rect[2] - rect[0]).max(1.)).clamp(0.4, 3.);
+        let jpeg = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.crop_at(page, rect, scale, false));
+        Ok(jpeg.map(|j| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(j))))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod float_tests {
+    #[test]
+    fn a_figure_is_found_by_its_name() {
+        let areas = serde_json::json!([
+            { "pageIndex": 0, "floats": [{ "caption": "Fig. 12: Later", "rect": [1., 2., 3., 4.] }] },
+            { "pageIndex": 4, "floats": [{ "caption": "TABLE 1 Results", "rect": [5., 6., 7., 8.] }, { "caption": "Figure 1. Overview", "rect": [9., 9., 10., 10.] }] },
+        ]);
+        let find = |l: &str| super::float_named(&areas, l).map(|(p, r)| (p, r[0]));
+        assert_eq!(find("Figure 1"), Some((4, 9.)));
+        assert_eq!(find("Figure 12"), Some((0, 1.)));
+        assert_eq!(find("Table 1"), Some((4, 5.)));
+        for none in ["Table 2", "Figure", "", "그림 1"] {
+            assert_eq!(find(none), None, "{none}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -2971,11 +3039,7 @@ pub async fn ai_chat_save(
     let state = state.inner().clone();
     blocking(move || {
         let path = state.app_data.join("ai_chat.json");
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, payload.as_bytes())
-            .map_err(|_| "Couldn't write AI chat history".to_string())?;
-        std::fs::rename(&tmp, &path)
-            .map_err(|_| "Couldn't save AI chat history".to_string())?;
+        crate::files::write_lasting(&path, payload.as_bytes()).map_err(|_| "Couldn't save AI chat history".to_string())?;
         Ok(())
     })
     .await
@@ -3277,6 +3341,33 @@ pub fn pieces_sort(app: tauri::AppHandle, state: State<'_, Arc<AppState>>, doc_i
 }
 
 /// Small pictures of parts of pages. None for a page that is shown turned.
+/// The first page of a paper, `width` pixels wide: how one knows it again. Drawn from the PDF that the app or Zotero
+/// (`attachment`) has on this Mac; nothing is fetched for it.
+#[tauri::command]
+pub async fn paper_page(state: State<'_, Arc<AppState>>, doc_id: String, attachment: Option<String>, width: f64) -> Result<Option<String>, String> {
+    use base64::Engine;
+    // One after another: a list asks for many at once, and the reader comes first.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let state = state.inner().clone();
+    blocking(move || {
+        let _one = ONE.held();
+        let path = zotero::pdf_here(&state.library, &state.zotero, &doc_id).or_else(|| zotero::find_local_pdf(&state.zotero.settings().local_dir, &attachment?));
+        let Some(bytes) = path.and_then(|p| std::fs::read(p).ok()) else { return Ok(None) };
+        let jpeg = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.page(0, width.clamp(60., 900.)));
+        Ok(jpeg.map(|j| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(j))))
+    })
+    .await
+}
+
+/// The first page of an arXiv paper that is not on this Mac, or null when there is no picture of it.
+#[tauri::command]
+pub async fn paper_front(app: tauri::AppHandle, arxiv_id: String) -> Result<Option<String>, String> {
+    use base64::Engine;
+    use tauri::Manager;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("fronts");
+    blocking(move || Ok(crate::fronts::front(&dir, &arxiv_id)?.map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))))).await
+}
+
 #[tauri::command]
 pub async fn piece_thumbs(state: State<'_, Arc<AppState>>, doc_id: String, spots: Vec<PageSpot>) -> Result<Vec<Option<String>>, String> {
     use base64::Engine;
@@ -3298,4 +3389,25 @@ pub async fn piece_thumbs(state: State<'_, Arc<AppState>>, doc_id: String, spots
 #[tauri::command]
 pub async fn piece_go_to(window: tauri::WebviewWindow, from: String) -> Result<(), String> {
     satellite::go_to(&window, &from)
+}
+
+#[cfg(test)]
+mod page_tests {
+    /// `PAPERS=<a papers folder> OUT=<a folder> cargo test --lib commands::page_tests::live_pages -- --exact --ignored --nocapture`:
+    /// writes the first page of every paper, and how long it took. Changes nothing in the papers folder.
+    #[test]
+    #[ignore = "reads a library"]
+    fn live_pages() {
+        let out = std::path::PathBuf::from(std::env::var("OUT").expect("OUT"));
+        for f in std::fs::read_dir(std::env::var("PAPERS").expect("PAPERS")).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().ends_with(".source.pdf")) {
+            let began = std::time::Instant::now();
+            let bytes = std::fs::read(f.path()).unwrap();
+            let jpeg = crate::pdfkit::Renderer::new(&bytes).and_then(|r| r.page(0, 560.));
+            let name = f.file_name().to_string_lossy().replace(".source.pdf", "");
+            println!("{name} {} kB {:?}", jpeg.as_ref().map_or(0, |j| j.len() / 1000), began.elapsed());
+            if let Some(j) = jpeg {
+                std::fs::write(out.join(format!("{name}.jpg")), j).unwrap();
+            }
+        }
+    }
 }

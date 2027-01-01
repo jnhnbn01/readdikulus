@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1
+- **Papers You Can See**: every list shows the real first page of each paper: the library, the Mind Map, Hot Papers, arXiv, AI Survey and Roadmap. What you read last lies open at the top of the library. Pages of papers you don't have yet come from alphaXiv, which is asked for them by arXiv number.
+- **Shown, Not Only Told**: when an answer, a Distill comment, a note or an Auto Highlight names a figure or a table, it stands right below. In Code, each link has the paper's equation above and the lines that carry it out below.
+- **A New Look**: a neutral frame, so that the color on the screen comes from the papers and from your marks. In AI, your question is the heading and the answer the text under it. Lists, empty pages, errors, menus and dialogs look the same everywhere, tabs are all of one width, and there are fewer words to read.
+- **Distill Keeps Every Word**: what you write is kept at every key, so nothing is lost when the app closes or a save fails. The same paper in two windows stays one text.
+- **Mind Map, Steadier and Faster**: link to any paper from the list, also one that is not on screen. A paper you took off comes back when you make a Roadmap or a Distill of it. Papers the AI could not be asked about are asked about next time.
+- **Clean Titles and Abstracts**: formulas are written out (π0.5, VGGT-Ω), and the authors' thanks are gone from the end of titles.
+- **Safer Saving**: every file is written whole or not at all, a file that cannot be read is put aside instead of written over, and one error no longer keeps the next changes from being saved.
+- **Fixed**: bold text that ends in a link, the card for prompts in AI Survey, the map that jumped while you were searching, the Roadmap that stayed empty for a moment when made again, the update card that covered the status bar, and the dock that turned grey over a white paper in dark mode.
+
 ## 1.6.0
 - **Distill**: a new tab beside the paper for what you will still need of it in some years, in your own words. The AI writes its own first and keeps it hidden. Stuck? Ask for a hint. When you are done, it holds your text against the paper: what to look at again, what is missing, and what only you saw. Your text is the one that stays.
 - **Mind Map**: one map of your papers, at the left edge. The paper you pick stands in the middle and those it is linked to spread to both sides. Every Roadmap you make joins it, and the AI links it to what was there. Distilled papers lie open and solid lines join them. Papers you have stand in a box; those you have never opened are a name only. Draw links of your own, with a line on why. A Roadmap made anew changes only what the old one brought.

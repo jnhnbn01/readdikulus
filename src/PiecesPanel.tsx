@@ -1,3 +1,4 @@
+import { Blank } from './Blank'
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Lang, type ListedPiece, api, errorText } from './api'
@@ -134,7 +135,7 @@ export function PiecesPanel({ docId, lang, onGoTo }: { docId: string; lang: Lang
       )}
       {error && <div className="ol-empty">{error}</div>}
       <div className={`ol-list${drag ? ' dragging' : ''}`} ref={rows}>
-        {list.length === 0 && <div className="ol-empty">{t('Figures, tables, equations, page areas and cited papers you hold over this paper are listed here. A closed one stays in the list.')}</div>}
+        {list.length === 0 && <Blank icon="float" title={t('What you hold over the paper stays here')} />}
         {list.map((x, i) => {
           const seen = looks.get(lookKey(docId, x))
           const from = placeOf(x, seen)

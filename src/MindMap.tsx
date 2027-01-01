@@ -1,3 +1,4 @@
+import { FirstPage } from './FirstPage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, type Lang, type MapChange, type MapLink, type MapNode, type MapTaken, type ZoteroItem } from './api'
 import { Glyph } from './Glyph'
@@ -15,7 +16,6 @@ export async function growMap(docId: string, lang: Lang) {
 }
 
 const plain = (md: string) => md.replace(/^#+\s*|^\s*[-*>]\s+/gm, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim()
-const same = (a: MapLink, b: MapLink) => (a.a === b.a && a.b === b.b) || (a.a === b.b && a.b === b.a)
 const letters = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const bare = (arxiv: string) => arxiv.toLowerCase().replace(/v\d+$/, '')
 type View = { x: number; y: number; k: number }
@@ -50,7 +50,6 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
   const [removed, setRemoved] = useState<MapTaken | null>(null)
   const stage = useRef<HTMLDivElement>(null)
 
-  const change = useCallback((c: MapChange) => void api.mindmapChange(c).catch(e => setError(errorText(e))), [])
   const load = useCallback(async () => {
     try {
       setMap(await api.mindmapGet(lang))
@@ -58,6 +57,15 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
       setError(errorText(e))
     }
   }, [lang])
+  /** What changed is shown as it was saved, also when it could not be. */
+  const change = async (c: MapChange) => {
+    try {
+      await api.mindmapChange(c)
+    } catch (e) {
+      setError(errorText(e))
+    }
+    await load()
+  }
   useEffect(() => {
     void load()
     const again = () => void load()
@@ -70,7 +78,7 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
   const mine = useMemo(() => {
     const [titles, ids] = [new Map<string, ZoteroItem>(), new Map<string, ZoteroItem>()]
     for (const it of zoteroItems) {
-      titles.set(letters(it.title), it)
+      if (letters(it.title)) titles.set(letters(it.title), it)
       if (it.arxivId) ids.set(bare(it.arxivId), it)
     }
     return new Map(map?.nodes.flatMap(n => {
@@ -86,11 +94,15 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
   }, [map])
   // To choose from: what was distilled, then what a roadmap was made of; with words, every paper that has them.
   const q = query.trim().toLowerCase()
-  const choice = useMemo(() => {
-    const all = map?.nodes.filter(n => (q ? `${n.title} ${n.distill ?? ''}`.toLowerCase().includes(q) : n.distill || n.seed || !degree.has(n.id))) ?? []
-    return all.sort((a, b) => Number(!!b.distill) - Number(!!a.distill) || Number(b.seed) - Number(a.seed) || (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)).slice(0, 60)
-  }, [map, q, degree])
-  const at = (middle && byId.get(middle)) || (q ? undefined : choice[0]) || map?.nodes[0]
+  const ranked = useMemo(
+    () => [...(map?.nodes ?? [])].sort((a, b) => Number(!!b.distill) - Number(!!a.distill) || Number(b.seed) - Number(a.seed) || (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)),
+    [map, degree]
+  )
+  const choice = useMemo(
+    () => ranked.filter(n => (q ? `${n.title} ${n.distill ?? ''}`.toLowerCase().includes(q) : n.distill || n.seed || !degree.has(n.id))).slice(0, 60),
+    [ranked, q, degree]
+  )
+  const at = (middle && byId.get(middle)) || ranked[0]
   const placed = useMemo(() => (map && at ? layTree(map.nodes, map.links, at.id, known) : []), [map, at, known])
 
   /** The paper in the middle of the window, and as much around it as fits while it can still be read. */
@@ -152,8 +164,13 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
     localStorage.setItem(MIDDLE_KEY, id)
   }
   const pick = (id: string) => {
-    if (linking && !linking.to && id !== linking.from) return setLinking({ ...linking, to: id })
+    if (linking && !linking.to && id !== linking.from) {
+      setListed(false)
+      setQuery('')
+      return setLinking({ ...linking, to: id })
+    }
     setLinking(null)
+    setListed(false)
     if (id === at?.id) setCard(c => !c)
     else goTo(id)
   }
@@ -182,14 +199,12 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
 
   const addLink = () => {
     if (!linking?.to) return
-    const link: MapLink = { a: linking.from, b: linking.to, why: linking.why.trim(), by: 'reader' }
-    change({ do: 'link', a: link.a, b: link.b, why: link.why })
-    setMap(m => m && { ...m, links: [...m.links.filter(l => !same(l, link)), link] })
+    const link = { a: linking.from, b: linking.to, why: linking.why.trim() }
+    void change({ do: 'link', a: link.a, b: link.b, why: link.why })
     setLinking(null)
   }
   const unlink = (link: MapLink) => {
-    change({ do: 'unlink', a: link.a, b: link.b })
-    setMap(m => m && { ...m, links: m.links.filter(l => !same(l, link)) })
+    void change({ do: 'unlink', a: link.a, b: link.b })
   }
   const remove = async (node: MapNode) => {
     setCard(false)
@@ -255,8 +270,11 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
                 title={n.title}
                 onClick={() => pick(n.id)}
               >
-                <b><Note text={n.title} /></b>
-                {n.distill && <span>{plain(n.distill).slice(0, 200)}</span>}
+                {(p.depth === 0 || known(n)) && n.docId && <FirstPage docId={n.docId} />}
+                <div>
+                  <b><Note text={n.title} /></b>
+                  {n.distill && <p>{plain(n.distill).slice(0, 200)}</p>}
+                </div>
                 {p.more > 0 && <i>{p.more}</i>}
               </button>
             ))}
@@ -278,7 +296,7 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
             }}
             placeholder={t('Find in the mind map')}
             aria-label={t('Find in the mind map')}
-            onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && choice[0] && goTo(choice[0].id)}
+            onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && choice[0] && pick(choice[0].id)}
           />
         </label>
         <button type="button" className="ico" onClick={() => fit(placed)} title={t('Back to the middle')} aria-label={t('Back to the middle')}><Glyph name="fit" /></button>
@@ -293,7 +311,7 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
         <ul className="mm-choice">
           {choice.map(n => (
             <li key={n.id}>
-              <button type="button" className={`${n.distill ? 'distilled' : ''}${known(n) ? '' : ' unseen'}${n.id === at?.id ? ' on' : ''}`} onClick={() => goTo(n.id)}>{n.title}</button>
+              <button type="button" className={`${n.distill ? 'distilled' : ''}${known(n) ? '' : ' unseen'}${n.id === at?.id ? ' on' : ''}`} onClick={() => pick(n.id)}><span>{n.title}</span></button>
             </li>
           ))}
         </ul>
@@ -322,6 +340,7 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
 
       {node && (
         <aside className="mm-card" aria-label={node.title}>
+          {node.docId && <FirstPage key={node.docId} docId={node.docId} large />}
           <header>
             <h2><Note text={node.title} /></h2>
             <button type="button" className="ann-card-icon-btn" onClick={() => setCard(false)} title={t('Close')} aria-label={t('Close')}><Glyph name="close" size={13} /></button>
@@ -351,8 +370,10 @@ export function MindMapView({ lang, zoteroItems, onOpen, onOpenZotero, onFind, o
                     other && (
                       <li key={other.id}>
                         <button type="button" className="mm-other" onClick={() => goTo(other.id)}>
-                          <b><Note text={other.title} /></b>
-                          {l.why && <span>{l.why}</span>}
+                          <div>
+                            <b><Note text={other.title} /></b>
+                            {l.why && <span>{l.why}</span>}
+                          </div>
                         </button>
                         <button type="button" className="ann-card-icon-btn" onClick={() => unlink(l)} title={t('Remove the link')} aria-label={t('Remove the link')}><Glyph name="close" size={12} /></button>
                       </li>

@@ -3,6 +3,7 @@
 //! their paper is the one shown: they are remembered with it, and stand where they were when it is shown again.
 //! One that is closed is folded: it stays in the paper's list of popups until it is taken off there.
 
+use crate::files::Held;
 use crate::library::Library;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -60,7 +61,7 @@ impl Kept {
 fn new_id() -> u64 {
     static LAST: Mutex<u64> = Mutex::new(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_millis() as u64);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let mut last = LAST.held();
     *last = now.max(*last + 1);
     *last
 }
@@ -76,7 +77,7 @@ struct Windows {
 
 static WINDOWS: Mutex<Option<Windows>> = Mutex::new(None);
 fn with<T>(f: impl FnOnce(&mut Windows) -> T) -> T {
-    f(WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default())
+    f(WINDOWS.held().get_or_insert_default())
 }
 /// Tabs can be switched faster than windows open and close.
 static TURN: Mutex<()> = Mutex::new(());
@@ -275,7 +276,7 @@ fn label_of(doc_id: &str, is: impl Fn(&Kept) -> bool) -> Option<String> {
 /// Opens a piece of `doc_id`; one that is there already comes to the front, and a folded one is used again.
 /// `at`: where, within `owner`.
 pub fn open_piece(owner: &WebviewWindow, library: &Library, doc_id: &str, piece: Value, at: Place) -> Result<(), String> {
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURN.held();
     let doc_id = &library.current_id(doc_id);
     wake(owner.app_handle(), library, owner.label(), doc_id);
     let place = (|| {
@@ -390,7 +391,7 @@ pub enum To {
 
 /// Changes popups of a paper that `owner` shows.
 pub fn change_listed(owner: &WebviewWindow, library: &Library, doc_id: &str, ids: &[u64], to: To) -> Result<(), String> {
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURN.held();
     let app = owner.app_handle();
     let doc_id = &library.current_id(doc_id);
     read_kept(library, doc_id);
@@ -422,7 +423,7 @@ pub fn change_listed(owner: &WebviewWindow, library: &Library, doc_id: &str, ids
 
 /// `open`: the papers `owner` has in its tabs now; `shown`: those on screen.
 pub fn keep(app: &tauri::AppHandle, library: &Library, owner: &str, open: &[String], shown: &[String]) {
-    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURN.held();
     // The tabs may not have heard yet that a paper goes on under another ID.
     let now = |ids: &[String]| -> Vec<String> { ids.iter().map(|id| library.current_id(id)).collect() };
     let (open, shown) = (now(open), now(shown));

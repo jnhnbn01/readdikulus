@@ -1,10 +1,10 @@
 /*
  * Design tokens — the only place colours, type sizes, radii and shadows are defined.
  *
- * The idea: a quiet reading room. All chrome (top bar, rail, sidebar, status bar) shares one ground;
- * the work sits on it as a single sheet of paper. Ink is for actions, cobalt only for selection and
- * links, and the serif for what is read — titles, original text, and the names and notes in the sidebar.
- * Tags, counts, small headings and buttons stay in the sans.
+ * The idea: an instrument for reading research. Chrome is neutral and exact, so that the only colour on the screen comes from
+ * the papers — their figures, and what the reader marked. Indigo is for what is chosen and leads on. Where an AI is at work
+ * a light passes along the edge; it never fills a surface. Numbers and identifiers are set in the mono.
+ * The serif is for the text of a paper alone.
  */
 
 /* Type: six sizes, three weights (400 / 500 / 600), times the size chosen in Settings: --ui-font for
@@ -28,21 +28,21 @@
 
 :root {
   --sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Segoe UI', 'Malgun Gothic', 'Yu Gothic UI', 'Microsoft YaHei UI', sans-serif;
-  --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Nanum Myeongjo', 'Hiragino Mincho ProN', 'Songti SC', AppleMyungjo, serif;
+  --serif: ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, 'Hiragino Mincho ProN', 'Songti SC', 'Apple SD Gothic Neo', serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
   --en-size: 15.5px;
   --tr-size: 15px;
 
   /* Shape: controls, cards, floating surfaces. Anything rounder is a full pill. */
-  --r-1: 6px;
-  --r-2: 8px;
-  --r-3: 12px;
+  --r-1: 7px;
+  --r-2: 9px;
+  --r-3: 14px;
 
   --ease-out: cubic-bezier(.22, .8, .24, 1);
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 
   /* Derived, so they follow whichever palette is active. */
-  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
   --hover: color-mix(in srgb, var(--text) 5.5%, transparent);
   --press: color-mix(in srgb, var(--text) 9%, transparent);
 }
@@ -54,74 +54,77 @@
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell,
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane:not(.is-pdf),
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .edge-toc {
-  --ground: #e9ebef;
+  --ground: #f1f1f3;
   --bg: #ffffff;
   --paper: #ffffff;
-  --side: #f5f6f8;
-  --text: #15171c;
-  --text-2: #434852;
-  --text-3: #5d636f;
-  --muted: #6b717d;
-  --placeholder: #9096a1;
-  --en: #23262d;
-  --tr: #2b2f37;
-  --ink: #15171c;
+  --side: #f8f8f9;
+  --text: #0c0c0e;
+  --text-2: #3b3b42;
+  --text-3: #56565f;
+  --muted: #64646d;
+  --placeholder: #8a8a94;
+  --en: #22242f;
+  --tr: #292b38;
+  --ink: #0c0c0e;
   --on-ink: #ffffff;
-  --accent: #1d4fd7;
-  --brand: #1d4fd7;
-  --ok: #1a7f52;
-  --warn: #9a5b00;
-  --danger: #c2362b;
+  /* What a page lies on. */
+  --desk: #ececef;
+  --accent: #3b49df;
+  --brand: #3b49df;
+  --ok: #17794f;
+  --warn: #92590a;
+  --danger: #c0353a;
   --update: var(--accent);
   --og: #0a74d6;
   --og-card: #0a66c2;
-  --line: rgba(21, 28, 45, .085);
-  --line-2: rgba(21, 28, 45, .15);
-  --rule: rgba(21, 28, 45, .24);
-  --thumb: rgba(21, 28, 45, .18);
+  --line: rgba(12, 12, 20, .075);
+  --line-2: rgba(12, 12, 20, .14);
+  --rule: rgba(12, 12, 20, .22);
+  --thumb: rgba(12, 12, 20, .18);
   --hl: #fff0a8;
-  --pending: #eff1f4;
+  --pending: #f1f1f3;
   --figure-bg: transparent;
   /* Light falls from above: a hairline, a contact shadow, and a wide soft one for what floats. */
-  --shadow-1: 0 0 0 .5px rgba(21, 28, 45, .08), 0 1px 1px rgba(21, 28, 45, .04), 0 1px 3px rgba(21, 28, 45, .07);
-  --shadow: 0 0 0 .5px rgba(21, 28, 45, .08), 0 1px 2px rgba(21, 28, 45, .05), 0 6px 14px -4px rgba(21, 28, 45, .08), 0 18px 40px -12px rgba(21, 28, 45, .2);
-  --shadow-modal: 0 0 0 .5px rgba(21, 28, 45, .08), 0 8px 24px -8px rgba(21, 28, 45, .12), 0 40px 96px -24px rgba(21, 28, 45, .4);
+  --shadow-1: 0 0 0 .5px rgba(10, 10, 20, .09), 0 1px 2px rgba(10, 10, 20, .06);
+  --shadow: 0 0 0 .5px rgba(10, 10, 20, .1), 0 2px 4px rgba(10, 10, 20, .04), 0 12px 32px -8px rgba(10, 10, 20, .18);
+  --shadow-modal: 0 0 0 .5px rgba(10, 10, 20, .1), 0 32px 80px -20px rgba(10, 10, 20, .42);
   --scrim: rgba(32, 37, 50, .28);
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --ground: #0e0f12;
-  --bg: #17181c;
-  --paper: #202227;
-  --side: #1b1d21;
-  --text: #eceef2;
-  --text-2: #bcc1ca;
-  --text-3: #a0a6b1;
-  --muted: #9097a3;
-  --placeholder: #747b87;
-  --en: #dcdfe5;
-  --tr: #dfe2e8;
-  --ink: #eceef2;
-  --on-ink: #15171c;
-  --accent: #86a8ff;
-  --brand: #86a8ff;
-  --ok: #63c796;
-  --warn: #e3b15c;
-  --danger: #f0897d;
-  --og: #5aaeff;
+  --ground: #08080a;
+  --bg: #101013;
+  --paper: #1a1a1f;
+  --side: #151519;
+  --text: #f3f3f5;
+  --text-2: #c5c5cc;
+  --text-3: #a2a2ac;
+  --muted: #8f8f9a;
+  --placeholder: #6f6f7a;
+  --en: #dcdee9;
+  --tr: #dfe1ec;
+  --ink: #f3f3f5;
+  --on-ink: #0c0c0e;
+  --desk: #0c0c0f;
+  --accent: #98a4ff;
+  --brand: #98a4ff;
+  --ok: #67cb9b;
+  --warn: #e5b661;
+  --danger: #f28b85;
+  --og: #6fb4ff;
   --og-card: #0a66c2;
-  --line: rgba(226, 233, 250, .085);
-  --line-2: rgba(226, 233, 250, .15);
-  --rule: rgba(226, 233, 250, .24);
-  --thumb: rgba(226, 233, 250, .2);
+  --line: rgba(255, 255, 255, .075);
+  --line-2: rgba(255, 255, 255, .14);
+  --rule: rgba(255, 255, 255, .22);
+  --thumb: rgba(255, 255, 255, .2);
   --hl: #4b4018;
-  --pending: rgba(226, 233, 250, .07);
+  --pending: rgba(255, 255, 255, .06);
   /* Paper figures are drawn for white pages; give them one so dark lines stay visible. */
   --figure-bg: #eceef1;
-  --shadow-1: 0 0 0 .5px rgba(226, 233, 250, .12), 0 1px 2px rgba(0, 0, 0, .35);
-  --shadow: 0 0 0 .5px rgba(226, 233, 250, .13), inset 0 .5px 0 rgba(226, 233, 250, .07), 0 4px 12px -2px rgba(0, 0, 0, .4), 0 20px 44px -10px rgba(0, 0, 0, .65);
-  --shadow-modal: 0 0 0 .5px rgba(226, 233, 250, .14), 0 32px 80px -16px rgba(0, 0, 0, .8);
+  --shadow-1: 0 0 0 .5px rgba(255, 255, 255, .13), 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow: 0 0 0 .5px rgba(255, 255, 255, .15), inset 0 .5px 0 rgba(255, 255, 255, .08), 0 16px 40px -10px rgba(0, 0, 0, .7);
+  --shadow-modal: 0 0 0 .5px rgba(255, 255, 255, .16), 0 32px 80px -16px rgba(0, 0, 0, .82);
   --scrim: rgba(0, 0, 0, .55);
   color-scheme: dark;
 }

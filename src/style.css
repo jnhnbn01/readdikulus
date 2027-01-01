@@ -382,16 +382,18 @@ table.img-grid-table td.has-img { padding: 4px; }
 
 /* Update confirmation and the "Updated to" card shown once after an update. */
 .patch-notes {
-  position: fixed; right: 18px; bottom: 18px; z-index: 70; width: min(340px, calc(100vw - 36px)); padding: 12px 14px 14px;
-  border: 1px solid var(--line); border-radius: var(--r-3); background: var(--bg); box-shadow: var(--shadow); overflow: hidden;
+  position: fixed; right: 18px; bottom: 42px; z-index: 70; width: min(300px, calc(100vw - 36px)); padding: 14px 16px 16px;
+  border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); overflow: hidden;
   animation: patch-in .32s cubic-bezier(.2, .7, .2, 1);
 }
 .patch-notes.leaving { animation: patch-out .22s ease-in forwards; }
-.patch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.patch-head b { font-size: var(--fs-3); font-weight: 600; color: var(--text); }
-.patch-notes ul { margin: 0; padding: 0 0 0 16px; max-height: 40vh; overflow-y: auto; font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); }
-.patch-notes li + li { margin-top: 4px; }
-.patch-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); opacity: .55; transform-origin: left; animation: patch-timer linear forwards; }
+.patch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.patch-head b { font-size: var(--fs-3); font-weight: 650; letter-spacing: -.01em; color: var(--text); }
+.patch-notes ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; list-style: none; font-size: var(--fs-2); line-height: 1.5; color: var(--muted); }
+.patch-notes li { position: relative; padding-left: 13px; white-space: pre-line; }
+.patch-notes li::before { content: ''; position: absolute; left: 0; top: .5em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.patch-notes li strong { font-weight: 560; color: var(--text); }
+.patch-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; animation: patch-timer linear forwards; }
 .update-card p { margin: 0 0 10px; font-size: var(--fs-3); line-height: 1.5; color: var(--text-2); }
 .update-card-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @keyframes patch-in { from { opacity: 0; transform: translateY(12px); } }
@@ -1519,8 +1521,8 @@ table.img-grid-table td.has-img { padding: 4px; }
 .prompt-spin-dot {
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: prompt-spin .75s linear infinite;
 }
@@ -2133,16 +2135,6 @@ table.img-grid-table td.has-img { padding: 4px; }
 /* ==========================================================================
    Persistent AI Survey Saved Roadmaps & Chat Cards (v1.5.3)
    ========================================================================== */
-.ai-saved-rm-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ai-saved-rm-chip small {
-  font-size: var(--fs-1);
-  color: var(--muted);
-  flex-shrink: 0;
-}
 
 /* ==========================================================================
    Hot Papers Workspace (alphaXiv + Hugging Face Daily Papers)

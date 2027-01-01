@@ -5,6 +5,7 @@
 //! when the first one did arrive and only its reply got lost, the second is refused as [`PushError::AlreadySent`], and
 //! whoever asked compares what is there with what was sent.
 
+use crate::files::Held;
 use reqwest::blocking::{Client, RequestBuilder, Response};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -125,7 +126,7 @@ struct Slot;
 static ON_THE_WAY: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 impl Slot {
     fn take() -> Self {
-        let mut n = ON_THE_WAY.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut n = ON_THE_WAY.0.held();
         while *n >= AT_ONCE {
             n = ON_THE_WAY.1.wait(n).unwrap_or_else(|e| e.into_inner());
         }
@@ -135,7 +136,7 @@ impl Slot {
 }
 impl Drop for Slot {
     fn drop(&mut self) {
-        *ON_THE_WAY.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        *ON_THE_WAY.0.held() -= 1;
         ON_THE_WAY.1.notify_one();
     }
 }
@@ -172,7 +173,7 @@ impl Api {
     }
 
     fn wait_turn(&self) -> Result<(), PushError> {
-        let until = pauses().lock().unwrap_or_else(|e| e.into_inner()).get(&self.root).copied();
+        let until = pauses().held().get(&self.root).copied();
         let Some(left) = until.and_then(|t| t.checked_duration_since(Instant::now())) else { return Ok(()) };
         if left > PATIENCE {
             return Err(PushError::Stop(zotero_error(429, "")));
@@ -183,7 +184,7 @@ impl Api {
 
     fn pause(&self, time: Duration) {
         let until = Instant::now() + time.min(Duration::from_secs(600));
-        let mut all = pauses().lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = pauses().held();
         let now = all.entry(self.root.clone()).or_insert(until);
         *now = (*now).max(until);
     }

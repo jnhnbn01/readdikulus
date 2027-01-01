@@ -40,6 +40,8 @@ function aid<T, A extends unknown[]>(name: string, get: (docId: string, lang: La
     emit()
   }
   let seq = 0
+  /** What is being made, for those who ask for it again meanwhile. */
+  const running = new Map<string, Promise<void>>()
   return {
     use: (docId: string, lang: Lang) => useSyncExternalStore(subscribe, () => now(id(docId, lang))),
     now: (docId: string, lang: Lang) => now(id(docId, lang)),
@@ -56,17 +58,21 @@ function aid<T, A extends unknown[]>(name: string, get: (docId: string, lang: La
     },
     async make(docId: string, lang: Lang, ...args: A) {
       const key = id(docId, lang)
-      if (now(key).making) return
+      if (now(key).making) return running.get(key)
       const request = `${name}-${Date.now().toString(36)}-${++seq}`
       const mine = () => now(key).making === request
       patch(key, { making: request, step: '', error: null })
-      try {
-        const data = await ask(docId, lang, request, step => mine() && patch(key, { step }), ...args)
-        if (mine()) patch(key, { data, loaded: true, making: null, at: null })
-      } catch (e) {
-        // Stopped by the reader: nothing went wrong.
-        if (mine()) patch(key, { making: null, error: errorText(e) })
-      }
+      const run = (async () => {
+        try {
+          const data = await ask(docId, lang, request, step => mine() && patch(key, { step }), ...args)
+          if (mine()) patch(key, { data, loaded: true, making: null, at: null })
+        } catch (e) {
+          // Stopped by the reader: nothing went wrong.
+          if (mine()) patch(key, { making: null, error: errorText(e) })
+        }
+      })()
+      running.set(key, run)
+      await run
     },
     stop(docId: string, lang: Lang) {
       const request = now(id(docId, lang)).making

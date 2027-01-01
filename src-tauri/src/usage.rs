@@ -5,6 +5,7 @@
 //! Commands tag the calls they make with [`scope`]; every backend call is measured once, at the
 //! backend that actually answered (a backup chain is not counted twice).
 
+use crate::files::Held;
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -83,7 +84,7 @@ fn store() -> &'static Mutex<Store> {
 }
 
 fn lock() -> std::sync::MutexGuard<'static, Store> {
-    store().lock().unwrap_or_else(|e| e.into_inner())
+    store().held()
 }
 
 /// Loads the ledger kept in the app data folder.
@@ -182,10 +183,7 @@ fn record(e: Entry) {
     }
     if let Some(path) = s.path.clone() {
         if let Ok(bytes) = serde_json::to_vec(&s.ledger) {
-            let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
-            }
+            let _ = crate::files::write_whole(&path, &bytes);
         }
     }
 }

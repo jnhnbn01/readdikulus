@@ -1,4 +1,5 @@
-// What the reader distilled of each paper: read once, kept here while it is written, and saved as they write.
+// What the reader distilled of each paper: read once, kept here while it is written, and saved as they write. What is not on
+// disk yet is kept as a draft at every key, so that it survives the app being closed or stopped.
 import { useSyncExternalStore } from 'react'
 import { distilled } from './aids'
 import { api, errorText, type Distill, type Lang } from './api'
@@ -8,14 +9,17 @@ export type DistillState = {
   loaded: boolean
   /** Written and not on disk yet. */
   dirty: boolean
+  /** It could not be saved; it is tried again. */
+  failed: boolean
   /** The comparison being made, for stopping it. */
   comparing: string | null
   error: string | null
 }
-const NONE: DistillState = { distill: { title: '', text: '', updatedAt: 0, compared: '', comments: [], hints: 0 }, loaded: false, dirty: false, comparing: null, error: null }
+const NONE: DistillState = { distill: { title: '', text: '', updatedAt: 0, compared: '', comments: [], hints: 0 }, loaded: false, dirty: false, failed: false, comparing: null, error: null }
 
 const states = new Map<string, DistillState>()
 const timers = new Map<string, number>()
+const saving = new Map<string, Promise<void>>()
 const listeners = new Set<() => void>()
 const subscribe = (f: () => void) => {
   listeners.add(f)
@@ -28,34 +32,85 @@ const patch = (docId: string, p: Partial<DistillState>) => {
 }
 export const useDistill = (docId: string) => useSyncExternalStore(subscribe, () => now(docId))
 
-/** Reads what is saved, unless something written here is newer. */
+const DRAFT = 'readdikulus.distillDraft.'
+const draft = {
+  keep(docId: string, d: Distill) {
+    try {
+      localStorage.setItem(DRAFT + docId, JSON.stringify(d))
+    } catch {
+      /* No room: the save that follows is what counts. */
+    }
+  },
+  read(docId: string): Distill | null {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT + docId) ?? 'null') as Distill | null
+      return d && typeof d.text === 'string' && Array.isArray(d.comments) ? d : null
+    } catch {
+      return null
+    }
+  },
+  drop: (docId: string) => localStorage.removeItem(DRAFT + docId),
+}
+/** Another window saved the Distill of a paper. */
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('readdikulus.distill') : null
+channel?.addEventListener('message', e => now(String(e.data)).loaded && void loadDistill(String(e.data)))
+
+/** Reads what is saved, unless something written here is newer. What an earlier run could not save any more is saved now. */
 export async function loadDistill(docId: string) {
   try {
     const distill = await api.distillGet(docId)
-    if (!now(docId).dirty && !now(docId).comparing) patch(docId, { distill, loaded: true, error: null })
+    if (now(docId).dirty || now(docId).comparing) return
+    const left = draft.read(docId)
+    if (left && left.updatedAt >= distill.updatedAt && JSON.stringify({ ...left, title: '' }) !== JSON.stringify({ ...distill, title: '' })) {
+      patch(docId, { loaded: true, error: null })
+      change(docId, left)
+    } else {
+      if (left) draft.drop(docId)
+      patch(docId, { distill, loaded: true, error: null })
+    }
   } catch (e) {
     if (!now(docId).loaded) patch(docId, { error: errorText(e) })
   }
 }
+/** Saves what earlier runs left of papers that may not be opened for long. */
+export function recoverDistills() {
+  for (const key of Object.keys(localStorage)) if (key.startsWith(DRAFT)) void loadDistill(key.slice(DRAFT.length))
+}
 
-export async function saveDistill(docId: string) {
+/** One save at a time, so that an older text never arrives after a newer one. */
+export async function saveDistill(docId: string): Promise<void> {
   window.clearTimeout(timers.get(docId))
+  while (saving.has(docId)) await saving.get(docId)
   const { distill, dirty } = now(docId)
   if (!dirty) return
-  try {
-    await api.distillSave(docId, distill)
-    // What was written meanwhile is still to be saved.
-    if (now(docId).distill === distill) patch(docId, { dirty: false, error: null })
-  } catch (e) {
-    patch(docId, { error: errorText(e) })
-  }
+  const run = api.distillSave(docId, distill).then(
+    () => {
+      channel?.postMessage(docId)
+      // What was written meanwhile is still to be saved.
+      if (now(docId).distill !== distill) return patch(docId, { failed: false, error: null })
+      draft.drop(docId)
+      patch(docId, { dirty: false, failed: false, error: null })
+    },
+    e => {
+      patch(docId, { failed: true, error: errorText(e) })
+      timers.set(docId, window.setTimeout(() => void saveDistill(docId), 5000))
+    }
+  )
+  saving.set(docId, run)
+  await run
+  saving.delete(docId)
 }
 export function change(docId: string, p: Partial<Distill>) {
-  patch(docId, { distill: { ...now(docId).distill, ...p }, dirty: true })
+  const distill = { ...now(docId).distill, ...p }
+  patch(docId, { distill, dirty: true })
+  draft.keep(docId, distill)
   window.clearTimeout(timers.get(docId))
   timers.set(docId, window.setTimeout(() => void saveDistill(docId), 500))
 }
-window.addEventListener('pagehide', () => states.forEach((_, id) => void saveDistill(id)))
+const saveAll = () => states.forEach((s, id) => s.dirty && void saveDistill(id))
+window.addEventListener('blur', saveAll)
+window.addEventListener('pagehide', saveAll)
+document.addEventListener('visibilitychange', () => document.hidden && saveAll())
 
 let seq = 0
 /** Holds the text against the paper and the AI's own, which is written first if it is not there yet. */
@@ -65,6 +120,7 @@ export async function compare(docId: string, lang: Lang) {
   const mine = () => now(docId).comparing === request
   patch(docId, { comparing: request, error: null })
   if (!distilled.now(docId, lang).data) {
+    // Being written already, or from now on: either way it is waited for.
     await distilled.make(docId, lang)
     if (!mine()) return
     if (!distilled.now(docId, lang).data) return patch(docId, { comparing: null })

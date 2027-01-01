@@ -1,6 +1,8 @@
+import { namedIn, Shown } from './Shown'
+import { Blank } from './Blank'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, errorText, type PaperNote } from './api'
+import { api, errorText, type PaperNote, type Doc } from './api'
 import { APPEARANCE, setAppearance, useAppearance } from './appearance'
 import { Glyph } from './Glyph'
 import { t, tError, useT } from './i18n'
@@ -132,6 +134,7 @@ const stateName = (s: PaperNote['syncState']) => (s === 'synced' ? t('Synced wit
 /** The notes on the paper: Markdown, kept as child notes in Zotero. */
 export function NotesPanel({
   docId,
+  doc,
   docTitle,
   notes,
   error,
@@ -147,6 +150,8 @@ export function NotesPanel({
   alone,
 }: {
   docId: string
+  /** The paper, to show the figure or table a note is about. */
+  doc?: Doc
   docTitle: string
   notes: PaperNote[]
   error: string | null
@@ -413,6 +418,7 @@ export function NotesPanel({
             <article key={n.id} className={`note-card${away ? ' away' : ''}`} data-note={n.id} onClick={() => void show(n)}>
               <button type="button" className="note-card-title">{title || t('Empty note')}</button>
               {rest && <p className="note-card-rest">{rest}</p>}
+              <Shown doc={doc} labels={namedIn(n.markdown, 1)} />
               <div className="note-card-head">
                 <span
                   className={`ann-state ${n.problem ? 'problem' : n.syncState}`}
@@ -448,7 +454,7 @@ export function NotesPanel({
             </article>
           )
         })}
-        {notes.length === 0 && <div className="ann-empty">{t('No notes yet. Write one here, and it is kept with the paper in Zotero.')}</div>}
+        {notes.length === 0 && <Blank icon="file" title={t('No notes yet')}><button type="button" className="ui-btn primary" onClick={() => void show(null)}>{t('New note')}</button></Blank>}
       </div>
     </section>
   )

@@ -1,3 +1,4 @@
+import { Blank } from './Blank'
 import { Suspense } from 'react'
 import { CloseIcon } from './Icons'
 import { Reader } from './Reader'
@@ -293,7 +294,7 @@ export function SplitStage({
               onRetryUnit={secondary.status?.running ? undefined : secondary.retryUnit}
             />
           ) : (
-            <div className="split-empty-state muted">{t('Select a paper above to read side by side.')}</div>
+            <Blank icon="columns" title={t('Select a paper above to read side by side.')} />
           )}
         </div>
       </div>

@@ -6,6 +6,7 @@
 //! The choice lives in `settings.json` in the app data folder. API keys live apart from it in
 //! `keys.json` (owner-only on macOS) and are never sent back to the webview.
 
+use crate::files::{Held, write_private};
 use crate::translate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -384,12 +385,12 @@ impl Store {
 
     /// Forgets resting backends and the last backup, so new settings start with the chosen one.
     pub fn reset_switch(&self) {
-        *self.switch.lock().unwrap() = Switch::default();
+        *self.switch.held() = Switch::default();
     }
 
     /// The backup that answered the last call, while it is one of the saved backups.
     pub fn serving(&self, s: &Settings) -> Option<Backup> {
-        let (slot, reason) = self.switch.lock().unwrap().serving.get(&s.slot()).cloned()?;
+        let (slot, reason) = self.switch.held().serving.get(&s.slot()).cloned()?;
         if slot == s.slot() || !s.backups.contains(&slot) {
             return None;
         }
@@ -480,25 +481,6 @@ impl Store {
             })
             .collect()
     }
-}
-
-/// Writes `bytes` readable by the owner only (on unix), replacing the file atomically.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, path)
 }
 
 /// An image sent with a question (a figure from the paper): base64 data and its MIME type.
@@ -748,7 +730,7 @@ fn run_chain(
     for (i, (slot, backend)) in links.iter().enumerate() {
         let last = i + 1 == links.len();
         if !last {
-            if let Some(why) = switch.lock().unwrap().resting(slot) {
+            if let Some(why) = switch.held().resting(slot) {
                 reason.get_or_insert(why);
                 continue;
             }
@@ -760,7 +742,7 @@ fn run_chain(
         });
         match result {
             Ok(text) => {
-                let mut sw = switch.lock().unwrap();
+                let mut sw = switch.held();
                 sw.resting.remove(slot);
                 if slot == chosen {
                     sw.serving.remove(chosen);
@@ -771,8 +753,7 @@ fn run_chain(
             }
             Err(e) if !last && !sent && !cancel.load(Ordering::Relaxed) && switchable(&e) => {
                 switch
-                    .lock()
-                    .unwrap()
+                    .held()
                     .resting
                     .insert(slot.clone(), (Instant::now() + REST, e.clone()));
                 reason.get_or_insert(e);
@@ -1889,7 +1870,7 @@ fn codex_features(codex: &Path) -> Option<Features> {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, Features>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(f) = cache.lock().unwrap().get(codex) {
+    if let Some(f) = cache.held().get(codex) {
         return Some(f.clone());
     }
     let out = codex_command(codex, None)
@@ -1905,8 +1886,7 @@ fn codex_features(codex: &Path) -> Option<Features> {
         .map(str::to_string)
         .collect();
     cache
-        .lock()
-        .unwrap()
+        .held()
         .insert(codex.to_path_buf(), names.clone());
     Some(names)
 }
@@ -3007,7 +2987,7 @@ mod tests {
         let mut tried = Vec::new();
         assert_eq!(run(&links, &switch, &mut tried, limited).unwrap(), "from b");
         assert_eq!(tried, ["a", "b"]);
-        let serving = switch.lock().unwrap().serving.values().next().cloned().unwrap();
+        let serving = switch.held().serving.values().next().cloned().unwrap();
         assert_eq!(serving.0, "openai:opengateway");
         assert!(serving.1.contains("usage limit"));
         // While it rests, the chosen backend isn't tried at all.
@@ -3015,11 +2995,11 @@ mod tests {
         run(&links, &switch, &mut tried, limited).unwrap();
         assert_eq!(tried, ["b"]);
         // Once the rest is over and it answers, it is back in use.
-        switch.lock().unwrap().resting.clear();
+        switch.held().resting.clear();
         let mut tried = Vec::new();
         let ok = |m: &str, _: &mut dyn FnMut(&str)| Ok::<_, String>(format!("from {m}"));
         assert_eq!(run(&links, &switch, &mut tried, ok).unwrap(), "from a");
-        assert!(switch.lock().unwrap().serving.is_empty());
+        assert!(switch.held().serving.is_empty());
     }
 
     #[test]
@@ -3053,8 +3033,7 @@ mod tests {
         let far = Instant::now() + REST;
         for slot in ["claude-code", "codex"] {
             switch
-                .lock()
-                .unwrap()
+                .held()
                 .resting
                 .insert(slot.into(), (far, "limit".into()));
         }

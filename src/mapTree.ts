@@ -19,9 +19,11 @@ export type Placed = {
   more: number
 }
 
-const MIDDLE = { w: 280, h: 104 }
-const DISTILLED = { w: 250, h: 78 }
-const PAPER = { w: 250, h: 42 }
+const MIDDLE = { w: 372, h: 148 }
+const DISTILLED = { w: 284, h: 84 }
+const PAPER = { w: 250, h: 54 }
+/** One the reader has never seen: a name alone. */
+const NAME = { w: 230, h: 40 }
 const GAP = { across: 92, papers: 10 }
 /** Beyond the first ring a paper shows this many of its own. */
 const MOST = 6
@@ -41,7 +43,7 @@ export function layTree(nodes: MapNode[], links: MapLink[], middle: string, know
   const rank = (n: MapNode) => (n.distill ? 0 : n.seed ? 1 : known(n) ? 2 : 3)
   const first = [...(near.get(root.id) ?? [])].sort((a, b) => rank(a.node) - rank(b.node))
   const drawn = new Set([root.id, ...first.map(x => x.node.id)])
-  const size = (n: MapNode) => (n.distill ? DISTILLED : PAPER)
+  const size = (n: MapNode) => (n.distill ? DISTILLED : known(n) || n.seed ? PAPER : NAME)
   const branches = first.map(({ node, after }) => {
     const kids = (near.get(node.id) ?? [])
       .map(x => x.node)

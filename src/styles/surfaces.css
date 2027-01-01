@@ -1,0 +1,163 @@
+/*
+ * What every corner has in common. A list, an empty place, a menu or a dialog looks the same wherever it is opened; the files
+ * before this one say how each is laid out, this one how it is made.
+ */
+
+/* ---- Nothing here yet ---- */
+.blank { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 260px; padding: 32px 22px 72px; text-align: center; }
+.blank-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; background: linear-gradient(var(--paper), var(--side)); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 2px rgb(0 0 0 / .05); color: var(--text-2); }
+.blank h3 { max-width: 24ch; margin: 0; font-size: var(--fs-4); font-weight: 650; line-height: 1.4; letter-spacing: -.02em; color: var(--text); text-wrap: balance; }
+.blank > .ui-btn { height: 32px; padding: 0 15px; border-radius: 10px; }
+.blank .cl-auto { align-self: center; height: 32px; padding: 0 15px; border-radius: 10px; }
+.blank .cl-start { align-items: stretch; max-width: 360px; margin: 2px 0 0; }
+.blank .cl-form { text-align: left; }
+.gd-panel:has(> .blank) { display: flex; flex: 1; flex-direction: column; }
+
+/* ---- A found paper, wherever it was found ---- */
+.hit, .hot-card, .rm-card, .pick { position: relative; margin: 0 -14px; padding: 15px 14px; border: 0; border-radius: 12px; transition: background .14s ease; }
+:is(.hit, .hot-card, .rm-card, .pick):not(:last-child)::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 0; height: 1px; background: var(--line); }
+:is(.hit, .hot-card, .rm-card, .pick):hover { background: var(--side); }
+:is(.hit-title, .hot-card-title, .pick-title, .rm-card-head b) { font-size: calc(15px * var(--fz, 1)); font-weight: 620; line-height: 1.4; letter-spacing: -.014em; }
+:is(.hit-meta, .hot-card-meta, .pick-meta, .rm-card .rm-meta) { margin-top: 3px; font-size: var(--fs-2); color: var(--muted); }
+:is(.hit-summary, .hot-card-summary, .pick-why) { margin: 7px 0 0; max-width: 78ch; font-size: var(--fs-3); line-height: 1.6; color: var(--text-2); }
+:is(.hit-actions, .hot-card-actions, .pick-actions) { margin-top: 8px; }
+.hot-card .hot-card-actions { margin-top: 0; }
+.hot-card { grid-template-columns: 26px minmax(0, 1fr) auto; }
+.hot-card::after { left: 48px !important; }
+.hot-rank-num, .hot-votes, .rank-row > :not(.rank-name), .zotero-count, .hot-page-head span { font-family: var(--mono); font-size: calc(11.5px * var(--fz, 1)); letter-spacing: -.02em; }
+.arxiv-list, .hot-list { max-width: 900px; }
+.hot-page-head { max-width: 900px; margin-bottom: 6px; }
+.hot-list .hot-card { margin: 0 -14px; }
+
+/* ---- Roadmap ---- */
+.rm-stage-head { align-items: center; margin-bottom: 8px; }
+.rm-num { width: 24px; height: 24px; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-2); font: 600 var(--fs-1)/1 var(--mono); color: var(--text); }
+.rm-seed-stage .rm-num { background: var(--accent); box-shadow: none; }
+.rm-stage::before { background: linear-gradient(var(--line-2), var(--line)); }
+
+/* ---- Right sidebar: one sheet for all its tabs ---- */
+.tr-shell, :root[data-theme='dark'] .tr-shell { background: var(--bg); }
+
+/* ---- Segments and tabs ---- */
+.side-switch, .seg-control, .effort-pills, .ann-type-switch { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.panel-tabs, .side-switch { padding: 3px; border-radius: 11px; }
+.side-switch::before { top: 3px; bottom: 3px; border-radius: 8px; }
+.panel-tabs button, .side-switch button { border-radius: 8px; }
+
+/* ---- Left sidebar ---- */
+.side { padding: 8px 12px 0 6px; }
+.import input, .ol-search input { height: 32px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.zotero-nav-head, .ol-group-title, .pieces-head, .cmd-group, .sb-pop-head { font-size: calc(10.5px * var(--fz, 1)); font-weight: 600; letter-spacing: .01em; color: var(--muted); }
+.zotero-col, .zotero-col-row, .ol-item, .zotero-tag-row, .piece-row { border-radius: 9px; }
+:is(.zotero-col, .zotero-col-row).active, .ol-item.active { background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: none; color: var(--accent); font-weight: 600; }
+.zotero-col.active .zotero-col-icon { color: var(--accent); }
+.zotero-col .count, .zotero-col-row .count, .ol-count { font: 500 calc(10.5px * var(--fz, 1))/1 var(--mono); color: var(--muted); }
+.ol-item { min-height: 27px; align-items: center; }
+.ol-label { font-weight: 420; }
+.ol-item.depth-1 > .ol-link .ol-label { font-weight: 480; letter-spacing: -.005em; }
+.ol-item.active .ol-label.ol-label { color: var(--accent); font-weight: 600; }
+.ann-card { padding: 11px 0 12px 13px; }
+.ann-quote { font-size: calc(13.5px * var(--fz, 1)); line-height: 1.58; }
+.ann-info-pane { padding-top: 4px; }
+.ann-info-pane :is(.field > label, .field-label) { font-size: calc(10.5px * var(--fz, 1)); font-weight: 600; color: var(--muted); }
+
+/* ---- Menus and cards over the page ---- */
+.sb-pop, .ctx-menu, .quick-model-menu, .zotero-cite-pop, .zotero-batch-pop, .dock-refresh-pop, .graph-controls-pop, .graph-legend-vertical, .graph-inspector, .graph-custom-modal { border: 0; border-radius: 14px; box-shadow: var(--shadow); }
+.sb-pop-item, .ctx-item, .quick-model-list button, .cmd-item { border-radius: 9px; }
+.ctx-item { min-height: 30px; }
+
+/* ---- Search for anything ---- */
+.cmd-palette { width: min(680px, calc(100vw - 32px)); border-radius: 18px; }
+.cmd-head { height: 54px; padding: 0 20px; }
+.cmd-head input { font-size: calc(16px * var(--fz)); letter-spacing: -.01em; }
+.cmd-list { padding: 8px 10px 12px; }
+.cmd-group { padding: 12px 10px 5px; }
+.cmd-item { gap: 11px; min-height: 36px; }
+.cmd-item-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-3); }
+.cmd-item.on { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.cmd-item.on .cmd-item-icon { background: var(--accent); color: var(--bg); }
+.cmd-item-title { font-weight: 520; }
+
+/* ---- Settings ---- */
+.settings-modal, .modal:has(.settings-nav) { border-radius: 20px; }
+.settings-pane-title { font-size: calc(21px * var(--fz)); font-weight: 700; letter-spacing: -.03em; }
+.prompt-seg button.on { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+
+/* ---- Citation graph ---- */
+.graph-mode-select { height: 28px; padding: 0 8px; border: 0; border-radius: 9px; background-color: color-mix(in srgb, var(--text) 5%, transparent); font-size: var(--fs-2); font-weight: 550; }
+.graph-repulsion-inline em, .graph-legend-v-meta, .graph-legend-v-row small { font-family: var(--mono); font-size: calc(10.5px * var(--fz)); }
+.graph-legend-vertical { border-radius: 14px; }
+
+/* ---- Numbers ---- */
+.status-bar, .sb-item { font-size: calc(11px * var(--fz)); }
+.pdf-pages, .pdf-hud .pdf-zoom-value { font-family: var(--mono); font-size: calc(11.5px * var(--fz)); letter-spacing: -.03em; }
+
+/* ---- Asking, in the dock ---- */
+.reader-dock.is-ask:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 75%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent), 0 10px 34px -10px color-mix(in srgb, var(--accent) 38%, transparent); }
+
+/* ---- Something went wrong: one look, said where it happened ---- */
+.error, .ann-error, .modal-error, .zotero-col-err, .prompt-status.err, .view-banner.err { border: 0; border-radius: 10px; background: color-mix(in srgb, var(--danger) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 18%, transparent); font-size: var(--fs-2); line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.error, .modal-error, .prompt-status.err { padding: 9px 13px; }
+.ann-error { margin: 8px 12px; padding: 8px 12px; }
+.side .ann-error { margin: 8px 0; }
+.error-recovery-actions button { border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.error-recovery-actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+:is(.gd-error, .zotero-item-error, .field-hint.error, .sel-gloss.error, .graph-hud-err, .settings-msg.err) { font-size: var(--fs-2); line-height: 1.5; color: var(--danger); overflow-wrap: anywhere; }
+.msg.bot .bubble.error-bubble, .msg .bubble.error-bubble { width: fit-content; max-width: 100%; padding: 9px 13px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 18%, transparent); font-size: var(--fs-3); color: var(--text); }
+
+/* ---- Answers from an AI ---- */
+.cl-found { text-align: left; }
+.dst-comments { gap: 0; padding: 4px 16px 18px; }
+.dst-comment { padding: 13px 0 14px; border-radius: 0; background: none; }
+.dst-comment + .dst-comment { border-top: 1px solid var(--line); }
+.dst-comment header b::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--c); vertical-align: 1px; }
+.dst-comment blockquote { margin: 7px 0 6px; padding-left: 10px; border-left: 2px solid var(--line-2); }
+.compare-msg .compare-bubble { border: 0; }
+.compare-msg:not(.user) .compare-bubble { padding-inline: 0; background: none; }
+.compare-msg.user .compare-bubble { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); border-radius: 14px; }
+.compare-msg.error .compare-bubble { padding: 9px 13px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 18%, transparent); color: var(--text); }
+
+.dock-ask-send:disabled:has(.prompt-spin-dot) { opacity: .7; }
+
+/* ---- While an AI works ---- */
+.rm-progress { gap: 0; margin: 22px 0; max-width: 420px; font-size: var(--fs-3); }
+.rm-progress li { position: relative; gap: 12px; padding: 9px 0; }
+.rm-progress li::before { width: 9px; height: 9px; margin: 0 3px; border: 0; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.rm-progress li:not(:last-child)::after { content: ''; position: absolute; left: 7px; top: calc(50% + 9px); width: 1px; height: calc(100% - 18px); background: var(--line-2); }
+.rm-progress li.done::before { background: var(--accent); box-shadow: none; }
+.rm-progress li.now { font-weight: 560; }
+.rm-progress li.now::before { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent); }
+
+/* ---- Papers side by side, asked about ---- */
+.compare-dialog { width: min(720px, calc(100vw - 48px)); border-radius: 20px; }
+.compare-chips { flex-direction: column; gap: 0; }
+.compare-chip { display: flex; align-items: center; gap: 10px; max-width: none; padding: 7px 0; border: 0; border-radius: 0; background: none; font-size: var(--fs-3); }
+.compare-chip b { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); font: 600 var(--fs-1)/1 var(--mono); color: var(--accent); }
+.compare-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.compare-chip small { margin-left: auto; font-family: var(--mono); color: var(--muted); }
+.compare-body { min-height: 200px; max-height: 52vh; margin-top: 4px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.compare-presets { gap: 2px; margin: 0 -10px; padding: 0; }
+.compare-preset-btn { padding: 10px; border: 0; border-radius: 10px; background: none; line-height: 1.5; }
+.compare-preset-btn:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.compare-msg:not(.user) .compare-bubble { max-width: 100%; }
+
+.split-empty-state { font-size: var(--fs-3); color: var(--muted); }
+.hot-scroll > .prompt-status, .workspace-view > .prompt-status, .workspace-view > .error { width: min(900px, calc(100% - 64px)); margin: 18px auto 16px; }
+.bp-empty, .zotero-none, .storage-empty, .board-empty, .cmd-empty, .glossary-empty, .qm-empty { border: 0; background: none; font-size: var(--fs-2); color: var(--muted); text-align: center; }
+
+.zotero-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 16px; background: linear-gradient(var(--paper), var(--side)); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 2px rgb(0 0 0 / .05); }
+.zotero-empty h2 { font-size: var(--fs-5); font-weight: 680; letter-spacing: -.024em; }
+
+/* ---- Words of a paper kept one way ---- */
+.glossary-dialog { border-radius: 20px; }
+
+/* ---- The head of a page, and the place a paper holds in a list ---- */
+.hot-page-head { margin-top: 14px; margin-bottom: 14px; }
+.hot-page-head :is(h1, h2) { font-size: calc(28px * var(--fz, 1)); font-weight: 700; letter-spacing: -.035em; line-height: 1.15; }
+.hot-card { grid-template-columns: 40px minmax(0, 1fr) auto; }
+.hot-card::after { left: 62px !important; }
+.hot-rank-num { padding-top: 1px; font-size: calc(17px * var(--fz, 1)); font-weight: 500; line-height: 1.3; letter-spacing: -.05em; color: var(--muted); text-align: left; }
+.hot-card:nth-child(-n + 3) .hot-rank-num { color: var(--accent); font-weight: 600; }
+
+/* A dark bar over white paper turns grey when it lets much through, and its signs go with it. */
+:root.glass[data-theme='dark'] .reader-dock, :root.glass[data-theme='dark'] .pdf-hud { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .14), transparent); }

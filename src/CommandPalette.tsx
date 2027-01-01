@@ -1,3 +1,4 @@
+import { Glyph, type GlyphName } from './Glyph'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type HybridHit, type Lang, type Meta, type ZoteroItem } from './api'
 import { t, useT } from './i18n'
@@ -47,6 +48,14 @@ export type PaletteAction =
   | { kind: 'open-local'; docId: string; title: string }
   | { kind: 'open-zotero'; item: ZoteroItem }
   | { kind: 'command'; id: PaletteCommandId }
+
+/** What stands before a command; the same drawing as on its button, where it has one. */
+const SIGNS: Partial<Record<PaletteCommandId, GlyphName>> = {
+  'ai-survey': 'spark', arxiv: 'search', hot: 'rising', ranking: 'rising', mindmap: 'mindmap', graph: 'link', 'quick-open': 'search', 'go-symbol': 'outline', distill: 'distill', guide: 'autoMarker', code: 'code',
+  zen: 'fit', 'bottom-panel': 'window', 'ai-activity': 'spark', 'reading-board': 'columns', 'mark-done': 'check', 'mark-revisit': 'refresh', 'new-window': 'open', 'layout-reading': 'onePage', 'layout-notes': 'pencil',
+  'layout-compare': 'columns', 'layout-review': 'sidebar', 'toggle-library-qa': 'library', 'toggle-glossary-terms': 'translate', 'toggle-preview-tabs': 'eye', split: 'columns', 'dock-ai': 'sidebar', 'toggle-theme': 'eye',
+  'toggle-reader-light': 'onePage', 'reopen-tab': 'undo', 'add-pdf': 'plus', unfiled: 'folder', duplicates: 'copy', 'new-tab': 'plus', shortcuts: 'selectAll', settings: 'more', about: 'info',
+}
 
 export function CommandPalette({
   lang,
@@ -317,6 +326,7 @@ export function CommandPalette({
                     onClose()
                   }}
                 >
+                  <span className="cmd-item-icon" aria-hidden="true"><Glyph name={item.action.kind === 'command' ? (SIGNS[item.action.id] ?? 'target') : 'file'} size={15} /></span>
                   <span className="cmd-item-title">{item.title}</span>
                   {item.sub && <span className="cmd-item-sub">{item.sub}</span>}
                   {item.badge && <span className="cmd-item-badge">{item.badge}</span>}

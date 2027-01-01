@@ -6,6 +6,8 @@ pub mod codelink;
 pub mod coderepo;
 pub mod commands;
 pub mod distill;
+pub mod files;
+pub mod fronts;
 pub mod glass;
 pub mod graph;
 pub mod guide;

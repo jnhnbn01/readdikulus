@@ -1,3 +1,4 @@
+import { FoundPage } from './FirstPage'
 import { useEffect, useRef, useState } from 'react'
 import type { Hit, Lang, PromptId } from './api'
 import { ExternalIcon, NewChatIcon } from './Icons'
@@ -81,8 +82,8 @@ export function AiChat({
         <div className="ai-log">
           {messages.length === 0 && (
             <div className="ai-empty">
-              <h2>{t('What are you looking for?')}</h2>
-              <p>{tx('Describe a topic or question and AI picks papers from arXiv. Click {translate} on a pick to read it side by side.', { translate: <b>{t('Translate')}</b> })}</p>
+              <h2><span>{t('What are you looking for?')}</span></h2>
+              <p>{t('Write a topic or a question. The AI picks papers from arXiv.')}</p>
               <div className="ai-examples">
                 {examples().map(e => (
                   <button key={e} type="button" onClick={() => send(e)}>{e}</button>
@@ -104,6 +105,7 @@ export function AiChat({
                     const isAddingZotero = !!addingZotero?.has(hit.id)
                     return (
                       <div key={hit.id} className="pick">
+                        <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" onClick={() => onTranslate(hit)}><FoundPage arxivId={hit.id} /></button>
                         <div className="pick-title">{hit.title}</div>
                         <div className="pick-meta">
                           <span className="pick-id">arXiv:{hit.id}</span>
@@ -151,7 +153,7 @@ export function AiChat({
       {/* Floating dock: Prompt Feedback + Inline Chat Composer */}
       <div className="ws-dock-wrap ai-dock-wrap">
         <form
-          className="reader-dock ai-dock"
+          className={`reader-dock ai-dock ai-edge${loading ? ' busy' : ''}`}
           onSubmit={e => {
             e.preventDefault()
             send(text)

@@ -1,3 +1,5 @@
+import { Blank } from './Blank'
+import { FirstPage } from './FirstPage'
 import { AreaPicture } from './AreaPicture'
 import { Glyph, type GlyphName } from './Glyph'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -962,6 +964,7 @@ export function AnnotationsPanel({
           </div>
         )}
         <div className="ann-list ann-info-pane">
+          <FirstPage key={doc.id} docId={doc.id} large />
           {infoError && <div className="ann-error" role="alert">{infoError}</div>}
           {zoteroItem ? (
             <form
@@ -1267,11 +1270,7 @@ export function AnnotationsPanel({
           )
         })}
         {entries.length === 0 && !auto.making && (
-          <div className="ann-empty">
-            {annotations.length === 0
-              ? t('Select text in the paper to highlight, underline, or add a Zotero-compatible note.')
-              : t('No annotations match this filter')}
-          </div>
+          <Blank icon="marker" title={annotations.length === 0 ? t('Select text in the paper to mark it') : t('No annotations match this filter')} />
         )}
       </div>
         </>

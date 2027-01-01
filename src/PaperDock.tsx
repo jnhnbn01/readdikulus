@@ -321,6 +321,7 @@ export function PaperDock({
     {inPaper && (
       <DockAssistantChat
         ask={assistant}
+        doc={doc}
         docTitle={chatTitle}
         modelLogoId={activeLogo}
         onJumpRef={refLabel => {

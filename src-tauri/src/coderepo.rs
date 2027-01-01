@@ -1,6 +1,7 @@
 //! A paper's repository on GitHub or Hugging Face: downloading it, finding the functions and the settings in it, and
 //! searching it. It is only read, never run.
 
+use crate::files::Held;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -275,7 +276,7 @@ fn from_hugging_face(name: &str, at: &str, cancel: &AtomicBool) -> Result<Repo, 
         for _ in 0..8 {
             threads.spawn(|| {
                 while !cancel.load(Ordering::Relaxed) && !lost.load(Ordering::Relaxed) {
-                    let Some(path) = queue.lock().unwrap().next() else { return };
+                    let Some(path) = queue.held().next() else { return };
                     let Ok(mut url) = reqwest::Url::parse(&format!("https://{name}/resolve/{commit}/")) else { return };
                     if let Ok(mut parts) = url.path_segments_mut() {
                         parts.pop_if_empty().extend(path.split('/'));
@@ -288,9 +289,9 @@ fn from_hugging_face(name: &str, at: &str, cancel: &AtomicBool) -> Result<Repo, 
                     let Ok(text) = String::from_utf8(bytes.to_vec()) else { continue };
                     let text = text.replace("\r\n", "\n");
                     if path.eq_ignore_ascii_case("readme.md") {
-                        repo.lock().unwrap().readme = text;
+                        repo.held().readme = text;
                     } else if let Some(text) = if extension(&path) == "ipynb" { notebook(&text) } else { Some(text) } {
-                        repo.lock().unwrap().files.insert(path, text);
+                        repo.held().files.insert(path, text);
                     }
                 }
             });
@@ -537,11 +538,11 @@ pub fn tree(repo: &Repo) -> Tree {
 static LAST: Mutex<Option<Arc<Repo>>> = Mutex::new(None);
 
 pub fn remember(repo: Arc<Repo>) {
-    *LAST.lock().unwrap() = Some(repo);
+    *LAST.held() = Some(repo);
 }
 
 pub fn remembered(name: &str, commit: &str) -> Option<Arc<Repo>> {
-    LAST.lock().unwrap().clone().filter(|r| r.name == name && r.commit == commit)
+    LAST.held().clone().filter(|r| r.name == name && r.commit == commit)
 }
 
 #[cfg(test)]

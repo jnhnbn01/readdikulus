@@ -6,6 +6,7 @@
 //! research subfield, tracks unindexed/unresolved papers for later selective re-sync, and
 //! supports persistent user manual edges & subfield overrides (`citation_overrides.json`).
 
+use crate::files::Held;
 use crate::arxiv;
 use crate::lang::Lang;
 use crate::library::Library;
@@ -354,10 +355,7 @@ fn load_refmeta(app_data: &Path) -> HashMap<String, RefMeta> {
 fn save_refmeta(app_data: &Path, map: &HashMap<String, RefMeta>) {
     let path = refmeta_path(app_data);
     if let Ok(bytes) = serde_json::to_vec(map) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, &bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        let _ = crate::files::write_whole(&path, &bytes);
     }
 }
 
@@ -384,10 +382,7 @@ fn load_local_refs_cache(app_data: &Path) -> HashMap<String, CachedLocalRefs> {
 fn save_local_refs_cache(app_data: &Path, cache: &HashMap<String, CachedLocalRefs>) {
     let path = local_refs_cache_path(app_data);
     if let Ok(bytes) = serde_json::to_vec(cache) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, &bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        let _ = crate::files::write_whole(&path, &bytes);
     }
 }
 
@@ -401,33 +396,28 @@ fn load_cache(app_data: &Path) -> HashMap<String, CachedWork> {
 fn save_cache(app_data: &Path, cache: &HashMap<String, CachedWork>) {
     let path = cache_path(app_data);
     if let Ok(bytes) = serde_json::to_vec_pretty(cache) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, &bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        let _ = crate::files::write_whole(&path, &bytes);
     }
 }
 
 fn load_overrides(app_data: &Path) -> CitationOverrides {
-    std::fs::read(overrides_path(app_data))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    crate::library::read_or_put_aside(&overrides_path(app_data))
 }
+/// Links drawn by hand are read, changed and written in one go.
+static OVERRIDES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn save_overrides(app_data: &Path, ov: &CitationOverrides) -> Result<(), String> {
     let path = overrides_path(app_data);
     let bytes = serde_json::to_vec_pretty(ov)
         .map_err(|_| "Couldn't serialize graph overrides".to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &bytes).map_err(|_| "Couldn't write graph overrides".to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|_| "Couldn't save graph overrides".to_string())
+    crate::files::write_lasting(&path, &bytes).map_err(|_| "Couldn't save graph overrides".to_string())
 }
 
 pub fn add_manual_edge(app_data: &Path, source: &str, target: &str) -> Result<(), String> {
     if source.trim().is_empty() || target.trim().is_empty() || source == target {
         return Err("Select two different papers to link".into());
     }
+    let _one = OVERRIDES.held();
     let mut ov = load_overrides(app_data);
     let pair = (source.to_string(), target.to_string());
     if !ov.manual_edges.contains(&pair) {
@@ -437,6 +427,7 @@ pub fn add_manual_edge(app_data: &Path, source: &str, target: &str) -> Result<()
 }
 
 pub fn remove_manual_edge(app_data: &Path, source: &str, target: &str) -> Result<(), String> {
+    let _one = OVERRIDES.held();
     let mut ov = load_overrides(app_data);
     ov.manual_edges
         .retain(|(s, t)| !(s == source && t == target));
@@ -444,6 +435,7 @@ pub fn remove_manual_edge(app_data: &Path, source: &str, target: &str) -> Result
 }
 
 pub fn set_subfield_override(app_data: &Path, paper_id: &str, subfield: &str) -> Result<(), String> {
+    let _one = OVERRIDES.held();
     let mut ov = load_overrides(app_data);
     if subfield.trim().is_empty() || subfield == "auto" {
         ov.subfield_overrides.remove(paper_id);
@@ -2433,11 +2425,7 @@ fn save_ai_domains(app_data: &Path, plan: &AiDomainPlan) -> Result<(), String> {
     let path = ai_domains_path(app_data);
     let bytes = serde_json::to_vec_pretty(plan)
         .map_err(|_| "Couldn't serialize AI domain classification".to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &bytes)
-        .map_err(|_| "Couldn't write AI domain classification".to_string())?;
-    std::fs::rename(&tmp, &path)
-        .map_err(|_| "Couldn't save AI domain classification".to_string())
+    crate::files::write_lasting(&path, &bytes).map_err(|_| "Couldn't save AI domain classification".to_string())
 }
 
 pub fn load_custom_domains(app_data: &Path) -> CustomDomainConfig {
@@ -2490,9 +2478,7 @@ pub fn save_custom_domains(app_data: &Path, cfg: &CustomDomainConfig) -> Result<
     let path = custom_domains_path(app_data);
     let bytes = serde_json::to_vec_pretty(cfg)
         .map_err(|_| "Couldn't serialize custom domains".to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &bytes).map_err(|_| "Couldn't write custom domains".to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|_| "Couldn't save custom domains".to_string())?;
+    crate::files::write_lasting(&path, &bytes).map_err(|_| "Couldn't save custom domains".to_string())?;
     Ok(cfg.clone())
 }
 

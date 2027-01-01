@@ -1,3 +1,4 @@
+import { Blank } from './Blank'
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { api, errorText, type Lang, type RankingData } from './api'
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
@@ -195,9 +196,7 @@ export function RankingView({
         {!data ? (
           loading && <div className="split-empty-state muted">{t('Reading the ranking from CSRankings…')}</div>
         ) : visible.length === 0 ? (
-          <div className="split-empty-state muted">
-            {areas.length === 0 ? t('Choose at least one area below') : t('Nothing matches these filters')}
-          </div>
+          <Blank icon="search" title={areas.length === 0 ? t('Choose at least one area below') : t('Nothing matches these filters')} />
         ) : (
           <div className="rank-table" style={{ '--areas': areas.length } as React.CSSProperties}>
             <div className="rank-row rank-head" aria-hidden="true">

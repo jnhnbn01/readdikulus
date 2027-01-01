@@ -222,8 +222,7 @@ fn download(etag: &str) -> Result<Option<RankingData>, String> {
 fn save(path: &Path, data: &RankingData) {
     // Only a copy: without it the next start reads the site again.
     if let Ok(bytes) = serde_json::to_vec(data) {
-        let tmp = path.with_extension("tmp");
-        let _ = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
+        let _ = crate::files::write_whole(path, &bytes);
     }
 }
 

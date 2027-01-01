@@ -252,7 +252,7 @@ function formatInlineEscaped(escaped: string): string {
     return `\u0001L${idx}\u0001`
   })
   // 2. Bare `https://...` or `http://...` URLs (works for cached papers, tables, and references too)
-  s = s.replace(/https?:\/\/[^\s<>"'\u0000\u0001]+/g, (raw: string) => {
+  s = s.replace(/https?:\/\/[^\s<>"'*\u0000\u0001]+/g, (raw: string) => {
     const { url, tail } = trimUrlTrailing(raw)
     if (url.length <= 8) return raw
     const cleanHref = unescapeHref(url)

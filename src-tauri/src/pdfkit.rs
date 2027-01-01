@@ -202,6 +202,14 @@ mod imp {
             (ok != 0).then(|| self.crop(page, [x0 - left, top - y1, x1 - left, top - y0], scale, png)).flatten()
         }
 
+        /// A page without its empty margins and the arXiv stamp beside them, as a JPEG about `width` pixels wide. None for one that
+        /// is shown turned.
+        pub fn page(&self, page: usize, width: f64) -> Option<Vec<u8>> {
+            let mut media = [0.0; 4];
+            let ok = unsafe { openpaper_pdfkit_page_box(self.doc, page, media.as_mut_ptr()) };
+            (ok != 0 && media[2] > 1.).then(|| self.crop(page, [media[2] * 0.066, 0., media[2], media[3]], (width / media[2]).clamp(0.2, 3.), false)).flatten()
+        }
+
         /// Draws the rectangle `[x0, y0, x1, y1]` (points, down from the page's top) of a page as
         /// a trimmed PNG or JPEG.
         pub fn crop(&self, page: usize, [x0, y0, x1, y1]: [f64; 4], scale: f64, png: bool) -> Option<Vec<u8>> {

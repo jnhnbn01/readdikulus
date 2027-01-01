@@ -1,6 +1,6 @@
 /* App frame: one ground for all chrome, one sheet for the work. */
 .app {
-  --topbar-h: 40px;
+  --topbar-h: 42px;
   --rail-w: 46px;
   --side-w: 248px;
   --split-w: 460px;
@@ -20,7 +20,7 @@
   width: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  transition: grid-template-columns .2s var(--ease-out);
+  transition: grid-template-columns .2s var(--ease-out), background-color .5s ease;
   background: var(--ground);
 }
 /* The frame lets the window's glass through, as much as Settings says; the sheet (.main-col) stays solid. */
@@ -72,8 +72,8 @@
 :root.mac .topbar-left { width: calc(var(--rail-w) + var(--side-w) - 86px - 10px); }
 .app.folded .topbar-left { width: auto; }
 .app.folded .brand-word { display: none; }
-.brand-word { font-family: var(--serif); font-size: var(--fs-4); font-weight: 600; letter-spacing: -.01em; }
-.brand-read { color: var(--brand); }
+.brand-word { font-size: calc(14px * var(--fz)); font-weight: 650; letter-spacing: -.025em; }
+.brand-read { color: var(--text); }
 .brand { display: flex; align-items: center; gap: 7px; font-size: var(--fs-3); font-weight: 600; letter-spacing: -.012em; color: var(--text); white-space: nowrap; }
 .brand-mark { flex: none; display: inline-flex; color: var(--brand); pointer-events: none; }
 .brand-mark svg { width: 20px; height: 20px; display: block; }
@@ -92,21 +92,21 @@
 :root.glass .tabs-inline > .tab-new:hover { background: var(--hover); }
 .tabs-inline::-webkit-scrollbar { display: none; }
 /* The slot holds the least width a tab may have: a tab wider than its slot would lie over the next one.
-   Past that the strip scrolls. The library tab is as wide as its name, up to the width of the others. */
-.tab-slot { display: inline-flex; align-items: center; min-width: 82px; flex: 0 1 210px; }
-.tab-slot:has(.tab.is-zotero) { max-width: 210px; flex: 0 1 auto; }
-.tab-slot:has(.tab.is-split) { min-width: 164px; flex: 0 1 320px; }
-.tab-slot:has(.tab.is-pinned) { flex-basis: 150px; }
+   Past that the strip scrolls. */
+/* All of one width, whatever they are called; with more of them than fit they narrow together. */
+.tab-slot { position: relative; display: inline-flex; align-items: center; min-width: 82px; flex: 0 1 184px; }
+/* A hairline between two that lie quiet side by side. */
+.tab-slot + .tab-slot::before { content: ''; position: absolute; left: -1.5px; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--line-2); transition: opacity .14s ease; }
+.tab-slot:has(.tab.active)::before, .tab-slot:has(.tab.active) + .tab-slot::before, .tab-slot:hover::before, .tab-slot:hover + .tab-slot::before { opacity: 0; }
 .tab {
-  position: relative; flex: 1 1 0; min-width: 0; height: 28px;
+  position: relative; flex: 1 1 auto; min-width: 0; height: 30px;
   display: flex; align-items: center; border-radius: var(--r-2); color: var(--text-3);
   transition: background .14s ease, color .14s ease;
 }
-.tab.is-zotero { flex: 1 1 auto; }
 .tab:hover { background: var(--hover); color: var(--text); }
 .tab.active { background: var(--bg); box-shadow: var(--shadow-1); color: var(--text); font-weight: 500; }
 .tab-pick {
-  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 7px; padding: 0 4px 0 11px;
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 7px; padding: 0 3px 0 12px;
   border: 0; background: none; text-align: left; font-size: var(--fs-2); color: inherit; white-space: nowrap;
 }
 .tab-pick svg { flex: none; }
@@ -188,8 +188,8 @@
 .rail-bottom { margin-top: auto; }
 .rail-slot { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; }
 .rail-btn {
-  position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
-  border: 0; border-radius: var(--r-2); background: none; color: var(--muted);
+  position: relative; display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  border: 0; border-radius: 10px; background: none; color: var(--text-3);
   transition: background .14s var(--ease-out), color .14s var(--ease-out);
 }
 .rail-btn:hover:not(:disabled):not(.active) { background: var(--hover); color: var(--text); }
@@ -203,8 +203,6 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 
 /* ---- Sidebar ---- */
 .side { grid-row: 2; grid-column: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 10px 0 4px; overflow: hidden; }
-/* What is read there is set like a paper's title; tags, counts, small headings and buttons are not. */
-.side :is(.zotero-col .name, .zotero-col-pick .name, .ol-label, .ol-sub:not(.mono), .ann-comment, .ann-info-readonly) { font-family: var(--serif); }
 .import { position: relative; display: flex; align-items: center; }
 .import input {
   width: 100%; height: 30px; padding: 0 32px 0 10px; border: 0; border-radius: var(--r-2);
@@ -251,7 +249,7 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .ol-item { position: relative; display: flex; align-items: flex-start; gap: 2px; border-radius: var(--r-2); }
 .ol-item:hover { background: var(--hover); }
 .ol-item.active { background: var(--paper); box-shadow: var(--shadow-1); }
-.ol-item.active .ol-label { color: var(--accent); font-weight: 500; }
+.ol-item.active .ol-label { color: var(--accent); font-weight: 600; }
 .ol-twist, .ol-twist-space { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 26px; }
 .ol-twist { padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); }
 .ol-link { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 4px 8px 4px 2px; border: 0; background: none; text-align: left; color: var(--text-2); }

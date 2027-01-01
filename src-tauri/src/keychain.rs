@@ -214,15 +214,8 @@ fn decrypt_map(bytes: &[u8], seed: &[u8]) -> Result<HashMap<String, String>, Str
 fn write_vault_file(dir: &Path, map: &HashMap<String, String>) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|_| "Couldn't create app data folder".to_string())?;
     let path = dir.join(VAULT_FILE);
-    let tmp = dir.join(format!("{VAULT_FILE}.tmp"));
     let encoded = encrypt_map(map, &machine_seed())?;
-    std::fs::write(&tmp, &encoded).map_err(|_| "Couldn't write encrypted vault".to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, &path).map_err(|_| "Couldn't save encrypted vault".to_string())?;
+    crate::files::write_private(&path, encoded.as_ref()).map_err(|_| "Couldn't save encrypted vault".to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

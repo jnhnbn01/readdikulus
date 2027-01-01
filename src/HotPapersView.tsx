@@ -1,3 +1,5 @@
+import { FoundPage } from './FirstPage'
+import { Blank } from './Blank'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errorText, type HotPaper, type HotPapersFeed, type Lang } from './api'
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
@@ -176,7 +178,7 @@ export function HotPapersView({
         {!feed && loading ? (
           <div className="split-empty-state muted">{t('Fetching trending papers from alphaXiv and Hugging Face…')}</div>
         ) : visibleItems.length === 0 ? (
-          <div className="split-empty-state muted">{t('No trending papers match this filter')}</div>
+          <Blank icon="search" title={t('No trending papers match this filter')} />
         ) : (
           <div className="hot-list">
             {visibleItems.map((item, idx) => {
@@ -196,6 +198,7 @@ export function HotPapersView({
               return (
                 <article key={item.id} className="hot-card">
                   <span className="hot-rank-num">{idx + 1}</span>
+                  <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" disabled={isWorking} onClick={() => { setActionErr(null); onOpen(item) }}><FoundPage arxivId={item.arxivId} /></button>
                   <div className="hot-card-body">
                     <h3 className="hot-card-title" lang="en">
                       <button

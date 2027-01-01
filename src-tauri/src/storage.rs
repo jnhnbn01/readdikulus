@@ -448,11 +448,7 @@ pub fn clear_images(library: &Library, paper_id: Option<&str>) -> ClearResult {
             let Ok(new_bytes) = serde_json::to_vec(&doc) else {
                 continue;
             };
-            let tmp = path.with_extension("tmp");
-            if std::fs::write(&tmp, &new_bytes)
-                .and_then(|_| std::fs::rename(&tmp, &path))
-                .is_ok()
-            {
+            if crate::files::write_whole(&path, &new_bytes).is_ok() {
                 removed_images += stripped;
                 freed_bytes += before_size.saturating_sub(new_bytes.len() as u64);
             }

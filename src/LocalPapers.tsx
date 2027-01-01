@@ -1,3 +1,5 @@
+import { Blank } from './Blank'
+import { FirstPage } from './FirstPage'
 import { Glyph } from './Glyph'
 import { useState } from 'react'
 import { arxivIdOf, errorText, type Meta } from './api'
@@ -58,9 +60,7 @@ export function LocalPapers({
         </div>
       </div>
       {papers.length === 0 ? (
-        <div className="local-papers-empty">
-          {t('Papers you open from search, hot papers or a roadmap without adding them to Zotero show up here.')}
-        </div>
+        <Blank icon="file" title={t('Papers you open from search, hot papers or a roadmap without adding them to Zotero show up here.')} />
       ) : (
         <ul className="zotero-items">
           {papers.map(p => {
@@ -68,6 +68,7 @@ export function LocalPapers({
             const added = p.addedAt ? new Date(p.addedAt * 1000).toLocaleDateString() : ''
             return (
               <li key={p.id} className={`zotero-item${p.read ? ' read' : ''}`}>
+                <FirstPage docId={p.id} mark={src.startsWith('arXiv') ? 'arXiv' : 'PDF'} />
                 <div className="zotero-item-body">
                   <button
                     className="zotero-item-title-btn"

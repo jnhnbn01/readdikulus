@@ -135,6 +135,7 @@ fn parse_alphaxiv_feed(v: &serde_json::Value) -> Vec<HotPaper> {
         if title.is_empty() {
             continue;
         }
+        let title = crate::model::plain_words(&title);
         let summary = p
             .get("feed_description")
             .and_then(|x| x.as_str())
@@ -266,7 +267,7 @@ fn parse_alphaxiv_feed(v: &serde_json::Value) -> Vec<HotPaper> {
         out.push(HotPaper {
             id,
             title,
-            summary,
+            summary: crate::model::plain_words(&summary),
             authors,
             published,
             arxiv_id,
@@ -305,6 +306,7 @@ fn parse_hf_daily_papers(v: &serde_json::Value) -> Vec<HotPaper> {
         if title.is_empty() {
             continue;
         }
+        let title = crate::model::plain_words(&title);
         let summary = entry
             .get("summary")
             .or_else(|| paper.get("summary"))
@@ -389,7 +391,7 @@ fn parse_hf_daily_papers(v: &serde_json::Value) -> Vec<HotPaper> {
         out.push(HotPaper {
             id,
             title,
-            summary,
+            summary: crate::model::plain_words(&summary),
             authors,
             published,
             arxiv_id,

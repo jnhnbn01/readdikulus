@@ -3,6 +3,7 @@
 //! Settings live in `zotero.json` in the app data folder. The Zotero API key lives apart from it
 //! in `zotero_key.json` (owner-only `0o600` on unix) and is never sent back to the webview.
 
+use crate::files::{Held, write_private};
 use crate::annotations::{
     self, Annotation, SyncState, SyncSummary, ZoteroLink,
 };
@@ -16,7 +17,7 @@ use crate::zapi::{self, Api, BATCH, PushError, in_trash, push_error, version_of,
 use md5::{Digest as _, Md5};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -506,28 +507,6 @@ impl Store {
             webdav_configured,
         }
     }
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // A name of its own, so that two at once don't write into the same one.
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let tmp = path.with_extension(format!("{}.tmp", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp)?;
-    let done = f.write_all(bytes).and_then(|()| f.sync_all()).and_then(|()| std::fs::rename(&tmp, path));
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    done
 }
 
 // ---- HTTP client ----------------------------------------------------------------------------
@@ -2843,6 +2822,12 @@ pub fn resolve_pdf_file_for_doc(
 }
 
 /// Loads raw PDF bytes for `doc_id` (using local Zotero storage or cached `.source.pdf`).
+/// The paper's PDF when it is on this Mac already, kept by the app or by Zotero. Nothing is fetched.
+pub fn pdf_here(library: &Library, store: &Store, doc_id: &str) -> Option<PathBuf> {
+    let kept = library.pdf_cache_path(doc_id).ok().filter(|p| p.is_file());
+    kept.or_else(|| find_local_pdf(&store.settings().local_dir, &library.zotero_link(doc_id)?.attachment_key))
+}
+
 pub fn resolve_pdf_bytes_for_doc(
     library: &Library,
     store: &Store,
@@ -3226,7 +3211,7 @@ fn versions_of(body: &serde_json::Value) -> Result<HashMap<String, u64>, String>
 pub fn list_all_items(store: &Store, force_full: bool) -> Result<Vec<ZoteroItem>, String> {
     // One at a time: whoever comes meanwhile finds the work done and is told so by one short answer.
     static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = ONE.held();
     let (api, user_id, settings) = connect(store)?;
     let zotero = LibraryReader(&api);
     let local_keys = local_storage_key_set(&settings.local_dir);
@@ -3846,7 +3831,7 @@ pub fn read_text(
 ) -> Result<model::Doc, String> {
     // Asked for from two windows, it is read once.
     let lock = text_lock(doc_id);
-    let _reading = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _reading = lock.held();
     let unread = library.doc(doc_id)?;
     if !is_unread(&unread) {
         return Ok(unread.as_ref().clone());
@@ -4728,7 +4713,7 @@ pub fn sync_paper_annotations(
     doc_id: &str,
 ) -> Result<SyncSummary, String> {
     let lock = sync_lock(doc_id);
-    let _running = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _running = lock.held();
     let (user_id, key, settings) = require_auth(store)?;
     let mut link = library
         .zotero_link(doc_id)
@@ -5650,7 +5635,7 @@ static NOTES_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Reads the notes, changes them and saves them, with nothing else writing in between.
 fn update_local_notes(library: &Library, doc_id: &str, change: impl FnOnce(&mut Vec<PaperNote>)) -> Result<Vec<PaperNote>, String> {
-    let _held = NOTES_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = NOTES_FILE.held();
     crate::library::check_readable(&notes_path(library, doc_id))?;
     let before = read_notes(library, doc_id);
     let mut notes = before.clone();
@@ -5747,7 +5732,7 @@ impl NoteHome {
         if !picture_re().is_match(md) {
             return (md.to_string(), None);
         }
-        let _one = SENDING.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = SENDING.held();
         let known: Vec<String> = kept_parts(was).into_iter().filter_map(|p| p.picture).collect();
         let list = self.pictures.join("sent.json");
         let mut sent: Vec<SentPicture> = std::fs::read(&list).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -5963,7 +5948,7 @@ fn arrived(n: &PaperNote, there: &RemoteNote) -> bool {
 /// lost or doubled when the connection breaks in between; an edit made meanwhile stays and waits for the next sync.
 pub fn sync_paper_notes(library: &Library, store: &Store, doc_id: &str) -> Result<NotesSync, String> {
     let lock = sync_lock(&format!("{doc_id} notes"));
-    let _running = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _running = lock.held();
     let mut done = NotesSync::default();
     if library.zotero_link(doc_id).is_some_and(|l| of_other_account(&l, &store.settings().user_id)) {
         done.error = Some(OTHER_ACCOUNT.into());
@@ -6361,6 +6346,7 @@ pub fn sync_pending(library: &Library, store: &Store, marks: bool) -> Result<Pen
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use crate::annotations::{create_local, AnnotationType, CreateAnnotationInput, TextAnchor};
     use crate::pdfmap::{AnnotationPosition, PageMap, PdfMap, WordBox};
     use serde_json::{json, Value};
@@ -6617,12 +6603,12 @@ mod tests {
                 let mut body = vec![0; len];
                 reader.read_exact(&mut body).unwrap();
                 // Taken out while it runs, since it edits the library the sync is working on.
-                let hook = fake.lock().unwrap().on_request.take();
+                let hook = fake.held().on_request.take();
                 if let Some(mut hook) = hook {
                     hook(&method, &path);
-                    fake.lock().unwrap().on_request = Some(hook);
+                    fake.held().on_request = Some(hook);
                 }
-                let mut fake = fake.lock().unwrap();
+                let mut fake = fake.held();
                 fake.requests += 1;
                 if !fake.stumble.is_empty() {
                     let code = fake.stumble.remove(0);
@@ -6669,8 +6655,8 @@ mod tests {
         let (library, store, fake) = synced_library("add-opened");
         let asked = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = asked.clone();
-        fake.lock().unwrap().on_request = Some(Box::new(move |method, path| {
-            log.lock().unwrap().push(format!("{method} {}", path.split("/users/1").last().unwrap().split('?').next().unwrap()));
+        fake.held().on_request = Some(Box::new(move |method, path| {
+            log.held().push(format!("{method} {}", path.split("/users/1").last().unwrap().split('?').next().unwrap()));
         }));
         let (user_id, ..) = require_auth(&store).unwrap();
         write_private(&store.index_path(&user_id), &serde_json::to_vec(&DiskLibraryIndex { format: INDEX_FORMAT, version: 1, ..Default::default() }).unwrap()).unwrap();
@@ -6683,11 +6669,11 @@ mod tests {
 
         let started = Instant::now();
         let added = add_existing_doc_to_zotero(&library, &store, &doc.id, &[]).unwrap();
-        println!("{:?} {:?}", started.elapsed(), asked.lock().unwrap());
+        println!("{:?} {:?}", started.elapsed(), asked.held());
         assert_eq!(added.moved, ["arxiv-1706.03762"]);
         assert_eq!(library.annotations(&added.meta.id).len(), 1);
         let link = library.zotero_link(&added.meta.id).unwrap();
-        assert_eq!(fake.lock().unwrap().files, [link.attachment_key.clone()]);
+        assert_eq!(fake.held().files, [link.attachment_key.clone()]);
         assert_eq!(library.pdf_cache_path(&added.meta.id).and_then(|p| std::fs::read(p).map_err(|e| e.to_string())).unwrap(), b"%PDF-1.4 the one here already");
         // The list has it with its file, though the list was not read anew.
         let listed = list_all_items(&store, false).unwrap();
@@ -6696,9 +6682,9 @@ mod tests {
         // Added once more, it is found and nothing is made twice.
         library.save(&doc).unwrap();
         library.save_pdf(&doc.id, b"%PDF-1.4 the one here already").unwrap();
-        let writes = fake.lock().unwrap().writes;
+        let writes = fake.held().writes;
         assert_eq!(add_existing_doc_to_zotero(&library, &store, &doc.id, &[]).unwrap().meta.id, added.meta.id);
-        let again = fake.lock().unwrap();
+        let again = fake.held();
         assert!(again.writes <= writes + 1 && again.items.len() == 2, "{} {}", again.writes - writes, again.items.len());
     }
 
@@ -6716,7 +6702,7 @@ mod tests {
         stale.attachment_key = None;
         let index = DiskLibraryIndex { format: INDEX_FORMAT, version: 3, items: vec![old, stale], ..Default::default() };
         write_private(&store.index_path(&user_id), &serde_json::to_vec(&index).unwrap()).unwrap();
-        fake.lock().unwrap().items.push(item("BBBBBBB2", "New"));
+        fake.held().items.push(item("BBBBBBB2", "New"));
 
         assert_eq!(item_of(&store, "zotero-bbbbbbb2").unwrap().attachment_key.as_deref(), Some("PDFPDF01"));
         let saved: DiskLibraryIndex = serde_json::from_slice(&std::fs::read(store.index_path(&user_id)).unwrap()).unwrap();
@@ -6735,17 +6721,17 @@ mod tests {
         let asked = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = asked.clone();
         {
-            let mut z = fake.lock().unwrap();
+            let mut z = fake.held();
             z.version = 200;
             z.items = (0..120).map(|n| item(n, n + 1)).collect();
             // Listed by Zotero, but not a paper.
             z.items.push(json!({"key": "WEBPAGE2", "version": 150, "data": {"key": "WEBPAGE2", "itemType": "attachment", "contentType": "text/html"}}));
-            z.on_request = Some(Box::new(move |_, path| log.lock().unwrap().push(path.split("/users/77/").last().unwrap().to_string())));
+            z.on_request = Some(Box::new(move |_, path| log.held().push(path.split("/users/77/").last().unwrap().to_string())));
         }
         let read = |force: bool| {
-            asked.lock().unwrap().clear();
+            asked.held().clear();
             let list = list_all_items(&store, force).unwrap();
-            let keys = asked.lock().unwrap().iter().filter_map(|p| Some(p.split("itemKey=").nth(1)?.split(',').count())).sum::<usize>();
+            let keys = asked.held().iter().filter_map(|p| Some(p.split("itemKey=").nth(1)?.split(',').count())).sum::<usize>();
             (list, keys)
         };
         let (list, keys) = read(false);
@@ -6753,7 +6739,7 @@ mod tests {
 
         // One edited, one in the trash, one deleted, one new, and a file for one whose version stays.
         {
-            let mut z = fake.lock().unwrap();
+            let mut z = fake.held();
             z.version = 210;
             z.items[3]["data"]["title"] = "Edited".into();
             z.items[3]["version"] = 201.into();
@@ -6773,7 +6759,7 @@ mod tests {
         assert_eq!(by["PAPER006"].attachment_filename.as_deref(), Some("six.pdf"));
 
         // Started again, it goes on from what was saved, and reading all of it comes to the same.
-        api_cache().lock().unwrap().all_items.remove("77");
+        api_cache().held().all_items.remove("77");
         let (again, keys) = read(false);
         assert_eq!((serde_json::to_value(&again).unwrap(), keys), (serde_json::to_value(&list).unwrap(), 0));
         let (all, keys) = read(true);
@@ -6781,14 +6767,14 @@ mod tests {
 
         // While Zotero fails nothing is taken for read: the change is there the next time.
         {
-            let mut z = fake.lock().unwrap();
+            let mut z = fake.held();
             z.version = 220;
             z.items[0]["data"]["title"] = "Later".into();
             z.items[0]["version"] = 220.into();
             z.down = true;
         }
         assert!(list_all_items(&store, false).is_err());
-        fake.lock().unwrap().down = false;
+        fake.held().down = false;
         assert!(read(false).0.iter().any(|i| i.title == "Later"));
 
         // The one on this Mac goes first; without its PDFs an item has none.
@@ -6797,19 +6783,19 @@ mod tests {
         std::fs::create_dir_all(Path::new(&store.settings().local_dir).join("storage/PDFPDF88")).unwrap();
         invalidate_local_storage_cache();
         {
-            let mut z = fake.lock().unwrap();
+            let mut z = fake.held();
             z.version = 230;
             z.items.push(pdf("PDFPDF88", 230));
         }
         assert_eq!(of(&read(false).0), (Some("PDFPDF88".into()), true));
         {
-            let mut z = fake.lock().unwrap();
+            let mut z = fake.held();
             z.version = 240;
             z.items.retain(|i| i["key"] != "PDFPDF88");
         }
         assert_eq!(of(&read(false).0), (Some("PDFPDF77".into()), false));
         {
-            let mut z = fake.lock().unwrap();
+            let mut z = fake.held();
             z.version = 250;
             z.items.retain(|i| i["key"] != "PDFPDF77");
         }
@@ -6950,15 +6936,15 @@ one <strong>bold</strong>
         assert_eq!(note_picture(&library, &store, &id).unwrap(), png(1));
         assert!(note_picture(&library, &store, "../../etc/passwd").is_err());
         let html = |k: &str| {
-            let f = fake.lock().unwrap();
+            let f = fake.held();
             f.items.iter().find(|i| i["key"] == k).unwrap()["data"]["note"].as_str().unwrap().to_string()
         };
-        let pictures = || fake.lock().unwrap().items.iter().filter(|i| i["data"]["linkMode"] == "embedded_image").count();
+        let pictures = || fake.held().items.iter().filter(|i| i["data"]["linkMode"] == "embedded_image").count();
         let text = format!("one\n\n![Figure 2](note-image:{id})\n\ntwo");
         let made = send_note(&library, &store, None, &text).unwrap();
         assert_eq!((made.sync_state, pictures()), (SyncState::Synced, 1), "{made:?}");
         let key = made.zotero_key.clone().unwrap();
-        let item = fake.lock().unwrap().items.iter().find(|i| i["data"]["linkMode"] == "embedded_image").unwrap().clone();
+        let item = fake.held().items.iter().find(|i| i["data"]["linkMode"] == "embedded_image").unwrap().clone();
         assert_eq!(item["data"]["parentItem"], key.as_str());
         let sent = item["key"].as_str().unwrap().to_string();
         assert!(html(&key).contains(&format!("<p><img data-attachment-key=\"{sent}\" alt=\"Figure 2\"></p>")), "{}", html(&key));
@@ -6967,10 +6953,10 @@ one <strong>bold</strong>
         // The editor still has the name from before: it is the same picture.
         let again = send_note(&library, &store, Some(&key), &format!("{text}!")).unwrap();
         assert_eq!((pictures(), again.markdown.contains(&sent)), (1, true));
-        assert_eq!(fake.lock().unwrap().files.len(), 1);
+        assert_eq!(fake.held().files.len(), 1);
 
         // No room for the file: the text goes, and the picture waits without being made twice.
-        fake.lock().unwrap().full = true;
+        fake.held().full = true;
         let id = add_note_picture(&library, &png(2)).unwrap();
         let more = format!("{}\n\n![Figure 3](note-image:{id})", again.markdown);
         for _ in 0..2 {
@@ -6978,7 +6964,7 @@ one <strong>bold</strong>
             assert_eq!((n.sync_state, pictures()), (SyncState::PendingUpdate, 2));
             assert!(html(&key).contains("[Figure 3]") && n.markdown.contains(&id));
         }
-        fake.lock().unwrap().full = false;
+        fake.held().full = false;
         let all = sync_paper_notes(&library, &store, PAPER).unwrap().notes;
         assert_eq!((all.len(), all[0].sync_state.clone(), pictures()), (1, SyncState::Synced, 2), "{all:?}");
         assert_eq!(html(&key).matches("<img").count(), 2);
@@ -6991,17 +6977,17 @@ one <strong>bold</strong>
     }
 
     fn note_there(fake: &Arc<Mutex<FakeZotero>>, key: &str) -> String {
-        let f = fake.lock().unwrap();
+        let f = fake.held();
         f.items.iter().find(|i| i["key"] == key).unwrap()["data"]["note"].as_str().unwrap().to_string()
     }
 
     /// Notes that Zotero has and that are not in its trash.
     fn notes_there(fake: &Arc<Mutex<FakeZotero>>) -> usize {
-        fake.lock().unwrap().items.iter().filter(|i| i["data"]["itemType"] == "note" && i["data"]["deleted"] != 1).count()
+        fake.held().items.iter().filter(|i| i["data"]["itemType"] == "note" && i["data"]["deleted"] != 1).count()
     }
 
     fn change_there(fake: &Arc<Mutex<FakeZotero>>, key: &str, data: Value) {
-        fake.lock().unwrap().handle("PATCH", &format!("/users/1/items/{key}"), &data.to_string());
+        fake.held().handle("PATCH", &format!("/users/1/items/{key}"), &data.to_string());
     }
 
     /// Saves a note and syncs, as the app does soon after; the note as it then is.
@@ -7015,7 +7001,7 @@ one <strong>bold</strong>
     fn note_edits_reach_zotero_or_wait_for_it() {
         let (library, store, fake) = synced_library("notes");
         let made = save_paper_note(&library, PAPER, None, "first", None).unwrap();
-        assert_eq!((made.sync_state, fake.lock().unwrap().writes), (SyncState::PendingCreate, 0), "saved here before anything is sent");
+        assert_eq!((made.sync_state, fake.held().writes), (SyncState::PendingCreate, 0), "saved here before anything is sent");
         let made = sync_paper_notes(&library, &store, PAPER).unwrap().notes.remove(0);
         assert_eq!(made.sync_state, SyncState::Synced);
         let key = made.zotero_key.clone().unwrap();
@@ -7024,14 +7010,14 @@ one <strong>bold</strong>
         assert!(note_there(&fake, &key).contains("second"));
 
         // Zotero is out of reach: an edit and a new note stay, also through syncs.
-        fake.lock().unwrap().down = true;
+        fake.held().down = true;
         save_paper_note(&library, PAPER, Some(&made.id), "third", None).unwrap();
         let new = save_paper_note(&library, PAPER, None, "new one", None).unwrap();
         for _ in 0..2 {
             let r = sync_paper_notes(&library, &store, PAPER).unwrap();
             assert!(r.waiting == 2 && r.notes.len() == 2 && r.error.is_some(), "{r:#?}");
         }
-        fake.lock().unwrap().down = false;
+        fake.held().down = false;
         let r = sync_pending(&library, &store, false).unwrap();
         assert_eq!((r.waiting, r.notes.as_slice(), r.error), (0, [PAPER.to_string()].as_slice(), None));
         assert!(note_there(&fake, &key).contains("third") && notes_there(&fake) == 2);
@@ -7074,25 +7060,25 @@ one <strong>bold</strong>
         let account = |id: &str| store.save_settings(&Settings { user_id: id.into(), ..store.settings() }).unwrap();
 
         // Another account, which has none of this.
-        let theirs = std::mem::take(&mut fake.lock().unwrap().items);
-        let writes = fake.lock().unwrap().writes;
+        let theirs = std::mem::take(&mut fake.held().items);
+        let writes = fake.held().writes;
         account("2");
         assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap_err(), OTHER_ACCOUNT);
         assert_eq!(sync_paper_notes(&library, &store, PAPER).unwrap().error.as_deref(), Some(OTHER_ACCOUNT));
         let r = sync_pending(&library, &store, true).unwrap();
         assert_eq!((r.waiting, r.annotations.len() + r.notes.len(), r.error), (0, 0, None));
         assert_eq!(waiting_elsewhere(&library, &store), 3);
-        assert_eq!((library.annotations(PAPER), load_local_notes(&library, PAPER), fake.lock().unwrap().writes), (marks, notes, writes));
+        assert_eq!((library.annotations(PAPER), load_local_notes(&library, PAPER), fake.held().writes), (marks, notes, writes));
 
         // Back again: all of it goes where it was meant to.
-        fake.lock().unwrap().items = theirs;
+        fake.held().items = theirs;
         account("1");
         assert_eq!(waiting_elsewhere(&library, &store), 0);
         let r = sync_pending(&library, &store, true).unwrap();
         assert_eq!((r.waiting, r.error), (0, None));
         let left = library.annotations(PAPER);
         assert_eq!((left.len(), left[0].sync_state, left[0].comment.as_str()), (1, SyncState::Synced, "edited"));
-        let f = fake.lock().unwrap();
+        let f = fake.held();
         assert_eq!(f.items.iter().filter(|i| i["data"]["itemType"] == "annotation" && i["data"]["deleted"] != 1).count(), 1);
         drop(f);
         assert!(note_there(&fake, note.zotero_key.as_ref().unwrap()).contains("two"));
@@ -7103,12 +7089,12 @@ one <strong>bold</strong>
         let (library, store, fake) = synced_library("notes-deleted");
         let one = send_note(&library, &store, None, "one").unwrap();
         let two = send_note(&library, &store, None, "two").unwrap();
-        fake.lock().unwrap().down = true;
+        fake.held().down = true;
         delete_paper_note(&library, PAPER, &one.id).unwrap();
         for _ in 0..2 {
             assert_eq!(sync_paper_notes(&library, &store, PAPER).unwrap().notes.len(), 1);
         }
-        fake.lock().unwrap().down = false;
+        fake.held().down = false;
         let r = sync_pending(&library, &store, false).unwrap();
         assert_eq!((r.waiting, notes_there(&fake), load_local_notes(&library, PAPER).len()), (0, 1, 1));
         // Trashed in Zotero: gone here too, unless it was edited here since.
@@ -7124,7 +7110,7 @@ one <strong>bold</strong>
     fn a_lost_reply_neither_doubles_nor_splits_a_note() {
         let (library, store, fake) = synced_library("notes-lost");
         let n = save_paper_note(&library, PAPER, None, "# Title\ntext", None).unwrap();
-        fake.lock().unwrap().lose_replies = 4;
+        fake.held().lose_replies = 4;
         assert!(sync_paper_notes(&library, &store, PAPER).unwrap().error.is_some());
         assert_eq!(notes_there(&fake), 1);
         // Edited before the next try, which finds the first one there.
@@ -7135,14 +7121,14 @@ one <strong>bold</strong>
         assert!(note_there(&fake, &key).contains("longer"));
 
         save_paper_note(&library, PAPER, Some(&n.id), "# Title\nonce more", None).unwrap();
-        fake.lock().unwrap().lose_replies = 4;
+        fake.held().lose_replies = 4;
         assert!(sync_paper_notes(&library, &store, PAPER).unwrap().error.is_some());
         let r = sync_paper_notes(&library, &store, PAPER).unwrap();
         assert_eq!((r.waiting, r.kept_both, r.notes.len(), notes_there(&fake)), (0, 0, 1, 1), "{r:#?}");
 
         // Made, the reply lost, and deleted before the next try.
         let gone = save_paper_note(&library, PAPER, None, "gone", None).unwrap();
-        fake.lock().unwrap().lose_replies = 4;
+        fake.held().lose_replies = 4;
         sync_paper_notes(&library, &store, PAPER).unwrap();
         delete_paper_note(&library, PAPER, &gone.id).unwrap();
         let r = sync_paper_notes(&library, &store, PAPER).unwrap();
@@ -7159,13 +7145,13 @@ one <strong>bold</strong>
             assert_eq!(sync_paper_notes(&library, &store, PAPER).unwrap().notes[0].markdown, text);
         }
         // A tag makes a new version there, but no new text.
-        let writes = fake.lock().unwrap().writes;
+        let writes = fake.held().writes;
         change_there(&fake, n.zotero_key.as_ref().unwrap(), json!({"tags": [{"tag": "x"}]}));
         assert_eq!(sync_paper_notes(&library, &store, PAPER).unwrap().notes[0].markdown, text);
         let more = format!("{text}\nmore");
         let r = send_note(&library, &store, Some(&n.id), &more).unwrap();
         assert_eq!((r.markdown, r.sync_state, notes_there(&fake)), (more, SyncState::Synced, 1));
-        assert_eq!(fake.lock().unwrap().writes, writes + 1, "nothing is sent that did not change");
+        assert_eq!(fake.held().writes, writes + 1, "nothing is sent that did not change");
     }
 
     #[test]
@@ -7175,7 +7161,7 @@ one <strong>bold</strong>
         let lib = library.clone();
         let id = n.id.clone();
         let mut count = 0;
-        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+        fake.held().on_request = Some(Box::new(move |method, _| {
             if method != "GET" {
                 count += 1;
                 save_paper_note(&lib, PAPER, Some(&id), &format!("a{count}"), None).unwrap();
@@ -7185,7 +7171,7 @@ one <strong>bold</strong>
         assert_eq!((r.notes[0].markdown.as_str(), r.waiting), ("a1", 1));
         let r = sync_paper_notes(&library, &store, PAPER).unwrap();
         assert_eq!((r.notes[0].markdown.as_str(), r.waiting), ("a2", 1));
-        fake.lock().unwrap().on_request = None;
+        fake.held().on_request = None;
         let r = sync_paper_notes(&library, &store, PAPER).unwrap();
         assert_eq!((r.notes[0].markdown.as_str(), r.waiting, r.notes.len(), r.kept_both), ("a2", 0, 1, 0));
         assert!(note_there(&fake, r.notes[0].zotero_key.as_ref().unwrap()).contains("a2"));
@@ -7219,7 +7205,7 @@ one <strong>bold</strong>
         let (library, store, fake) = synced_library("notes-many");
         for i in 0..130 {
             let item = json!([{"itemType": "note", "parentItem": "ITEM0001", "note": format!("<p>n{i}</p>")}]);
-            fake.lock().unwrap().handle("POST", "/users/1/items", &item.to_string());
+            fake.held().handle("POST", "/users/1/items", &item.to_string());
         }
         for _ in 0..2 {
             assert_eq!(sync_paper_notes(&library, &store, PAPER).unwrap().notes.len(), 130);
@@ -7236,7 +7222,7 @@ one <strong>bold</strong>
     fn a_lost_reply_neither_doubles_nor_revives_an_annotation() {
         let (library, store, fake) = synced_library("marks-lost");
         let one = add(&library, AnnotationType::Highlight, "We assemble features", "");
-        fake.lock().unwrap().lose_replies = 4;
+        fake.held().lose_replies = 4;
         assert!(sync_paper_annotations(&library, &store, PAPER).is_err());
         library.update_annotations(PAPER, |all| all[0].comment = "edited since".into()).unwrap();
         for _ in 0..2 {
@@ -7245,21 +7231,21 @@ one <strong>bold</strong>
         let now = library.annotations(PAPER);
         assert_eq!((now.len(), now[0].sync_state, now[0].is(&one.id)), (1, SyncState::Synced, true), "{now:#?}");
         {
-            let f = fake.lock().unwrap();
+            let f = fake.held();
             assert_eq!((f.items.len(), f.items[0]["data"]["annotationComment"].as_str()), (1, Some("edited since")));
         }
         let two = add(&library, AnnotationType::Highlight, "from deeper layers", "");
-        fake.lock().unwrap().lose_replies = 4;
+        fake.held().lose_replies = 4;
         assert!(sync_paper_annotations(&library, &store, PAPER).is_err());
         library.update_annotations(PAPER, |all| all.iter_mut().find(|a| a.is(&two.id)).unwrap().sync_state = SyncState::PendingDelete).unwrap();
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        assert_eq!((library.annotations(PAPER).len(), fake.lock().unwrap().items.len()), (1, 1));
+        assert_eq!((library.annotations(PAPER).len(), fake.held().items.len()), (1, 1));
         // A single one is not even noticed.
         add(&library, AnnotationType::Highlight, "from deeper layers", "again");
-        fake.lock().unwrap().lose_replies = 1;
+        fake.held().lose_replies = 1;
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert!(library.annotations(PAPER).iter().all(|a| a.sync_state == SyncState::Synced));
-        assert_eq!(fake.lock().unwrap().items.len(), 2);
+        assert_eq!(fake.held().items.len(), 2);
     }
 
     #[test]
@@ -7269,7 +7255,7 @@ one <strong>bold</strong>
         let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert_eq!((done.pushed, done.unplaced, done.failed), (1, 0, 0));
         let pos: Value =
-            serde_json::from_str(fake.lock().unwrap().items[0]["data"]["annotationPosition"].as_str().unwrap()).unwrap();
+            serde_json::from_str(fake.held().items[0]["data"]["annotationPosition"].as_str().unwrap()).unwrap();
         assert_eq!(pos["pageIndex"], 1);
         assert_eq!(pos["rects"][0][1], 400.0);
     }
@@ -7313,7 +7299,7 @@ one <strong>bold</strong>
         assert_eq!(moved.sync_state, SyncState::PendingUpdate);
         assert_eq!(of("We assemble features").position, before, "a mark made elsewhere stays");
         assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap().pushed, 1);
-        let sent = fake.lock().unwrap().items.iter().any(|i| {
+        let sent = fake.held().items.iter().any(|i| {
             i["data"]["annotationPosition"].as_str().is_some_and(|p| serde_json::from_str::<AnnotationPosition>(p).ok() == moved.position)
         });
         assert!(sent, "the corrected place reaches Zotero");
@@ -7325,7 +7311,7 @@ one <strong>bold</strong>
         add(&library, AnnotationType::Highlight, "이 문장은 원문에 없습니다", "");
         let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert_eq!((done.pushed, done.unplaced), (0, 1));
-        assert!(fake.lock().unwrap().items.is_empty());
+        assert!(fake.held().items.is_empty());
         assert_eq!(library.annotations(PAPER).len(), 1);
     }
 
@@ -7347,7 +7333,7 @@ one <strong>bold</strong>
         // Uploaded with the bad position, as the earlier version did.
         {
             let ann = &library.annotations(PAPER)[0];
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             let body = Value::Array(vec![annotations::to_zotero_create_payload(ann, "ATTA0001")]).to_string();
             f.handle("POST", "/users/1/items", &body);
         }
@@ -7360,7 +7346,7 @@ one <strong>bold</strong>
             })
             .unwrap();
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        let f = fake.lock().unwrap();
+        let f = fake.held();
         assert_eq!(f.items.len(), 1);
         assert!(f.items[0]["data"]["annotationPosition"].as_str().unwrap().contains("\"pageIndex\":1"));
         assert_eq!(f.items[0]["data"]["annotationPageLabel"], "2");
@@ -7387,7 +7373,7 @@ one <strong>bold</strong>
         change_there(&fake, &key, json!({"annotationComment": "first, and more from the iPad", "tags": [{"tag": "ipad"}]}));
         edit(&library, &a.id, json!({"color": "#ff6666", "tags": ["mac"]}));
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        let there = fake.lock().unwrap().items.iter().find(|i| i["key"] == key).unwrap()["data"].clone();
+        let there = fake.held().items.iter().find(|i| i["key"] == key).unwrap()["data"].clone();
         assert_eq!((there["annotationComment"].as_str(), there["annotationColor"].as_str()), (Some("first, and more from the iPad"), Some("#ff6666")));
         let mut tags: Vec<_> = there["tags"].as_array().unwrap().iter().map(|t| t["tag"].as_str().unwrap().to_string()).collect();
         tags.sort();
@@ -7407,7 +7393,7 @@ one <strong>bold</strong>
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         let here = library.annotations(PAPER).remove(0);
         assert!(here.comment.contains("from the iPad") && here.comment.contains("from the Mac"), "{}", here.comment);
-        assert_eq!(fake.lock().unwrap().items[0]["data"]["annotationComment"], here.comment);
+        assert_eq!(fake.held().items[0]["data"]["annotationComment"], here.comment);
         // And no more of them the next time.
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert_eq!(library.annotations(PAPER)[0].comment, here.comment);
@@ -7426,7 +7412,7 @@ one <strong>bold</strong>
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         let here = library.annotations(PAPER);
         assert_eq!(here.iter().map(|a| a.comment.as_str()).collect::<Vec<_>>(), ["an hour of thought"]);
-        assert_eq!(fake.lock().unwrap().items.len(), 1);
+        assert_eq!(fake.held().items.len(), 1);
     }
 
     #[test]
@@ -7443,10 +7429,10 @@ one <strong>bold</strong>
         for (i, text) in ["We assemble", "features from", "deeper layers"].into_iter().enumerate() {
             add(&library, AnnotationType::Highlight, text, &format!("{i}"));
         }
-        fake.lock().unwrap().stumble = vec![429, 503, 0];
+        fake.held().stumble = vec![429, 503, 0];
         sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert!(library.annotations(PAPER).iter().all(|a| a.sync_state == SyncState::Synced));
-        assert_eq!(fake.lock().unwrap().items.len(), 3);
+        assert_eq!(fake.held().items.len(), 3);
     }
 
     #[test]
@@ -7475,13 +7461,13 @@ one <strong>bold</strong>
 
     /// What goes wrong during the next sync.
     fn trouble(dice: &mut Dice, fake: &Arc<Mutex<FakeZotero>>) {
-        let mut f = fake.lock().unwrap();
+        let mut f = fake.held();
         f.stumble = (0..dice.roll(6)).map(|_| [0, 429, 500, 503, 502, 409][dice.roll(6)]).collect();
         f.lose_replies = [0, 0, 1, 2, 5][dice.roll(5)];
     }
 
     fn calm(fake: &Arc<Mutex<FakeZotero>>) {
-        let mut f = fake.lock().unwrap();
+        let mut f = fake.held();
         f.stumble.clear();
         f.lose_replies = 0;
     }
@@ -7492,7 +7478,7 @@ one <strong>bold</strong>
     fn annotations_come_through_any_mess() {
         for seed in rounds(20) {
             let (library, store, fake) = synced_library(&format!("mess-{seed}"));
-            fake.lock().unwrap().versioned = true;
+            fake.held().versioned = true;
             let mut dice = Dice(seed * 7919 + 1);
             let colors = ["#ff6666", "#5fb236", "#2ea8e5", "#a28ae5"];
             // What was written, and in which annotation: it is named by the first word it was given.
@@ -7500,7 +7486,7 @@ one <strong>bold</strong>
             let name = |comment: &str| comment.split_whitespace().next().unwrap_or_default().to_string();
             for step in 0..40 {
                 let here = load(&library);
-                let there: Vec<(String, String)> = fake.lock().unwrap().items.iter().map(|i| (i["key"].as_str().unwrap().to_string(), i["data"]["annotationComment"].as_str().unwrap().to_string())).collect();
+                let there: Vec<(String, String)> = fake.held().items.iter().map(|i| (i["key"].as_str().unwrap().to_string(), i["data"]["annotationComment"].as_str().unwrap().to_string())).collect();
                 let word = format!("w{step}");
                 match dice.roll(10) {
                     0 | 1 => {
@@ -7534,7 +7520,7 @@ one <strong>bold</strong>
                     9 if !there.is_empty() && dice.roll(2) == 0 => {
                         let (key, comment) = &there[dice.roll(there.len())];
                         thrown_away.insert(name(comment));
-                        let mut f = fake.lock().unwrap();
+                        let mut f = fake.held();
                         f.version += 1;
                         f.items.retain(|i| i["key"] != key.as_str());
                     }
@@ -7557,7 +7543,7 @@ one <strong>bold</strong>
             };
             let mut ours: Vec<_> = here.iter().map(|a| (a.zotero_key.clone().unwrap(), a.comment.clone(), a.color.clone(), tags(a.tags.clone()))).collect();
             let text = |v: &Value| v.as_str().unwrap().to_string();
-            let mut theirs: Vec<_> = fake.lock().unwrap().items.iter().map(|i| {
+            let mut theirs: Vec<_> = fake.held().items.iter().map(|i| {
                 let d = &i["data"];
                 (text(&i["key"]), text(&d["annotationComment"]), text(&d["annotationColor"]), tags(d["tags"].as_array().unwrap().iter().map(|t| text(&t["tag"])).collect()))
             }).collect();
@@ -7570,7 +7556,7 @@ one <strong>bold</strong>
             }
             // And then there is nothing more to do: one question, no change.
             let count = || {
-                let f = fake.lock().unwrap();
+                let f = fake.held();
                 (f.requests, f.version)
             };
             let before = count();
@@ -7595,7 +7581,7 @@ one <strong>bold</strong>
             let mut log = Vec::new();
             for step in 0..30 {
                 let here = load_local_notes(&library, PAPER);
-                let there: Vec<(String, String)> = fake.lock().unwrap().items.iter().filter(|i| i["data"]["deleted"] != 1).map(|i| (i["key"].as_str().unwrap().to_string(), plain(&i["data"]["note"]))).collect();
+                let there: Vec<(String, String)> = fake.held().items.iter().filter(|i| i["data"]["deleted"] != 1).map(|i| (i["key"].as_str().unwrap().to_string(), plain(&i["data"]["note"]))).collect();
                 let word = format!("w{step}");
                 match dice.roll(8) {
                     0 | 1 => {
@@ -7631,7 +7617,7 @@ one <strong>bold</strong>
                 }
                 if dice.roll(3) == 0 {
                     trouble(&mut dice, &fake);
-                    log.push(format!("sync, trouble {:?}", Some(fake.lock().unwrap()).map(|f| (f.stumble.clone(), f.lose_replies))));
+                    log.push(format!("sync, trouble {:?}", Some(fake.held()).map(|f| (f.stumble.clone(), f.lose_replies))));
                     let _ = sync_paper_notes(&library, &store, PAPER);
                     calm(&fake);
                 }
@@ -7642,7 +7628,7 @@ one <strong>bold</strong>
             let here = read_notes(&library, PAPER);
             assert!(here.iter().all(|n| n.sync_state == SyncState::Synced), "{seed}: {here:#?}");
             let mut ours: Vec<_> = here.iter().map(|n| (n.zotero_key.clone().unwrap(), n.markdown.trim().to_string())).collect();
-            let mut theirs: Vec<_> = fake.lock().unwrap().items.iter().filter(|i| i["data"]["deleted"] != 1).map(|i| (i["key"].as_str().unwrap().to_string(), plain(&i["data"]["note"]).trim().to_string())).collect();
+            let mut theirs: Vec<_> = fake.held().items.iter().filter(|i| i["data"]["deleted"] != 1).map(|i| (i["key"].as_str().unwrap().to_string(), plain(&i["data"]["note"]).trim().to_string())).collect();
             ours.sort();
             theirs.sort();
             assert_eq!(ours, theirs, "{seed}");
@@ -7664,7 +7650,7 @@ one <strong>bold</strong>
     fn an_edited_item_keeps_what_was_changed_in_zotero() {
         let (library, store, fake) = synced_library("item-edit");
         {
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             f.version = 9;
             f.items.push(paper("PAPER001", 9, json!({"tags": [{"tag": "auto", "type": 1}, {"tag": "old"}, {"tag": "theirs"}], "collections": ["COLL0001", "COLL0002"]})));
         }
@@ -7678,15 +7664,15 @@ one <strong>bold</strong>
             all["expectedVersion"] = 3.into();
             update_item(&library, &store, "PAPER001", serde_json::from_value(all).unwrap())
         };
-        let data = || fake.lock().unwrap().items[0]["data"].clone();
+        let data = || fake.held().items[0]["data"].clone();
         // Another version alone is no conflict. The tags and collections of both sides are there, and the date is whole.
         let now = save(json!({"shortTitle": "P1", "tags": ["auto", "mine"], "collections": ["COLL0001", "COLL0003"]}), was.clone()).unwrap();
         assert_eq!((now.short_title.as_str(), now.tags.join(" "), now.collections.join(" ")), ("P1", "auto theirs mine".into(), "COLL0001 COLL0002 COLL0003".into()));
         assert_eq!((data()["date"].as_str(), &data()["tags"][0]), (Some("2024-03-15"), &json!({"tag": "auto", "type": 1})));
         // The same again changes nothing, so that an edit can be sent twice.
-        let writes = fake.lock().unwrap().writes;
+        let writes = fake.held().writes;
         save(json!({"shortTitle": "P1", "tags": ["auto", "mine"], "collections": ["COLL0001", "COLL0003"]}), was.clone()).unwrap();
-        assert_eq!(fake.lock().unwrap().writes, writes);
+        assert_eq!(fake.held().writes, writes);
         // The same field changed to something else on both sides is one, until the reader chooses.
         change_there(&fake, "PAPER001", json!({"title": "Theirs"}));
         let e = save(json!({"title": "Ours"}), was.clone()).unwrap_err();
@@ -7697,12 +7683,12 @@ one <strong>bold</strong>
         // A change that arrives while this one is on its way is not overwritten, and a lost reply is not an error.
         let other = fake.clone();
         let mut once = false;
-        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+        fake.held().on_request = Some(Box::new(move |method, _| {
             if method == "PATCH" && !std::mem::replace(&mut once, true) {
                 change_there(&other, "PAPER001", json!({"url": "https://example.org"}));
             }
         }));
-        fake.lock().unwrap().lose_replies = 1;
+        fake.held().lose_replies = 1;
         let edit = serde_json::from_value(json!({"shortTitle": "P2", "was": {"shortTitle": "P1"}})).unwrap();
         let now = update_item(&library, &store, "PAPER001", edit).unwrap();
         assert_eq!((now.short_title.as_str(), now.url.as_str()), ("P2", "https://example.org"));
@@ -7712,7 +7698,7 @@ one <strong>bold</strong>
     fn many_items_change_although_one_does_not() {
         let (library, store, fake) = synced_library("many");
         {
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             f.version = 200;
             f.items = (0..120).map(|n| paper(&format!("PAPER{n:03}"), n + 1, json!({"tags": [{"tag": "auto", "type": 1}]}))).collect();
         }
@@ -7720,56 +7706,56 @@ one <strong>bold</strong>
         // One is changed in Zotero between reading and writing, and the connection is bad.
         let other = fake.clone();
         let mut once = false;
-        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+        fake.held().on_request = Some(Box::new(move |method, _| {
             if method == "POST" && !std::mem::replace(&mut once, true) {
                 change_there(&other, "PAPER007", json!({"title": "Edited"}));
-                other.lock().unwrap().lose_replies = 1;
+                other.held().lose_replies = 1;
             }
         }));
         let input = BatchModifyInput { item_keys: keys.clone(), add_collection: Some("COLL0001".into()), add_tags: vec!["new".into()], ..Default::default() };
         let all = batch_modify_items(&store, input).unwrap();
         assert!(all.len() == 120 && all.iter().all(|i| i.tags == ["auto", "new"] && i.collections == ["COLL0001"]));
         {
-            let f = fake.lock().unwrap();
+            let f = fake.held();
             assert!(f.items.iter().all(|i| i["data"]["tags"] == json!([{"tag": "auto", "type": 1}, {"tag": "new"}]) && i["data"]["collections"] == json!(["COLL0001"])));
             assert!(f.items.iter().any(|i| i["data"]["title"] == "Edited"));
         }
         // To the trash and out of it, and then for good.
         assert_eq!(batch_delete_items(&library, &store, keys).unwrap(), 121);
-        assert!(fake.lock().unwrap().items.iter().all(|i| i["data"]["deleted"] == 1));
+        assert!(fake.held().items.iter().all(|i| i["data"]["deleted"] == 1));
         restore_item(&store, "PAPER007").unwrap();
         delete_item_permanently(&library, &store, "PAPER001").unwrap();
         delete_item_permanently(&library, &store, "PAPER001").unwrap();
-        fake.lock().unwrap().items.retain(|i| i["key"].as_str().unwrap() < "PAPER045");
-        fake.lock().unwrap().stumble = vec![503, 0];
+        fake.held().items.retain(|i| i["key"].as_str().unwrap() < "PAPER045");
+        fake.held().stumble = vec![503, 0];
         assert_eq!(empty_trash(&library, &store).unwrap(), 43);
-        assert_eq!(fake.lock().unwrap().items.len(), 1);
+        assert_eq!(fake.held().items.len(), 1);
     }
 
     #[test]
     fn collections_are_made_once_and_go_as_a_whole() {
         let (library, store, fake) = synced_library("collections");
         store.save_settings(&Settings { user_id: "78".into(), ..store.settings() }).unwrap();
-        fake.lock().unwrap().lose_replies = 1;
+        fake.held().lose_replies = 1;
         let top = create_collection(&store, "Top", None, None).unwrap();
         let sub = create_collection(&store, "Sub", Some(&top.key), None).unwrap();
-        fake.lock().unwrap().lose_replies = 1;
+        fake.held().lose_replies = 1;
         assert_eq!(rename_collection(&store, &sub.key, "Below").unwrap().parent_collection, Some(top.key.clone()));
         let names: Vec<_> = list_collections(&store).unwrap().into_iter().map(|c| c.name).collect();
         assert_eq!(names, ["Below", "Top"]);
         {
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             f.items.push(paper("PAPER001", 1, json!({"collections": [sub.key]})));
             f.items.push(paper("PAPER002", 1, json!({})));
         }
         // When it can't be told what is in it, nothing goes.
         invalidate_api_cache();
-        fake.lock().unwrap().down = true;
+        fake.held().down = true;
         assert!(delete_collection(&library, &store, &top.key, true).is_err());
-        fake.lock().unwrap().down = false;
+        fake.held().down = false;
         let done = delete_collection(&library, &store, &top.key, true).unwrap();
         assert_eq!((done.deleted_collections, done.deleted_items), (vec![sub.key, top.key], vec!["zotero-paper001".to_string()]));
-        let f = fake.lock().unwrap();
+        let f = fake.held();
         assert_eq!(f.items.iter().map(|i| (i["key"].as_str().unwrap(), i["data"]["deleted"] == 1)).collect::<Vec<_>>(), [("PAPER001", true), ("PAPER002", false)]);
     }
 
@@ -7779,7 +7765,7 @@ one <strong>bold</strong>
         let (library, store, fake) = synced_library("cut");
         let marks: Vec<Value> = (0..130).map(|n| json!({"key": format!("MARK{n:04}"), "version": 1, "data": {"key": format!("MARK{n:04}"), "itemType": "annotation", "annotationType": "note", "annotationComment": format!("{n}"), "annotationColor": "#ffd400", "annotationPosition": r#"{"pageIndex":0,"rects":[[10,10,20,20]]}"#, "annotationSortIndex": "00000|000000|00000", "parentItem": "ATTA0001", "tags": []}})).collect();
         {
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             f.version = 5;
             f.items = marks;
         }
@@ -7787,9 +7773,9 @@ one <strong>bold</strong>
         // Another program deletes one after the first page was read: what moved up must not be missed.
         let other = fake.clone();
         let mut once = false;
-        fake.lock().unwrap().on_request = Some(Box::new(move |_, path| {
+        fake.held().on_request = Some(Box::new(move |_, path| {
             if path.ends_with("start=100") && !std::mem::replace(&mut once, true) {
-                let mut f = other.lock().unwrap();
+                let mut f = other.held();
                 f.version += 1;
                 f.items.remove(3);
             }
@@ -7805,7 +7791,7 @@ one <strong>bold</strong>
         let doomed = add(&library, AnnotationType::Highlight, "from deeper layers", "");
         let lib = library.clone();
         let mut acted = false;
-        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+        fake.held().on_request = Some(Box::new(move |method, _| {
             if method != "POST" || std::mem::replace(&mut acted, true) {
                 return;
             }
@@ -7827,13 +7813,13 @@ one <strong>bold</strong>
         comments.sort();
         assert_eq!(comments, ["edited", "written during the sync"]);
         assert!(library.annotations(PAPER).iter().all(|a| a.sync_state == SyncState::Synced));
-        assert_eq!(fake.lock().unwrap().items.len(), 2, "the deleted one is gone from Zotero too");
+        assert_eq!(fake.held().items.len(), 2, "the deleted one is gone from Zotero too");
     }
 
     #[test]
     fn one_refused_annotation_does_not_hold_up_or_duplicate_the_others() {
         let (library, store, fake) = synced_library("refused");
-        fake.lock().unwrap().refuse = Some("text");
+        fake.held().refuse = Some("text");
         add(&library, AnnotationType::Highlight, "We assemble features", "");
         add(&library, AnnotationType::Text, "", "refused");
         add(&library, AnnotationType::Note, "", "a sticky note");
@@ -7842,7 +7828,7 @@ one <strong>bold</strong>
             assert_eq!(done.failed, 1);
             assert!(done.error.is_some());
         }
-        assert_eq!(fake.lock().unwrap().items.len(), 2);
+        assert_eq!(fake.held().items.len(), 2);
         assert_eq!(library.annotations(PAPER).len(), 3);
     }
 
@@ -7863,7 +7849,7 @@ one <strong>bold</strong>
         let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert_eq!((done.pushed, done.failed), (2, 0), "{:?}", done.error);
         let sent = |fake: &Arc<Mutex<FakeZotero>>, kind: &str| -> (Value, Value) {
-            let f = fake.lock().unwrap();
+            let f = fake.held();
             let d = f.items.iter().map(|i| &i["data"]).find(|d| d["annotationType"] == kind).unwrap().clone();
             let p = serde_json::from_str(d["annotationPosition"].as_str().unwrap()).unwrap();
             (d, p)
@@ -7889,7 +7875,7 @@ one <strong>bold</strong>
         drag(&library, &area.id, 200.0);
         let (lib, id) = (library.clone(), area.id.clone());
         let mut acted = false;
-        fake.lock().unwrap().on_request = Some(Box::new(move |method, _| {
+        fake.held().on_request = Some(Box::new(move |method, _| {
             if method == "PATCH" && !std::mem::replace(&mut acted, true) {
                 drag(&lib, &id, 100.0);
             }
@@ -7904,7 +7890,7 @@ one <strong>bold</strong>
 
         // Made larger and turned in Zotero.
         {
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             f.version += 1;
             let v = f.version;
             let item = f.items.iter_mut().find(|i| i["data"]["annotationType"] == "text").unwrap();
@@ -7921,7 +7907,7 @@ one <strong>bold</strong>
         let (library, store, fake) = synced_library("gone");
         let ann = add(&library, AnnotationType::Highlight, "We assemble features", "");
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        fake.lock().unwrap().items.clear();
+        fake.held().items.clear();
         library
             .update_annotations(PAPER, |all| {
                 // Found by the id it had before the upload.
@@ -7931,7 +7917,7 @@ one <strong>bold</strong>
             })
             .unwrap();
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        assert_eq!(fake.lock().unwrap().items[0]["data"]["annotationComment"], "still wanted");
+        assert_eq!(fake.held().items[0]["data"]["annotationComment"], "still wanted");
         assert!(sync_pending(&library, &store, true).unwrap().annotations.is_empty());
     }
 
@@ -7967,7 +7953,7 @@ one <strong>bold</strong>
             let dir = zotero.join("storage").join(key);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("paper.pdf"), line_pdf(LINE, *down)).unwrap();
-            fake.lock().unwrap().items.push(json!({"key": key, "version": 1, "data": {
+            fake.held().items.push(json!({"key": key, "version": 1, "data": {
                 "key": key, "itemType": "attachment", "parentItem": "ITEM0001", "linkMode": "imported_file",
                 "contentType": "application/pdf", "filename": "paper.pdf"
             }}));
@@ -7982,7 +7968,7 @@ one <strong>bold</strong>
     fn mark_in_zotero(library: &Library, fake: &Arc<Mutex<FakeZotero>>, on: &str, key: &str, text: &str) -> AnnotationPosition {
         let pdf = std::fs::read(library.root().join("zotero/storage").join(on).join("paper.pdf")).unwrap();
         let at = pdfmap::find_text_position(&pdfmap::from_pdf_bytes(&pdf).unwrap(), text, None).unwrap();
-        fake.lock().unwrap().items.push(json!({"key": key, "version": 5, "data": {
+        fake.held().items.push(json!({"key": key, "version": 5, "data": {
             "key": key, "itemType": "annotation", "parentItem": on, "annotationType": "highlight", "annotationText": text,
             "annotationColor": "#ffd400", "annotationSortIndex": at.sort_index, "annotationPageLabel": "1",
             "annotationPosition": serde_json::to_string(&at.position).unwrap()
@@ -8041,7 +8027,7 @@ one <strong>bold</strong>
         assert_eq!(left, 0);
         // The mark made before the paper was in Zotero goes there with the next sync.
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        assert!(fake.lock().unwrap().items.iter().any(|i| i["data"]["annotationComment"] == "mine"));
+        assert!(fake.held().items.iter().any(|i| i["data"]["annotationComment"] == "mine"));
     }
 
     fn para(id: u32, text: &str) -> model::Block {
@@ -8115,19 +8101,19 @@ one <strong>bold</strong>
     fn merging_moves_notes_and_marked_pdfs_to_the_item_that_stays() {
         let (library, store, fake) = with_pdfs("merge", &[("ATTA0001", 0)]);
         let child = |key: &str, kind: &str, parent: &str| json!({"key": key, "version": 1, "data": {"key": key, "itemType": kind, "parentItem": parent, "linkMode": "imported_file", "contentType": "application/pdf", "filename": "paper.pdf"}});
-        fake.lock().unwrap().items.extend([
+        fake.held().items.extend([
             child("ATTA0002", "attachment", "ITEM0002"),
             child("ATTA0003", "attachment", "ITEM0002"),
             child("MARK0002", "annotation", "ATTA0002"),
             child("N0TE2222", "note", "ITEM0002"),
         ]);
         move_children(&connect(&store).unwrap().0, "ITEM0002", "ITEM0001").unwrap();
-        let parent = |k: &str| fake.lock().unwrap().items.iter().find(|i| i["key"] == k).unwrap()["data"]["parentItem"].as_str().unwrap().to_string();
+        let parent = |k: &str| fake.held().items.iter().find(|i| i["key"] == k).unwrap()["data"]["parentItem"].as_str().unwrap().to_string();
         assert_eq!(["ATTA0002", "ATTA0003", "MARK0002", "N0TE2222"].map(parent), ["ITEM0001", "ITEM0002", "ATTA0002", "ITEM0001"]);
         // An item without a PDF gets those there are.
         move_children(&connect(&store).unwrap().0, "ITEM0002", "ITEM0003").unwrap();
         assert_eq!(parent("ATTA0003"), "ITEM0003");
-        fake.lock().unwrap().down = true;
+        fake.held().down = true;
         assert!(move_children(&connect(&store).unwrap().0, "ITEM0001", "ITEM0003").is_err());
         drop(library);
     }
@@ -8140,7 +8126,7 @@ one <strong>bold</strong>
         let opened = open().unwrap();
         let id = opened.meta.id.clone();
         assert_eq!((id.as_str(), opened.used_local_pdf), ("zotero-item0009", true));
-        assert_eq!(fake.lock().unwrap().total, 0, "Zotero isn't waited for");
+        assert_eq!(fake.held().total, 0, "Zotero isn't waited for");
         let doc = library.doc(&id).unwrap();
         assert!(is_unread(&doc) && doc.title == "Deeper Layers");
         assert!(open().is_none(), "a paper that is here is imported as before");
@@ -8192,7 +8178,7 @@ one <strong>bold</strong>
         // Marked here, it goes to the PDF that is marked in Zotero.
         add(&library, AnnotationType::Highlight, "deeper layers", "");
         sync_paper_annotations(&library, &store, PAPER).unwrap();
-        assert_eq!(fake.lock().unwrap().items.last().unwrap()["data"]["parentItem"], "ATTA0002");
+        assert_eq!(fake.held().items.last().unwrap()["data"]["parentItem"], "ATTA0002");
         assert_eq!(library.annotations(PAPER).len(), 2);
     }
 
@@ -8200,7 +8186,7 @@ one <strong>bold</strong>
     fn a_linked_pdf_removed_in_zotero_gives_way_to_the_one_that_is_left() {
         let (library, store, fake) = with_pdfs("removed-pdf", &[("ATTA0001", 0), ("ATTA0002", 40)]);
         let at = mark_in_zotero(&library, &fake, "ATTA0002", "MARK0001", "assemble features");
-        fake.lock().unwrap().items[0]["data"]["deleted"] = 1.into();
+        fake.held().items[0]["data"]["deleted"] = 1.into();
         let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert!(done.pdf_changed, "laid out differently: the view has to open the other one");
         assert_eq!((linked_to(&library).as_str(), &done.annotations[0].position), ("ATTA0002", &Some(at)));
@@ -8215,7 +8201,7 @@ one <strong>bold</strong>
         let on = |map: &PdfMap| pdfmap::find_text_position(map, "assemble features", None).unwrap().position;
         let old = on(&library.pdf_map(PAPER).unwrap());
         library.update_annotations(PAPER, |all| all[0].position = Some(old.clone())).unwrap();
-        fake.lock().unwrap().items[0]["data"]["deleted"] = 1.into();
+        fake.held().items[0]["data"]["deleted"] = 1.into();
         let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
         let new = on(&library.pdf_map(PAPER).unwrap());
         assert_ne!(old, new);
@@ -8231,7 +8217,7 @@ one <strong>bold</strong>
         add(&library, AnnotationType::Highlight, "deeper layers", "");
         let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
         assert_eq!((done.pushed, done.failed, linked_to(&library).as_str()), (1, 0, "ATTA0002"));
-        assert_eq!(fake.lock().unwrap().items.last().unwrap()["data"]["parentItem"], "ATTA0002");
+        assert_eq!(fake.held().items.last().unwrap()["data"]["parentItem"], "ATTA0002");
     }
 
     #[test]
@@ -8256,7 +8242,7 @@ one <strong>bold</strong>
             let done = sync_paper_annotations(&library, &store, PAPER).unwrap();
             assert_eq!((done.annotations.len(), done.deleted), (2, 0));
         }
-        let f = fake.lock().unwrap();
+        let f = fake.held();
         let sent = &f.items.iter().find(|i| i["key"] == "MARK0002").unwrap()["data"];
         assert_eq!((&sent["annotationComment"], &sent["parentItem"]), (&json!("seen here"), &json!("ATTA0002")));
         assert_eq!(serde_json::from_str::<AnnotationPosition>(sent["annotationPosition"].as_str().unwrap()).unwrap(), there);
@@ -8264,16 +8250,16 @@ one <strong>bold</strong>
 
         // Zotero can't list the item's PDFs for a moment: nothing disappears.
         let hidden: Vec<Value> = {
-            let mut f = fake.lock().unwrap();
+            let mut f = fake.held();
             let (pdfs, rest) = std::mem::take(&mut f.items).into_iter().partition(|i| i["data"]["itemType"] == "attachment");
             f.items = rest;
             pdfs
         };
         assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap().annotations.len(), 2);
-        fake.lock().unwrap().items.extend(hidden);
+        fake.held().items.extend(hidden);
 
         // Removed in Zotero, it goes here too.
-        fake.lock().unwrap().items.retain(|i| i["key"] != "MARK0002");
+        fake.held().items.retain(|i| i["key"] != "MARK0002");
         assert_eq!(sync_paper_annotations(&library, &store, PAPER).unwrap().annotations.len(), 1);
     }
 
@@ -8290,7 +8276,7 @@ one <strong>bold</strong>
                 });
             }
         });
-        assert_eq!(fake.lock().unwrap().items.len(), 1);
+        assert_eq!(fake.held().items.len(), 1);
     }
 
     #[test]

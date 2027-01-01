@@ -1,6 +1,7 @@
 //! What a bibliography entry points at: title, authors, year, abstract and citation count from
 //! OpenAlex, so a citation can be judged and opened without leaving the paper.
 
+use crate::files::Held;
 use regex::Regex;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -154,7 +155,7 @@ pub fn look_up(entry: &str) -> Result<Option<RefCard>, String> {
     if key.len() < 12 {
         return Ok(None);
     }
-    if let Some(c) = KNOWN.lock().unwrap().get(&key) {
+    if let Some(c) = KNOWN.held().get(&key) {
         return Ok(c.clone());
     }
     let http = reqwest::blocking::Client::builder()
@@ -164,7 +165,7 @@ pub fn look_up(entry: &str) -> Result<Option<RefCard>, String> {
         .build()
         .map_err(|_| "Couldn't start a connection".to_string())?;
     let found = find(&http, &entry)?;
-    let mut known = KNOWN.lock().unwrap();
+    let mut known = KNOWN.held();
     if known.len() > 2000 {
         known.clear();
     }

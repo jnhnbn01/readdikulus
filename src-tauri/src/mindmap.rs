@@ -4,6 +4,7 @@
 //!
 //! What was taken off the map stays off it, whatever a later roadmap says.
 
+use crate::files::Held;
 use crate::lang::Lang;
 use crate::llm::Backend;
 use crate::roadmap::Roadmap;
@@ -64,6 +65,10 @@ pub struct Map {
     /// Papers and links the reader took away.
     gone: Vec<String>,
     gone_links: Vec<(String, String)>,
+    /// When a paper was taken away, in Unix seconds: what the reader makes of it after that brings it back.
+    gone_at: BTreeMap<String, u64>,
+    /// Papers a roadmap brought that the AI was not asked about yet, by the roadmap's paper.
+    fresh: BTreeMap<String, Vec<String>>,
 }
 
 fn plain(title: &str) -> String {
@@ -78,10 +83,42 @@ fn pair(a: &str, b: &str) -> (String, String) {
     if a <= b { (a.into(), b.into()) } else { (b.into(), a.into()) }
 }
 
-/// Whether a paper of the library is the one on the map.
-pub fn same(title: &str, arxiv: &str, n: &Node) -> bool {
-    let (t, a) = (plain(title), bare(arxiv));
-    (!a.is_empty() && bare(&n.arxiv) == a) || (!t.is_empty() && plain(&n.title) == t)
+/// Finds papers by arXiv ID, else by title. Two with the same title and different IDs are two papers.
+pub struct Finder<T> {
+    ids: HashMap<String, Vec<T>>,
+    titles: HashMap<String, Vec<(String, T)>>,
+}
+impl<T> Default for Finder<T> {
+    fn default() -> Self {
+        Self { ids: HashMap::new(), titles: HashMap::new() }
+    }
+}
+impl<T: Clone> Finder<T> {
+    pub fn add(&mut self, title: &str, arxiv: &str, at: T) {
+        let (t, a) = (plain(title), bare(arxiv));
+        if !a.is_empty() {
+            self.ids.entry(a.clone()).or_default().push(at.clone());
+        }
+        if !t.is_empty() {
+            self.titles.entry(t).or_default().push((a, at));
+        }
+    }
+    pub fn all(&self, title: &str, arxiv: &str) -> Vec<T> {
+        let (t, a) = (plain(title), bare(arxiv));
+        let by_id = self.ids.get(&a).into_iter().flatten().cloned();
+        let by_title = self.titles.get(&t).into_iter().flatten().filter(|(b, _)| a.is_empty() || b.is_empty()).map(|(_, at)| at.clone());
+        by_id.chain(by_title).collect()
+    }
+    pub fn first(&self, title: &str, arxiv: &str) -> Option<T> {
+        self.all(title, arxiv).into_iter().next()
+    }
+}
+impl Finder<usize> {
+    fn of(nodes: &[Node]) -> Self {
+        let mut f = Self::default();
+        nodes.iter().enumerate().for_each(|(i, n)| f.add(&n.title, &n.arxiv, i));
+        f
+    }
 }
 
 /// A paper as it is put on the map.
@@ -92,16 +129,14 @@ pub struct Paper<'a> {
 }
 
 impl Map {
-    fn find(&self, title: &str, arxiv: &str) -> Option<usize> {
-        self.nodes.iter().position(|n| same(title, arxiv, n))
-    }
-
-    /// The paper's place on the map; a new one when it is not there. `None` when the reader took it away.
-    pub fn put(&mut self, p: &Paper) -> Option<usize> {
-        if let Some(i) = self.find(p.title, p.arxiv) {
+    /// The paper's place on the map; a new one when it is not there. `None` when the reader took it away and has made nothing of
+    /// it since (`made`, Unix seconds).
+    fn put(&mut self, on: &mut Finder<usize>, p: &Paper, made: u64) -> Option<usize> {
+        if let Some(i) = on.first(p.title, p.arxiv) {
             let n = &mut self.nodes[i];
-            if n.arxiv.is_empty() {
+            if n.arxiv.is_empty() && !p.arxiv.is_empty() {
                 n.arxiv = bare(p.arxiv);
+                on.add(p.title, p.arxiv, i);
             }
             n.year = n.year.or(p.year);
             return Some(i);
@@ -111,11 +146,29 @@ impl Map {
             return None;
         }
         let id = if a.is_empty() { format!("t:{t}") } else { format!("ax:{a}") };
-        if self.gone.iter().any(|g| *g == id || *g == format!("t:{t}")) {
-            return None;
+        let names = [id.clone(), format!("t:{t}")];
+        if self.gone.iter().any(|g| names.contains(g)) {
+            if names.iter().filter_map(|n| self.gone_at.get(n)).max().is_none_or(|at| made <= *at) {
+                return None;
+            }
+            self.forgive(&names);
         }
         self.nodes.push(Node { id, title: p.title.trim().into(), arxiv: a, year: p.year, seed: false });
+        on.add(p.title, p.arxiv, self.nodes.len() - 1);
         Some(self.nodes.len() - 1)
+    }
+
+    fn forgive(&mut self, names: &[String]) {
+        self.gone.retain(|g| !names.contains(g));
+        self.gone_at.retain(|g, _| !names.contains(g));
+    }
+
+    /// Papers something was distilled of, with when: they are on the map, roadmap or not.
+    pub fn put_all<'a>(&mut self, papers: impl Iterator<Item = (Paper<'a>, u64)>) {
+        let mut on = Finder::of(&self.nodes);
+        papers.for_each(|(p, made)| {
+            self.put(&mut on, &p, made);
+        });
     }
 
     fn linked(&self, a: &str, b: &str) -> bool {
@@ -139,10 +192,15 @@ impl Map {
     /// Two papers as one link: the reader's word before the AI's, and the order a roadmap gives.
     pub fn shown_links(&self) -> Vec<Link> {
         let mut out: Vec<Link> = Vec::new();
+        let mut at: HashMap<(String, String), usize> = HashMap::new();
         for l in &self.links {
-            let Some(o) = out.iter_mut().find(|o| pair(&o.a, &o.b) == pair(&l.a, &l.b)) else {
-                out.push(l.clone());
-                continue;
+            let o = match at.entry(pair(&l.a, &l.b)) {
+                std::collections::hash_map::Entry::Occupied(e) => &mut out[*e.get()],
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(out.len());
+                    out.push(l.clone());
+                    continue;
+                }
             };
             let turned = o.a != l.a;
             let order = o.after.or(l.after.map(|after| after != turned));
@@ -157,8 +215,8 @@ impl Map {
 
     /// Takes papers of `ids` off that nothing links to any more, unless the reader knows them.
     fn drop_loose(&mut self, ids: &HashSet<String>, known: &dyn Fn(&Node) -> bool) -> Vec<Node> {
-        let links = &self.links;
-        let (gone, left) = std::mem::take(&mut self.nodes).into_iter().partition(|n| ids.contains(&n.id) && !n.seed && !known(n) && !links.iter().any(|l| l.a == n.id || l.b == n.id));
+        let held: HashSet<&str> = self.links.iter().flat_map(|l| [l.a.as_str(), l.b.as_str()]).collect();
+        let (gone, left) = std::mem::take(&mut self.nodes).into_iter().partition(|n| ids.contains(&n.id) && !n.seed && !known(n) && !held.contains(n.id.as_str()));
         self.nodes = left;
         gone
     }
@@ -171,19 +229,31 @@ impl Map {
         }
         self.merged.insert(doc_id.into(), map.created_at);
         let before: HashSet<String> = self.nodes.iter().map(|n| n.id.clone()).collect();
-        let Some(seed) = self.put(&Paper { title, arxiv, year: None }) else { return Vec::new() };
+        let mut on = Finder::of(&self.nodes);
+        let Some(seed) = self.put(&mut on, &Paper { title, arxiv, year: None }, map.created_at) else { return Vec::new() };
         self.nodes[seed].seed = true;
         let seed = self.nodes[seed].id.clone();
         let (old, rest): (Vec<Link>, Vec<Link>) = std::mem::take(&mut self.links).into_iter().partition(|l| l.by == By::Roadmap && l.a == seed);
         self.links = rest;
         for (after, item) in map.stages.iter().flat_map(|s| s.items.iter().map(|i| (s.after, i))) {
-            if let Some(i) = self.put(&Paper { title: &item.title, arxiv: &item.id, year: item.year }) {
+            if let Some(i) = self.put(&mut on, &Paper { title: &item.title, arxiv: &item.id, year: item.year }, 0) {
                 let b = self.nodes[i].id.clone();
                 self.join(Link { a: seed.clone(), b, why: item.why.trim().into(), by: By::Roadmap, after: Some(after) });
             }
         }
         self.drop_loose(&old.into_iter().map(|l| l.b).collect(), known);
-        self.nodes.iter().map(|n| n.id.clone()).filter(|id| !before.contains(id)).collect()
+        let new: Vec<String> = self.nodes.iter().map(|n| n.id.clone()).filter(|id| !before.contains(id)).collect();
+        self.fresh.insert(doc_id.into(), new.clone());
+        new
+    }
+
+    /// What `doc_id`'s roadmap brought and the AI has not seen.
+    pub fn fresh(&self, doc_id: &str) -> Vec<String> {
+        let all = self.fresh.get(doc_id).cloned().unwrap_or_default();
+        all.into_iter().filter(|id| self.nodes.iter().any(|n| n.id == *id)).collect()
+    }
+    pub fn seen(&mut self, doc_id: &str) {
+        self.fresh.remove(doc_id);
     }
 
     /// Groups of papers that hang together.
@@ -249,10 +319,10 @@ impl Map {
                 }
             }
             Change::Restore(Taken { nodes, links }) => {
+                let on = Finder::of(&self.nodes);
                 for node in nodes {
-                    let title = format!("t:{}", plain(&node.title));
-                    self.gone.retain(|g| *g != node.id && *g != title);
-                    if !self.nodes.iter().any(|n| same(&node.title, &node.arxiv, n)) {
+                    self.forgive(&[node.id.clone(), format!("t:{}", plain(&node.title))]);
+                    if on.first(&node.title, &node.arxiv).is_none() && !self.nodes.iter().any(|n| n.id == node.id) {
                         self.nodes.push(node);
                     }
                 }
@@ -265,7 +335,10 @@ impl Map {
             Change::Remove { id } => {
                 if let Some(at) = self.nodes.iter().position(|n| n.id == id) {
                     let node = self.nodes.remove(at);
-                    self.gone.extend([id.clone(), format!("t:{}", plain(&node.title))]);
+                    let names = [id.clone(), format!("t:{}", plain(&node.title))];
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+                    self.gone_at.extend(names.iter().map(|n| (n.clone(), now)));
+                    self.gone.extend(names);
                     let (mine, rest): (Vec<Link>, Vec<Link>) = std::mem::take(&mut self.links).into_iter().partition(|l| l.a == id || l.b == id);
                     self.links = rest;
                     // What only its roadmap brought goes with it, and may come back with another.
@@ -283,17 +356,15 @@ impl Map {
 static LOCK: Mutex<()> = Mutex::new(());
 
 pub fn read(app_data: &Path) -> Map {
-    std::fs::read(app_data.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::library::read_or_put_aside(&app_data.join(FILE))
 }
 
 pub fn edit<R>(app_data: &Path, f: impl FnOnce(&mut Map) -> R) -> Result<R, String> {
-    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = LOCK.held();
     let path = app_data.join(FILE);
-    // One that can't be read is not written over.
-    let mut map: Map = match std::fs::read(&path) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|_| "Couldn't read the mind map".to_string())?,
-        Err(_) => Map::default(),
-    };
+    // One that can't be understood is put aside, not written over; the roadmaps make the map anew.
+    crate::library::check_readable(&path)?;
+    let mut map = read(app_data);
     let was = map.clone();
     let out = f(&mut map);
     if map != was {
@@ -384,6 +455,11 @@ mod tests {
         let items = items.iter().map(|(id, title)| Item { id: id.to_string(), title: title.to_string(), year: Some(2024), citations: None, relation: Relation::Reference, why: format!("why {title}"), focus: String::new() }).collect();
         Roadmap { version: 1, seed: "s".into(), lang: Lang::Ko, created_at: at, title: "t".into(), stages: vec![Stage { after: false, name: "n".into(), goal: "g".into(), items }], openalex: true }
     }
+    impl Map {
+        fn add(&mut self, title: &str, arxiv: &str, made: u64) -> Option<usize> {
+            self.put(&mut Finder::of(&self.nodes), &Paper { title, arxiv, year: None }, made)
+        }
+    }
     fn no(_: &Node) -> bool {
         false
     }
@@ -423,7 +499,7 @@ mod tests {
         assert_eq!((m.links[0].why.as_str(), m.links[0].by), ("mine", By::Reader));
         let (node, link) = (m.nodes[1].clone(), m.links[0].clone());
         m.change(Change::Remove { id: node.id.clone() }, &no);
-        assert_eq!((m.nodes.len(), m.links.len(), m.put(&Paper { title: "Beta", arxiv: "", year: None })), (1, 0, None));
+        assert_eq!((m.nodes.len(), m.links.len(), m.add("Beta", "", 0)), (1, 0, None));
         m.change(Change::Restore(Taken { nodes: vec![node], links: vec![link] }), &no);
         assert_eq!((m.nodes.len(), m.links.len()), (2, 1));
         // A link to nowhere or to itself is none.
@@ -489,16 +565,63 @@ mod tests {
     }
 
     #[test]
-    fn a_map_that_cannot_be_read_is_not_written_over() {
+    fn a_map_that_cannot_be_read_is_put_aside() {
         let dir = std::env::temp_dir().join(format!("rd-map-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        edit(&dir, |m| m.put(&Paper { title: "One", arxiv: "", year: None })).unwrap();
-        assert_eq!(read(&dir).nodes[0].title, "One");
+        edit(&dir, |m| m.add("One", "", 0)).unwrap();
         std::fs::write(dir.join(FILE), "{half").unwrap();
-        assert!(edit(&dir, |m| m.nodes.clear()).is_err());
-        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), "{half");
+        edit(&dir, |m| m.add("Two", "", 0)).unwrap();
+        assert_eq!(ids(&read(&dir)), ["t:two"]);
+        let aside = std::fs::read_dir(&dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("broken")).unwrap();
+        assert_eq!(std::fs::read_to_string(aside.path()).unwrap(), "{half");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_reader_makes_later_brings_a_paper_back() {
+        let mut m = Map::default();
+        m.merge("a", "Seed", "", &roadmap(1, &[("1", "Alpha")]), &no);
+        m.change(Change::Remove { id: "t:seed".into() }, &no);
+        m.put_all([(Paper { title: "Seed", arxiv: "", year: None }, 5)].into_iter());
+        assert!(m.nodes.is_empty());
+        let later = u64::MAX / 2;
+        assert_eq!(m.merge("a", "Seed", "", &roadmap(later, &[("1", "Alpha")]), &no), ["t:seed", "ax:1"]);
+        assert!(m.gone.is_empty() && m.gone_at.is_empty());
+    }
+
+    #[test]
+    fn two_papers_may_share_a_title() {
+        let mut m = Map::default();
+        m.merge("a", "Seed", "", &roadmap(1, &[("2401.00001", "World Models"), ("2402.00002", "World Models")]), &no);
+        assert_eq!(ids(&m), ["t:seed", "ax:2401.00001", "ax:2402.00002"]);
+        // One without an ID is the first of them.
+        assert_eq!(m.add("World models", "", 0), Some(1));
+    }
+
+    #[test]
+    fn what_a_roadmap_brought_waits_for_the_ai() {
+        let mut m = Map::default();
+        m.merge("a", "Seed", "", &roadmap(1, &[("1", "Alpha")]), &no);
+        assert_eq!(m.fresh("a"), ["t:seed", "ax:1"]);
+        m.change(Change::Remove { id: "ax:1".into() }, &no);
+        assert_eq!(m.fresh("a"), ["t:seed"]);
+        m.seen("a");
+        assert!(m.fresh("a").is_empty());
+    }
+
+    #[test]
+    fn a_large_map_is_quick() {
+        let mut m = Map::default();
+        let titles: Vec<(String, String)> = (0..4000).map(|i| (format!("24{:02}.{i:05}", i % 12 + 1), format!("A paper on subject number {i}"))).collect();
+        let began = std::time::Instant::now();
+        for (n, some) in titles.chunks(20).enumerate() {
+            let items: Vec<(&str, &str)> = some.iter().map(|(a, t)| (a.as_str(), t.as_str())).collect();
+            m.merge(&format!("d{n}"), &format!("Seed {n}"), "", &roadmap(1, &items), &no);
+        }
+        let shown = m.shown_links().len();
+        assert_eq!((m.nodes.len(), shown), (4200, 4000));
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     }
 
     /// `AI_DATA=<the app's data folder> cargo test --lib mindmap::tests::live_connect -- --exact --ignored --nocapture`:

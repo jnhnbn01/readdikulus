@@ -1,6 +1,7 @@
 // Auto Highlight where marks are made and kept: a button beside the pens, a card over it with what was marked, and its
 // sentences among the reader's own marks in the sidebar. One switch turns it on everywhere.
 
+import { namedIn, Shown } from './Shown'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { GUIDE_KINDS, guides, setGuideMarks, useGuideMarks } from './aids'
@@ -126,6 +127,7 @@ export function AutoEntry({ doc, point, onJump, onKeep }: { doc: Doc; point: Aut
       </div>
       <blockquote className="ann-quote" dangerouslySetInnerHTML={{ __html: inline(point.at.text, doc.math) }} />
       <p className="ann-comment"><Note text={point.note} /></p>
+      {point.evidence && <Shown doc={doc} labels={namedIn(point.evidence, 1)} onJump={onJump} />}
     </article>
   )
 }

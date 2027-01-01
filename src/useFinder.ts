@@ -133,7 +133,7 @@ export function useFinder({
     x.view === 'arxiv'
       ? 'arXiv'
       : x.view === 'ai'
-        ? t('AI search')
+        ? t('AI Survey')
         : x.view === 'hot'
           ? t('Hot Papers')
           : x.view === 'ranking'

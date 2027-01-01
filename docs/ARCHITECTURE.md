@@ -39,7 +39,7 @@ readdikulus/
 │   ├── FeedSwitch.tsx / DockSeg.tsx / DockPop.tsx / YearRange.tsx / besidePop.ts
 │   │                           # arXiv and Hot Papers share a tab: the switch in their dock; cards over a dock's buttons
 │   ├── Outline.tsx / QuickOpen.tsx / CommandPalette.tsx / StatusBar.tsx / BottomPanel.tsx
-│   │                           # IDE pieces: outline explorer, ⌘P / ⌘⇧O, ⌘K, status bar, Problems/Tasks/AI activity
+│   │                           # Getting around: outline explorer, ⌘P / ⌘⇧O, ⌘K, status bar, Problems/Tasks/AI activity
 │   ├── ReadingBoard.tsx        # To read → Reading → Done / Revisit board
 │   ├── Glossary.tsx / GlossaryTerms.tsx / HoverPreview.tsx / BlockCopy.tsx
 │   │                           # Paper glossary, in-text term hints, citation & figure previews, copy LaTeX/Markdown/CSV
@@ -68,7 +68,7 @@ readdikulus/
 │   │   ├── model.rs / sentence.rs
 │   │   │                       # Doc/Block model, text cleanup (ligatures, soft hyphens, (cid:N)), sentence split
 │   │   ├── graph.rs            # Citation graph engine (see below)
-│   │   ├── link.rs / roadmap.rs / recommend.rs / search.rs / hotpapers.rs / hybrid.rs
+│   │   ├── link.rs / roadmap.rs / recommend.rs / search.rs / hotpapers.rs / fronts.rs / hybrid.rs
 │   │   ├── llm.rs / translate.rs / ask.rs / prompts.rs / usage.rs
 │   │   │                       # CLI + HTTP LLM backends, batched translation, Q&A, prompt files, token ledger
 │   │   ├── library.rs / storage.rs

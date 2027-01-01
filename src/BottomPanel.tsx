@@ -26,7 +26,7 @@ const KIND_LABEL: Record<string, string> = {
   glossary: 'Glossary',
   translate: 'Translation',
   roadmap: 'Roadmap',
-  search: 'AI search',
+  search: 'AI Survey',
   library: 'Library Q&A',
   equation: 'Equation',
   guide: 'Auto Highlight',

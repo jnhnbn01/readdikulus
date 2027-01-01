@@ -1367,7 +1367,7 @@ export function CitationGraphView({
 
           // Layer A: Broad oriented 2D Gaussian bounding envelope covering cluster members
           if (envX + boundR >= viewMinX && envX - boundR <= viewMaxX && envY + boundR >= viewMinY && envY - boundR <= viewMaxY) {
-            const envPeak = focusId ? 0.032 : isDark ? 0.16 : 0.115
+            const envPeak = focusId ? 0.03 : isDark ? 0.13 : 0.1
             ctx.save()
             ctx.translate(envX, envY)
             ctx.rotate(theta)
@@ -1383,24 +1383,6 @@ export function CitationGraphView({
             ctx.arc(0, 0, 1, 0, Math.PI * 2)
             ctx.fill()
             ctx.restore()
-          }
-
-          // Layer B: Per-node 2D Gaussian KDE kernels so dense regions glow deeper & every outer member is softly wrapped!
-          const kdeR = Math.min(185, Math.max(115, 150 - Math.min(35, m * 0.4)))
-          const kdePeak = (focusId ? 0.014 : isDark ? 0.072 : 0.052) * Math.min(1, 18 / Math.max(12, Math.sqrt(m) * 4.2))
-          for (let k = 0; k < m; k++) {
-            const pt = g.pts[k]!
-            if (pt.x + kdeR < viewMinX || pt.x - kdeR > viewMaxX || pt.y + kdeR < viewMinY || pt.y - kdeR > viewMaxY) {
-              continue
-            }
-            const kg = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, kdeR)
-            kg.addColorStop(0.0, hexToRgba(g.color, kdePeak))
-            kg.addColorStop(0.45, hexToRgba(g.color, kdePeak * 0.48))
-            kg.addColorStop(1.0, hexToRgba(g.color, 0))
-            ctx.fillStyle = kg
-            ctx.beginPath()
-            ctx.arc(pt.x, pt.y, kdeR, 0, Math.PI * 2)
-            ctx.fill()
           }
 
           const topExtent = Math.hypot(rx * sinT, ry * cosT)
@@ -1657,6 +1639,9 @@ export function CitationGraphView({
         ctx.fill()
       }
 
+      // What many of the library build on is larger.
+      const radiusOf = (n: SimNode) => baseDrawR * (0.78 + Math.min(1, Math.sqrt(n.inDegree) * 0.24))
+
       // 2. Draw visible nodes (screen-compensated crisp minimum radius + high-contrast rim!)
       const pulse = p.hoveredId ? 0.5 + 0.5 * Math.sin(now * 0.004) : 0
       const normalBorderW = Math.max(1.3 * invSqrtZoom, 1.45 * invZoom)
@@ -1674,7 +1659,7 @@ export function CitationGraphView({
         const isSearchHit = matchSet ? matchSet.has(n.id) : false
         const dim = (neighbors && !isNeighbor) || (matchSet && !isSearchHit)
         const baseColor = n.groupColor
-        const drawR = isHovered || isSel ? baseDrawR * 1.24 : baseDrawR
+        const drawR = radiusOf(n) * (isHovered || isSel ? 1.18 : 1)
 
         ctx.globalAlpha = dim ? 0.14 : 1
 
@@ -1760,6 +1745,17 @@ export function CitationGraphView({
           return false
         }
 
+        /** A name is not written over another paper's dot. */
+        const overNode = (own: SimNode, x1: number, y1: number, x2: number, y2: number) => {
+          for (let k = 0; k < nodes.length; k++) {
+            const o = nodes[k]!
+            if (o === own) continue
+            const r = radiusOf(o)
+            if (o.x + r > x1 && o.x - r < x2 && o.y + r > y1 && o.y - r < y2) return true
+          }
+          return false
+        }
+
         const scaleW = fontSize / 11
         const padX = 8 * invZoom
         const padY = 4 * invZoom
@@ -1770,12 +1766,12 @@ export function CitationGraphView({
         const drawnIds = new Set<string>()
         const drawLabel = (n: SimNode, isFocus: boolean) => {
           const tw = n.estLabelW * scaleW
-          const ly = n.y + baseDrawR + 5 * invSqrtZoom
+          const ly = n.y + radiusOf(n) + 5 * invSqrtZoom
           const x1 = n.x - tw * 0.5 - padX
           const y1 = ly - padY
           const x2 = n.x + tw * 0.5 + padX
           const y2 = ly + fontSize + padY
-          if (!isFocus && overlaps(x1, y1, x2, y2)) return
+          if (!isFocus && (overlaps(x1, y1, x2, y2) || overNode(n, x1 + padX, ly, x2 - padX, ly + fontSize))) return
           placedX1.push(x1)
           placedY1.push(y1)
           placedX2.push(x2)
@@ -2344,7 +2340,7 @@ export function CitationGraphView({
                     ? t('Classifying…')
                     : aiDomains.domains.length > 0
                       ? t('Re-classify')
-                      : `✦ ${t('Classify with AI')}`}
+                      : <><Glyph name="spark" size={13} /> {t('Classify with AI')}</>}
                 </button>
               )}
 
@@ -2397,7 +2393,7 @@ export function CitationGraphView({
               <div className="graph-hud-settings-wrap">
                 <button
                   type="button"
-                  className={`ui-btn graph-hud-icon-btn${controlsOpen ? ' primary' : ''}`}
+                  className={`ico${controlsOpen ? ' on' : ''}`}
                   onClick={() => setControlsOpen(v => !v)}
                   title={t('Graph display & physics controls')}
                   aria-label={t('Graph display & physics controls')}

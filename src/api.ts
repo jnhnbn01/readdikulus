@@ -904,6 +904,12 @@ export const api = {
   piecesChange: (docId: string, ids: number[], to: 'show' | 'fold' | 'forget') => invoke<void>('pieces_change', { docId, ids, to }),
   piecesSort: (docId: string, ids: number[]) => invoke<void>('pieces_sort', { docId, ids }),
   /** Small pictures of parts of pages. */
+  /** The first page of a paper, small; null when its PDF is not on this Mac. */
+  paperPage: (docId: string, attachment: string | null, width: number) => invoke<string | null>('paper_page', { docId, attachment, width }),
+  /** The first page of an arXiv paper that is not on this Mac; null when there is no picture of it. */
+  paperFront: (arxivId: string) => invoke<string | null>('paper_front', { arxivId }),
+  /** "Figure 3" or "Table 4" as the PDF prints it; null when it isn't found or the PDF is not on this Mac. */
+  paperFloat: (docId: string, label: string, width: number) => invoke<string | null>('paper_float', { docId, label, width }),
   pieceThumbs: (docId: string, spots: Spot[]) => invoke<(string | null)[]>('piece_thumbs', { docId, spots }),
   pieceGoTo: (from: string) => invoke<void>('piece_go_to', { from }),
   focusWindow: () => invoke<void>('focus_window'),

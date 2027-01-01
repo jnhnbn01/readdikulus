@@ -23,7 +23,7 @@
 .dst-comment header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dst-comment header b { font-weight: 600; color: color-mix(in srgb, var(--c) 85%, var(--text)); }
 .dst-comment header .ann-card-icon-btn { margin-left: auto; }
-.dst-comment blockquote { margin: 2px 0 4px; padding-left: 8px; border-left: 2px solid var(--c); font-family: var(--serif); color: var(--text-3); }
+.dst-comment blockquote { margin: 2px 0 4px; padding-left: 8px; border-left: 2px solid var(--c); color: var(--text-3); }
 .dst-comment p { margin: 2px 0 0; text-wrap: pretty; }
 .dst-comment.done { padding-bottom: 7px; opacity: .55; }
 

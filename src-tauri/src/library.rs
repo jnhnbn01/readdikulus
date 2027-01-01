@@ -1,5 +1,6 @@
 //! Papers and their translations as JSON files under the app data directory.
 
+use crate::files::Held;
 use crate::lang::Lang;
 use crate::model::{Doc, Unit};
 use crate::translate::Mode;
@@ -288,26 +289,18 @@ fn valid_id(id: &str) -> bool {
         && Lang::from_code(&last).is_none()
 }
 
-/// For what someone wrote: it is on the disk, not only on its way there, before the old file gives way.
+/// For what someone wrote. See [`crate::files::write_lasting`].
 pub(crate) fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    let write = || {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    };
-    write().map_err(|_: std::io::Error| "Couldn't save".to_string())
+    crate::files::write_lasting(path, bytes).map_err(|_| "Couldn't save".to_string())
 }
 
-/// Reads a list from a file. One that can't be understood is put aside, so that saving doesn't write over it.
-pub(crate) fn read_or_put_aside<T: serde::de::DeserializeOwned>(path: &Path) -> Vec<T> {
-    let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
+/// Reads what was saved. A file that can't be understood is put aside, so that saving doesn't write over it.
+pub(crate) fn read_or_put_aside<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
+    let Ok(bytes) = std::fs::read(path) else { return T::default() };
     serde_json::from_slice(&bytes).unwrap_or_else(|_| {
         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
         let _ = std::fs::rename(path, path.with_extension(format!("broken-{at}")));
-        Vec::new()
+        T::default()
     })
 }
 
@@ -320,10 +313,7 @@ pub(crate) fn check_readable(path: &Path) -> Result<(), String> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)
-        .and_then(|_| std::fs::rename(&tmp, path))
-        .map_err(|_| "Couldn't save".to_string())
+    crate::files::write_whole(path, bytes).map_err(|_| "Couldn't save".to_string())
 }
 
 impl Library {
@@ -360,20 +350,20 @@ impl Library {
     }
 
     fn put_now(&self, id: &str, suffix: &str, bytes: &[u8]) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         self.put(id, suffix, bytes)
     }
 
     /// Keeps the paper's PDF. Whole or not at all: half a file would be taken for the PDF from then on.
     pub fn save_pdf(&self, id: &str, bytes: &[u8]) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         write_atomic(&self.pdf_cache_path(id)?, bytes)
     }
 
     pub fn save(&self, doc: &Doc) -> Result<Meta, String> {
         let meta_path = self.path(&doc.id, "meta")?;
         // Read and write the meta under the lock so a read check set meanwhile isn't lost.
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         let old = std::fs::read(&meta_path)
             .ok()
             .and_then(|b| serde_json::from_slice::<Meta>(&b).ok());
@@ -386,7 +376,7 @@ impl Library {
         });
         let meta = Meta {
             id: doc.id.clone(),
-            title: doc.title.clone(),
+            title: crate::model::clear_title(&doc.title, &doc.math),
             source: doc.source.clone(),
             added_at,
             units: doc.units().len(),
@@ -410,6 +400,15 @@ impl Library {
             .filter_map(|b| serde_json::from_slice(&b).ok())
             .collect();
         out.sort_by_key(|m: &Meta| std::cmp::Reverse(m.added_at));
+        // Titles kept by versions before 1.6.1 may still have a formula's number, or thanks, in them. Once.
+        for m in out.iter_mut().filter(|m| m.title.contains("⟦M") || m.title.find("Thanks:").is_some_and(|i| i > 0)) {
+            let math = if m.title.contains("⟦M") { self.doc(&m.id).map(|d| d.math.clone()).unwrap_or_default() } else { Vec::new() };
+            let title = crate::model::clear_title(&m.title, &math);
+            if title != m.title {
+                m.title = title;
+                let _ = self.put_now(&m.id, "meta", &serde_json::to_vec(m).unwrap());
+            }
+        }
         out
     }
 
@@ -418,7 +417,7 @@ impl Library {
     pub fn doc(&self, id: &str) -> Result<Arc<Doc>, String> {
         let stamp = self.doc_stamp(id)?;
         {
-            let mut docs = self.docs.lock().unwrap();
+            let mut docs = self.docs.held();
             if let Some(at) = docs.iter().position(|d| d.id == id) {
                 let hit = docs.remove(at);
                 if hit.stamp == stamp {
@@ -433,7 +432,7 @@ impl Library {
         let doc: Arc<Doc> = Arc::new(
             serde_json::from_slice(&bytes).map_err(|_| "The saved paper is damaged".to_string())?,
         );
-        let mut docs = self.docs.lock().unwrap();
+        let mut docs = self.docs.held();
         docs.retain(|d| d.id != id);
         docs.push(KeptDoc { id: id.to_string(), size: bytes.len(), stamp, doc: doc.clone() });
         // The papers used last stay, up to a fixed amount of memory (always at least this one).
@@ -507,7 +506,7 @@ impl Library {
         lang: Lang,
         units: &[Unit],
     ) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         // A batch that finishes after the paper was removed must not leave a file behind.
         if !self.path(id, "doc")?.exists() {
             return Ok(());
@@ -527,7 +526,7 @@ impl Library {
         if lang != Lang::Ko {
             return Ok(());
         }
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         let mut all = self.translations(id, mode, lang);
         if !self.path(id, "doc")?.exists() || !crate::translate::gloss_once(&mut all, order) {
             return Ok(());
@@ -545,7 +544,7 @@ impl Library {
         lang: Lang,
         map: &HashMap<u32, Vec<String>>,
     ) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         if !self.path(id, "doc")?.exists() {
             return Ok(());
         }
@@ -608,14 +607,15 @@ impl Library {
         if !valid_id(id) {
             return Default::default();
         }
-        std::fs::read(self.distill_path(id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        read_or_put_aside(&self.distill_path(id))
     }
 
     pub fn set_distill(&self, id: &str, distill: &crate::distill::Distill) -> Result<(), String> {
         if !valid_id(id) {
             return Err("Couldn't find the paper".into());
         }
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
+        check_readable(&self.distill_path(id))?;
         write_durable(&self.distill_path(id), &serde_json::to_vec(distill).unwrap())
     }
 
@@ -636,7 +636,7 @@ impl Library {
 
     /// Changes the saved links, one change at a time: two answers may arrive together.
     pub fn change_code(&self, id: &str, lang: Lang, change: impl FnOnce(&mut crate::codelink::CodeMap)) -> Result<crate::codelink::CodeMap, String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         let mut map = self.code(id, lang).ok_or("The code links are gone. Link the code again")?;
         change(&mut map);
         self.put(id, &code_suffix(lang), &serde_json::to_vec(&map).unwrap())?;
@@ -659,7 +659,7 @@ impl Library {
     }
 
     pub fn set_read(&self, id: &str, read: bool) -> Result<Meta, String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         let path = self.path(id, "meta")?;
         let mut meta: Meta = std::fs::read(&path)
             .ok()
@@ -759,11 +759,11 @@ impl Library {
     /// version of the reader doesn't count (see [`Self::has_old_pdf_map`]).
     pub fn pdf_map(&self, id: &str) -> Option<Arc<crate::pdfmap::PdfMap>> {
         let stamp = self.pdf_map_stamp(id)?;
-        if let Some((_, _, map)) = self.maps.lock().unwrap().iter().find(|(of, at, _)| of == id && *at == stamp) {
+        if let Some((_, _, map)) = self.maps.held().iter().find(|(of, at, _)| of == id && *at == stamp) {
             return Some(map.clone());
         }
         let map = Arc::new(self.saved_pdf_map(id).filter(|m| m.version >= crate::pdfmap::VERSION)?);
-        let mut maps = self.maps.lock().unwrap();
+        let mut maps = self.maps.held();
         maps.retain(|(of, ..)| of != id);
         // Two papers can be side by side.
         maps.truncate(1);
@@ -805,7 +805,7 @@ impl Library {
         if !all.is_empty() {
             let _ = self.put_now(id, "popups", &serde_json::to_vec(all).unwrap());
         } else if let Ok(path) = self.path(&self.current_id(id), "popups") {
-            let _guard = self.write.lock().unwrap();
+            let _guard = self.write.held();
             let _ = std::fs::remove_file(path);
         }
     }
@@ -833,7 +833,7 @@ impl Library {
                 })?;
             }
         }
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         if !self.path(id, "doc")?.exists() {
             return Ok(());
         }
@@ -854,7 +854,7 @@ impl Library {
         id: &str,
         link: &crate::annotations::ZoteroLink,
     ) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         if !self.path(id, "doc")?.exists() {
             return Ok(());
         }
@@ -874,11 +874,11 @@ impl Library {
         id: &str,
         annotations: &[crate::annotations::Annotation],
     ) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         if !self.path(id, "doc")?.exists() {
             return Ok(());
         }
-        write_atomic(
+        write_durable(
             &self.path(id, "annotations")?,
             &serde_json::to_vec(annotations).unwrap(),
         )
@@ -888,7 +888,7 @@ impl Library {
     /// paper was made again in the meantime and has another block there.
     pub fn set_equation_tex(&self, id: &str, block: usize, picture: &str, lines: &[String]) -> Result<(), String> {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = ONE_AT_A_TIME.held();
         let mut doc = self.doc(id)?.as_ref().clone();
         match doc.blocks.get_mut(block) {
             Some(crate::model::Block::Equation { tex, image: Some(i), read }) if i == picture => {
@@ -907,7 +907,7 @@ impl Library {
         id: &str,
         change: impl FnOnce(&mut Vec<crate::annotations::Annotation>) -> R,
     ) -> Result<R, String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         check_readable(&self.path(id, "annotations")?)?;
         let mut all = self.annotations(id);
         let out = change(&mut all);
@@ -1142,7 +1142,7 @@ impl Library {
 
     /// Remembers that the paper `from_id` is `to_id` from now on.
     pub fn goes_on_as(&self, from_id: &str, to_id: &str) {
-        self.moved.lock().unwrap().insert(from_id.to_string(), to_id.to_string());
+        self.moved.held().insert(from_id.to_string(), to_id.to_string());
     }
 
     /// The paper `id` goes on as, after [`Self::move_paper`]; `id` itself while it is here.
@@ -1150,11 +1150,11 @@ impl Library {
         if self.meta(id).is_some() {
             return id.to_string();
         }
-        self.moved.lock().unwrap().get(id).cloned().unwrap_or_else(|| id.to_string())
+        self.moved.held().get(id).cloned().unwrap_or_else(|| id.to_string())
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         // Marks that Zotero doesn't have as they are here stay, and are sent when the paper is here again.
         let unsent = self.zotero_link(id).is_some() && self.annotations(id).iter().any(|a| a.sync_state != crate::annotations::SyncState::Synced);
         for suffix in all_suffixes() {
@@ -1195,7 +1195,7 @@ impl Library {
 
     /// Replaces every folder at once and returns what was kept.
     pub fn set_folders(&self, folders: Vec<Folder>) -> Result<Vec<Folder>, String> {
-        let _guard = self.write.lock().unwrap();
+        let _guard = self.write.held();
         check_readable(&self.folders_path())?;
         let folders = clean_folders(folders);
         self.write_folders(&folders)?;
@@ -1203,7 +1203,7 @@ impl Library {
     }
 
     fn write_folders(&self, folders: &[Folder]) -> Result<(), String> {
-        write_atomic(&self.folders_path(), &serde_json::to_vec(folders).unwrap())
+        write_durable(&self.folders_path(), &serde_json::to_vec(folders).unwrap())
     }
 }
 

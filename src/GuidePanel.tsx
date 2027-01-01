@@ -1,3 +1,4 @@
+import { Blank } from './Blank'
 import { Glyph } from './Glyph'
 import { useEffect, useRef } from 'react'
 import type { Doc, Lang } from './api'
@@ -51,14 +52,12 @@ export function GuidePanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump
         {making ? (
           <Making text={t('Reading the paper…')} onStop={stop} />
         ) : (
-          <div className="gd-empty">
-            <h3>{t('Start with the key sentences of the paper')}</h3>
-            <p>{t('The AI reads the whole paper once, then marks its problem, key idea, method, results and limitations right in the text, with the table or figure behind each result and what every symbol means.')}</p>
+          <Blank icon="autoMarker" title={t('Start with the key sentences of the paper')}>
             {error && <p className="gd-error">{error}</p>}
             <button type="button" className="ui-btn primary" onClick={make}>
               {t('Start Auto Highlight')}
             </button>
-          </div>
+          </Blank>
         )}
       </div>
     )

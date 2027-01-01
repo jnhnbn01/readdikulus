@@ -1,3 +1,4 @@
+import { Blank } from './Blank'
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import type { Annotation, Doc, Lang, UpdateAnnotationInput } from './api'
@@ -225,10 +226,7 @@ export function TranslationPanel({
   return (
     <div className="tr-panel">
       {empty ? (
-        <div className="tr-panel-empty">
-          <p>{t('Translate the paper to read it here, sentence by sentence, beside the PDF.')}</p>
-          {action}
-        </div>
+        <Blank icon="translate" title={t('Sentence by sentence, beside the PDF')}>{action}</Blank>
       ) : (
           <div
             ref={box}

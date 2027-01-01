@@ -146,7 +146,6 @@ export function CompareDialog({
         <div className="compare-body" ref={scrollRef}>
           {messages.length === 0 ? (
             <div className="compare-presets">
-              <p className="compare-hint">{t('Pick a comparison prompt or ask your own question below:')}</p>
               {presets.map(p => (
                 <button key={p} type="button" className="compare-preset-btn" onClick={() => void send(p)}>
                   {p}
@@ -158,7 +157,7 @@ export function CompareDialog({
               <div key={i} className={`compare-msg ${m.role}`}>
                 <div className="compare-bubble">
                   {m.role === 'assistant' ? (
-                    m.text ? <RichMarkdown text={m.text} /> : streaming ? '…' : ''
+                    m.text ? <RichMarkdown text={m.text} /> : streaming ? <span className="typing">{t('Reading the papers')}<span className="dots" /></span> : ''
                   ) : (
                     m.text
                   )}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { t, useT } from './i18n'
+import { t, uiLang, useT } from './i18n'
 import { DETACHED } from './appWindow'
 import { inline } from './render'
 import { installUpdate, useUpdate } from './update'
@@ -7,6 +7,17 @@ import { installUpdate, useUpdate } from './update'
 const SEEN_KEY = 'openpaper.seenVersion'
 const SHOW_FOR = 9000
 const NO_MATH: string[] = []
+/** The rest is in the changelog. */
+const SHOWN = 6
+/** Written in a language the reader did not choose: only its name says something. */
+const foreign = (item: string) => uiLang() !== 'en' && t(item) === item
+/** An item in a glance: its name, and the first sentence on it unless that is in a language the reader did not choose. */
+function brief(item: string, foreign: boolean): string {
+  const [, name, rest] = /^(\*\*.+?\*\*):?\s*([\s\S]*)$/.exec(item) ?? []
+  if (!name) return item
+  const first = rest && !foreign ? (/^.+?[.!?。](?=\s|$)/.exec(rest)?.[0] ?? rest) : ''
+  return first ? `${name}\n${first}` : name
+}
 
 export type Notes = { version: string; items: string[] }
 
@@ -119,8 +130,8 @@ export function PatchNotes() {
         </button>
       </div>
       <ul>
-        {notes.items.map((item, i) => (
-          <li key={i} dangerouslySetInnerHTML={{ __html: inline(t(item), NO_MATH) }} />
+        {notes.items.filter(item => !foreign(item) || !/^\*\*Fixed/.test(item)).slice(0, SHOWN).map((item, i) => (
+          <li key={i} dangerouslySetInnerHTML={{ __html: inline(brief(t(item), foreign(item)), NO_MATH) }} />
         ))}
       </ul>
       {/* Restarts with each pause, so the bar always shows a full countdown. */}

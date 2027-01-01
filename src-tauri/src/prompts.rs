@@ -258,9 +258,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|_| "Couldn't create prompts folder".to_string())?;
     }
-    let tmp = path.with_extension("md.tmp");
-    std::fs::write(&tmp, bytes).map_err(|_| "Couldn't write prompt file".to_string())?;
-    std::fs::rename(&tmp, path).map_err(|_| "Couldn't save prompt file".to_string())
+    crate::files::write_lasting(path, bytes).map_err(|_| "Couldn't save prompt file".to_string())
 }
 
 /// Returns the active prompt Markdown for `(id, lang)`: loads from `<app_data>/prompts/<lang>/`

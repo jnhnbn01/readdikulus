@@ -91,6 +91,7 @@ export function RightPanel({
       {rightTabNow === 'ai' ? (
         <DockedAssistantPane
           ask={assistant}
+          doc={doc}
           keeper={keeper}
           docTitle={doc.title}
           modelLogoId={modelLogo(askLlm?.backup ?? askLlm)}
@@ -109,6 +110,7 @@ export function RightPanel({
         <NotesPanel
           key={doc.id}
           docId={doc.id}
+          doc={doc}
           docTitle={doc.title}
           notes={paperNotes}
           error={annSyncError}

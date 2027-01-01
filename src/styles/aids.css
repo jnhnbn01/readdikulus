@@ -41,7 +41,7 @@
 
 .code-pin {
   position: absolute; z-index: 3; pointer-events: auto; display: grid; place-items: center; width: 20px; height: 18px; margin: -1px 0 0 -25px; padding: 0;
-  border: 0; border-radius: 5px; background: color-mix(in srgb, #1d4fd7 9%, #fff); color: #1d4fd7; cursor: pointer; opacity: .82;
+  border: 0; border-radius: 5px; background: color-mix(in srgb, #3d41cf 9%, #fff); color: #3d41cf; cursor: pointer; opacity: .82;
   transition: opacity .14s ease, transform .18s var(--ease-out), box-shadow .14s ease;
 }
 .code-pin:hover { opacity: 1; transform: scale(1.12); box-shadow: 0 1px 4px rgba(29, 79, 215, .28); }
@@ -293,7 +293,7 @@
 /* ---- The card of a cited paper ---- */
 .hp-card { padding: 4px 14px 14px; overflow-y: auto; font-size: var(--fs-2); line-height: 1.5; color: var(--text-3); animation: hp-in .16s ease; }
 @keyframes hp-in { from { opacity: 0; } }
-.hp-card h4 { margin: 0 0 4px; font: 600 calc(15px * var(--fz, 1))/1.38 var(--serif); color: var(--text); text-wrap: pretty; }
+.hp-card h4 { margin: 0 0 4px; font: 600 calc(14px * var(--fz, 1))/1.38 var(--sans); color: var(--text); text-wrap: pretty; }
 .hp-card p { margin: 0; }
 .hp-where { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .hp-saved { color: var(--ok); font-weight: 500; }

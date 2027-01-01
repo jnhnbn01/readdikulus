@@ -2,7 +2,7 @@
  * The PDF view. The layer rules (.pdfViewer, .textLayer, .annotationLayer) are the parts of pdf.js's own
  * stylesheet this view uses; the rest of that file styles its toolbar and dialogs and is left out.
  */
-.pdf-viewer { position: relative; display: flex; flex-direction: column; height: calc(100vh - var(--chrome-h, 42px)); overflow: hidden; background: var(--side); }
+.pdf-viewer { position: relative; display: flex; flex-direction: column; height: calc(100vh - var(--chrome-h, 42px)); overflow: hidden; background: var(--desk); }
 .split-scroll-pane.is-pdf { overflow: hidden; }
 .split-scroll-pane.is-pdf .pdf-viewer { height: 100%; }
 /* Its menus hang over the paper below. */
@@ -65,8 +65,8 @@
 
 .pdf-viewer-state { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; font-size: var(--fs-3); color: var(--muted); text-align: center; background: var(--side); }
 
-.pdfViewer { --scale-factor: 1; padding: 14px 0 120px; }
-.pdfViewer .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; direction: ltr; position: relative; width: 816px; height: 1056px; margin: 0 auto 16px; overflow: visible; background: #fff; border-radius: 2px; box-shadow: 0 0 0 .5px rgba(21, 28, 45, .1), 0 1px 2px rgba(21, 28, 45, .05), 0 8px 24px -10px rgba(21, 28, 45, .16); }
+.pdfViewer { --scale-factor: 1; padding: 20px 0 130px; }
+.pdfViewer .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; direction: ltr; position: relative; width: 816px; height: 1056px; margin: 0 auto 16px; overflow: visible; background: #fff; border-radius: 4px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .09), 0 1px 3px rgb(0 0 0 / .06), 0 18px 44px -18px rgb(0 0 0 / .28); }
 /* Two pages side by side, touching like an open book: pdf.js fits exactly two page widths. */
 .pdfViewer .spread { display: flex; justify-content: center; align-items: flex-start; width: max-content; min-width: 100%; }
 .pdfViewer .spread .page { flex: none; margin: 0 0 16px; }
@@ -79,7 +79,7 @@
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .textLayer .markedContent { display: contents; }
 .textLayer span[role='img'] { -webkit-user-select: none; user-select: none; cursor: default; }
-.textLayer ::selection { background: color-mix(in srgb, #1d4fd7 26%, transparent); color: transparent; }
+.textLayer ::selection { background: color-mix(in srgb, #3d41cf 26%, transparent); color: transparent; }
 .textLayer br::selection { background: transparent; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
 .textLayer.selecting .endOfContent { top: 0; }
@@ -96,7 +96,7 @@
 .annotationLayer section:not(.linkAnnotation) { display: none; }
 .annotationLayer .linkAnnotation { pointer-events: auto; border: 0 !important; }
 .annotationLayer .linkAnnotation > a { position: absolute; inset: 0; border-radius: 2px; }
-.annotationLayer .linkAnnotation > a:hover { background: color-mix(in srgb, #1d4fd7 14%, transparent); }
+.annotationLayer .linkAnnotation > a:hover { background: color-mix(in srgb, #3d41cf 14%, transparent); }
 .pdf-scroll .textLayer .points { cursor: pointer; }
 
 /* What the app draws on a page: highlights and the hovered sentence under the text, bookmark pins over it. */
@@ -165,11 +165,11 @@
 .tag-options button:hover, .tag-options button.on { background: var(--accent-soft); color: var(--accent); }
 .ann-pop-write { width: 100%; min-height: 78px; max-height: 240px; padding: 8px 10px; border: 0; border-radius: var(--r-2); outline: none; background: var(--hover); font: inherit; font-size: var(--fs-3); line-height: 1.5; color: var(--text); resize: vertical; field-sizing: content; }
 .rd-ink { inset: 0; width: 100%; height: 100%; }
-.rd-hover { margin: -1px -2px; padding: 1px 2px; background: color-mix(in srgb, #1d4fd7 15%, transparent); border-radius: 3px; }
-.rd-region { box-shadow: 0 0 0 1.5px color-mix(in srgb, #1d4fd7 34%, transparent); border-radius: 4px; }
-.rd-flash { margin: -2px -3px; padding: 2px 3px; border-radius: 3px; background: color-mix(in srgb, #1d4fd7 32%, transparent); animation: rd-flash 1.3s ease-in-out forwards; }
+.rd-hover { margin: -1px -2px; padding: 1px 2px; background: color-mix(in srgb, #3d41cf 15%, transparent); border-radius: 3px; }
+.rd-region { box-shadow: 0 0 0 1.5px color-mix(in srgb, #3d41cf 34%, transparent); border-radius: 4px; }
+.rd-flash { margin: -2px -3px; padding: 2px 3px; border-radius: 3px; background: color-mix(in srgb, #3d41cf 32%, transparent); animation: rd-flash 1.3s ease-in-out forwards; }
 @keyframes rd-flash { 0% { opacity: 0; } 18%, 65% { opacity: 1; } 100% { opacity: 0; } }
-.rd-pin { pointer-events: auto; display: grid; place-items: center; width: 18px; height: 18px; margin: -2px 0 0 -22px; padding: 0; color: #1d4fd7; }
+.rd-pin { pointer-events: auto; display: grid; place-items: center; width: 18px; height: 18px; margin: -2px 0 0 -22px; padding: 0; color: #3d41cf; }
 .rd-pin:hover { opacity: .6; }
 
 .block-copy.with-icons { gap: 1px; }
@@ -234,7 +234,7 @@
 .live-page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; position: absolute; }
 .live-page > canvas { position: absolute; display: block; }
 .live-page .live-link { position: absolute; z-index: 3; border-radius: 2px; cursor: pointer; }
-.live-page .live-link:hover { background: color-mix(in srgb, #1d4fd7 14%, transparent); }
+.live-page .live-link:hover { background: color-mix(in srgb, #3d41cf 14%, transparent); }
 
 /* Dark theme, unless the paper is kept light: the page is inverted, and marks lighten instead of darken. */
 :root[data-theme='dark']:not([data-reader-light='1']) .pdfViewer .page { background: #1d1e22; box-shadow: 0 0 0 .5px rgba(226, 233, 250, .08); }
@@ -243,8 +243,8 @@
 :root[data-theme='dark']:not([data-reader-light='1']) .float-body.paper :is(img, .live-page > canvas) { filter: invert(.885) hue-rotate(180deg); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-under { mix-blend-mode: normal; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-hl { background: color-mix(in srgb, var(--c) 34%, transparent); }
-:root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #86a8ff 24%, transparent); }
-:root[data-theme='dark']:not([data-reader-light='1']) .rd-pin { color: #86a8ff; }
+:root[data-theme='dark']:not([data-reader-light='1']) .rd-hover { background: color-mix(in srgb, #a5a9ff 24%, transparent); }
+:root[data-theme='dark']:not([data-reader-light='1']) .rd-pin { color: #a5a9ff; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-over .rd-text { color: var(--c); }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-over .rd-text.black { --c: #e2e3e7 !important; }
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-over textarea.rd-text { background: rgb(29 30 34 / .86); }

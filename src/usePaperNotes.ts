@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type PaperNote, api, errorText } from './api'
+import { DETACHED, NOTE_WINDOW } from './appWindow'
+import { recoverDistills } from './distillStore'
 import { t } from './i18n'
 import { noteDrafts } from './noteDrafts'
 import { noteWindows } from './noteWindows'
@@ -73,6 +75,7 @@ export function usePaperNotes({
         })
       )
     recover()
+    if (!DETACHED && !NOTE_WINDOW) recoverDistills()
     const off = noteDrafts.onOtherWindow(show)
     // A note's window that was closed right after a key may have left what was typed last.
     const offGone = noteWindows.onGone(() => window.setTimeout(recover, 400))

@@ -1,3 +1,5 @@
+import { Blank } from './Blank'
+import { FirstPage } from './FirstPage'
 import { Glyph } from './Glyph'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, CompareIcon, LibraryIcon, MoreIcon, PlusIcon, RefreshMiniIcon } from './Icons'
@@ -1509,8 +1511,14 @@ export function ZoteroCollectionsNav({
   )
 }
 
+/** What stands where a paper's figure would be: its venue in a few letters. */
+function shortVenue(venue: string | undefined, arxivId: string | null): string {
+  const named = /\b(CVPR|ICCV|ECCV|WACV|ICLR|ICML|NeurIPS|NIPS|AAAI|IJCAI|ACL|EMNLP|NAACL|CoRL|RSS|ICRA|IROS|SIGGRAPH|TPAMI|IJCV|TMLR|JMLR|Nature|Science)\b/i.exec(venue ?? '')?.[1]
+  return named ?? (arxivId || /arxiv/i.test(venue ?? '') ? 'arXiv' : 'PDF')
+}
+
 /** Height of a list row at a text size; `.zotero-items.virtual` in styles/library.css sets the same. */
-const rowHeight = (compact: boolean, fz: number) => (compact ? 13 + 21 * fz : 15 + 43 * fz)
+const rowHeight = (compact: boolean, fz: number) => (compact ? 19 + 21 * fz : 56 + 40 * fz)
 
 type CachedPage = { items: ZoteroItem[]; total: number; fetchedAt: number }
 
@@ -3011,7 +3019,7 @@ export function ZoteroLibrary({
       {isDuplicates ? (
         <div className="zotero-dup-list">
           {duplicateGroups.length === 0 ? (
-            <div className="zotero-none">{t('No duplicate papers found')}</div>
+            <Blank icon="check" title={t('No duplicate papers found')} />
           ) : (
             duplicateGroups.map(group => {
               const primaryKey = primaryByGroup[group.id] ?? group.items[0]!.key
@@ -3136,6 +3144,7 @@ export function ZoteroLibrary({
                       />
                     </label>
                   )}
+                  {!compact && <FirstPage docId={docId} attachment={item.attachmentKey} mark={shortVenue(item.publicationTitle, item.arxivId)} />}
                   <div className="zotero-item-body">
                     <button
                       className="zotero-item-title-btn"

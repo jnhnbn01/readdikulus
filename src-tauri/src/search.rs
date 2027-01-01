@@ -1,5 +1,6 @@
 //! arXiv search through the public Atom API (export.arxiv.org/api/query).
 
+use crate::model::plain_words;
 use crate::arxiv;
 use scraper::{ElementRef, Html, Selector};
 use serde::Serialize;
@@ -128,14 +129,14 @@ pub fn parse_feed(xml: &str) -> Result<Page, String> {
             let id = arxiv::parse_id(&raw)?;
             Some(Hit {
                 id: strip_version(&id).to_string(),
-                title: text(e, ATOM, "title"),
+                title: plain_words(&text(e, ATOM, "title")),
                 authors: e
                     .children()
                     .filter(|a| a.has_tag_name((ATOM, "author")))
                     .map(|a| text(a, ATOM, "name"))
                     .filter(|n| !n.is_empty())
                     .collect(),
-                summary: text(e, ATOM, "summary"),
+                summary: plain_words(&text(e, ATOM, "summary")),
                 published: text(e, ATOM, "published").chars().take(10).collect(),
                 category: e
                     .children()
@@ -290,9 +291,9 @@ fn parse_daily(html: &str, start: usize) -> Option<AiPage> {
                 let subject = field(&subject);
                 hits.push(Hit {
                     id: strip_version(&id).to_string(),
-                    title: field(&title).trim_start_matches("Title:").trim().to_string(),
+                    title: plain_words(field(&title).trim_start_matches("Title:").trim()),
                     authors: e.select(&author).map(clean).filter(|n| !n.is_empty()).collect(),
-                    summary: field(&summary),
+                    summary: plain_words(&field(&summary)),
                     published: day.clone().unwrap_or_default(),
                     category: subject.rsplit('(').next().unwrap_or("").trim_end_matches(')').to_string(),
                 });

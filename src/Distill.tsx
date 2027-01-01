@@ -1,3 +1,4 @@
+import { namedIn, Shown } from './Shown'
 import { useEffect, useRef, useState } from 'react'
 import { distilled } from './aids'
 import type { AidSpot, Distill, Doc, Lang } from './api'
@@ -34,7 +35,7 @@ function Places({ at, place, evidence = '', onJump }: { at: AidSpot | null; plac
  */
 export function DistillPanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJump: (target: string) => void }) {
   useT()
-  const { distill, loaded, dirty, comparing, error } = useDistill(doc.id)
+  const { distill, loaded, dirty, failed, comparing, error } = useDistill(doc.id)
   const ai = distilled.use(doc.id, lang)
   const page = useRef<LivePage | null>(null)
   const caret = useRef<number | undefined>(undefined)
@@ -47,13 +48,21 @@ export function DistillPanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJu
   useEffect(() => {
     if (!ai.loaded) void distilled.load(doc.id, lang)
   }, [doc.id, lang, ai.loaded])
+  // It was written in another window, or read from the disk after the page was there.
+  useEffect(() => {
+    if (loaded) page.current?.adopt(distill.text)
+  }, [loaded, distill.text])
   if (!loaded) return <section className="dst">{error && <p className="ann-error" role="alert">{error}</p>}</section>
 
   const written = !!distill.text.trim()
   const compared = !!distill.compared
   const hints = ai.data?.hints ?? []
   const shownHints = hints.slice(0, distill.hints)
-  const make = () => void distilled.make(doc.id, lang)
+  const make = () => {
+    // Other hints come with it.
+    if (distill.hints) change(doc.id, { hints: 0 })
+    void distilled.make(doc.id, lang)
+  }
   const problem = error ?? ai.error
   return (
     <section className="dst" aria-label="Distill">
@@ -121,6 +130,7 @@ export function DistillPanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJu
                 </header>
                 {!c.done && c.quote && <blockquote>{c.quote}</blockquote>}
                 {!c.done && <p><Note text={c.text} /></p>}
+                {!c.done && <Shown doc={doc} labels={namedIn(`${c.evidence} ${c.place}`, 1)} onJump={onJump} />}
               </article>
             ))}
             {ai.data && (
@@ -161,7 +171,7 @@ export function DistillPanel({ doc, lang, onJump }: { doc: Doc; lang: Lang; onJu
             <Glyph name="bulb" size={14} /> {t('Hint')} {distill.hints}/{hints.length}
           </button>
         )}
-        <span className="dst-state" role="status">{dirty ? t('Saving…') : written ? t('Saved') : ''}</span>
+        <span className="dst-state" role="status">{failed ? t('Not saved') : dirty ? t('Saving…') : written ? t('Saved') : ''}</span>
         {comparing && !ai.making ? (
           <button type="button" className="ui-btn" onClick={() => stopCompare(doc.id, lang)}><Glyph name="stop" busy /> {t('Stop')}</button>
         ) : (

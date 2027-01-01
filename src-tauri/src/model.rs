@@ -248,7 +248,7 @@ impl Builder {
     pub fn finish(self, id: String, source: &str) -> Doc {
         Doc {
             id,
-            title: self.title,
+            title: clear_title(&self.title, &self.math),
             source: source.to_string(),
             blocks: self.blocks,
             math: self.math,
@@ -259,9 +259,140 @@ impl Builder {
     }
 }
 
+/// A title as it is written in a list: its formulas in plain letters, and without the thanks that LaTeXML puts at its end.
+pub fn clear_title(title: &str, math: &[String]) -> String {
+    let mut out = String::new();
+    let mut rest = title;
+    while let Some((before, after)) = rest.split_once("⟦M") {
+        out.push_str(before);
+        match after.split_once('⟧').and_then(|(n, left)| Some((math.get(n.parse::<usize>().ok()?)?, left))) {
+            Some((tex, left)) => {
+                out.push_str(&plain_tex(tex));
+                rest = left;
+            }
+            None => {
+                out.push_str("⟦M");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    let end = out.find("Thanks:").filter(|i| *i > 0).unwrap_or(out.len());
+    let clear = out[..end].split_whitespace().collect::<Vec<_>>().join(" ").replace("- ", "-");
+    // "A – B" and "pre- and post-" lose nothing that matters; an empty title would.
+    if clear.is_empty() { title.trim().to_string() } else if out[..end].contains(" - ") || out[..end].contains("- and ") { out[..end].split_whitespace().collect::<Vec<_>>().join(" ") } else { clear }
+}
+
+/// An abstract as it is read: arXiv hands them out in LaTeX, `$\\textit{on-policy}$` and `10\\%`. A price is no formula.
+pub fn plain_words(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(['$', '\\']) {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        if let Some(after) = at.strip_prefix('$') {
+            let (inner, close) = match after.strip_prefix('$') {
+                Some(two) => (two, "$$"),
+                None => (after, "$"),
+            };
+            let formula = inner.split_once(close).filter(|(tex, next)| {
+                !tex.is_empty() && tex.len() < 200 && tex.trim() == *tex && !next.starts_with(|c: char| c.is_ascii_digit())
+            });
+            if let Some((tex, next)) = formula {
+                out.push_str(&plain_tex(tex));
+                rest = next;
+            } else {
+                out.push('$');
+                rest = after;
+            }
+            continue;
+        }
+        let after = &at[1..];
+        let name = after.len() - after.trim_start_matches(|c: char| c.is_ascii_alphabetic()).len();
+        let braced = after[name..].strip_prefix('{').and_then(|b| b.split_once('}'));
+        match (&after[..name], braced) {
+            ("textit" | "textbf" | "texttt" | "textsc" | "textsf" | "textrm" | "emph" | "underline" | "text", Some((words, next))) => {
+                out.push_str(words);
+                rest = next;
+            }
+            ("", _) if after.starts_with(['%', '&', '$', '_', '#']) => {
+                out.push_str(&after[..1]);
+                rest = &after[1..];
+            }
+            _ => {
+                out.push('\\');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A short formula in letters: `\\pi_{0.5}` is π0.5, `\\mathbf{\\Omega}` is Ω.
+fn plain_tex(tex: &str) -> String {
+    const LETTERS: &[(&str, &str)] = &[
+        ("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("delta", "δ"), ("epsilon", "ε"), ("varepsilon", "ε"), ("zeta", "ζ"), ("eta", "η"), ("theta", "θ"), ("kappa", "κ"), ("lambda", "λ"), ("mu", "μ"), ("nu", "ν"),
+        ("xi", "ξ"), ("pi", "π"), ("rho", "ρ"), ("sigma", "σ"), ("tau", "τ"), ("phi", "φ"), ("varphi", "φ"), ("chi", "χ"), ("psi", "ψ"), ("omega", "ω"), ("Gamma", "Γ"), ("Delta", "Δ"), ("Theta", "Θ"), ("Lambda", "Λ"),
+        ("Pi", "Π"), ("Sigma", "Σ"), ("Phi", "Φ"), ("Psi", "Ψ"), ("Omega", "Ω"), ("infty", "∞"), ("times", "×"), ("rightarrow", "→"), ("to", "→"), ("circ", "°"), ("cdot", "·"), ("star", "*"), ("ast", "*"), ("sim", "~"),
+    ];
+    let mut out = String::new();
+    let mut chars = tex.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                let mut name = String::new();
+                while let Some(n) = chars.peek().filter(|n| n.is_ascii_alphabetic()) {
+                    name.push(*n);
+                    chars.next();
+                }
+                // Anything else only says how it is drawn.
+                out.push_str(LETTERS.iter().find(|(n, _)| *n == name).map(|(_, l)| *l).unwrap_or_default());
+                if !name.is_empty() && chars.peek() == Some(&' ') {
+                    chars.next();
+                }
+            }
+            '{' | '}' | '_' | '^' | '$' => {}
+            _ => out.push(c),
+        }
+    }
+    out.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_is_cleared_for_lists() {
+        let math = ["\\pi_{0.5}".to_string(), "\\mathbf{\\Omega}".into(), "360^{\\circ}".into()];
+        for (title, clear) in [
+            ("⟦M0⟧: a Vision-Language-Action Model", "π0.5: a Vision-Language-Action Model"),
+            ("VGGT- ⟦M1⟧", "VGGT-Ω"),
+            ("⟦M2⟧ Views", "360° Views"),
+            ("Zero-Shot ReasonersThanks: Work done while at a lab.", "Zero-Shot Reasoners"),
+            ("Action Models Thanks: ∗: Core contributors", "Action Models"),
+            ("A  plain\n title", "A plain title"),
+            ("Pre- and post-training", "Pre- and post-training"),
+            ("Thanks: a history", "Thanks: a history"),
+            ("Unknown ⟦M9⟧ stays", "Unknown ⟦M9⟧ stays"),
+        ] {
+            assert_eq!(clear_title(title, &math), clear);
+        }
+    }
+
+    #[test]
+    fn an_abstract_is_read_without_its_latex() {
+        for (text, plain) in [
+            ("algorithms operate $\\textit{on-policy}$, and", "algorithms operate on-policy, and"),
+            ("a \\textbf{new} way, 10\\% better with $\\pi_{0.5}$.", "a new way, 10% better with π0.5."),
+            ("costs $5 and $10 a day", "costs $5 and $10 a day"),
+            ("it is $2\\times$ faster, $$x^2$$ too", "it is 2× faster, x2 too"),
+            ("one $ alone, a \\path and 한국어", "one $ alone, a \\path and 한국어"),
+        ] {
+            assert_eq!(plain_words(text), plain);
+        }
+    }
 
     #[test]
     fn normalize_repairs_extraction_artifacts() {

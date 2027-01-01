@@ -1,9 +1,12 @@
+import { PrintedEquation } from './Shown'
+import { Blank } from './Blank'
 import { Glyph } from './Glyph'
 import { AskLogo } from './BlockCopy'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { highlightCode } from './highlightCode'
 import { api, type AidSpot, type CodeLink, type CodeMap, type Doc, type Lang, type PaperResource, type RepoFound } from './api'
 import { codeMaps, codePanelShown, dropCodeJob, endHunt, findCode, huntRepo, onHuggingFace, openFile, placeOf, repoUrl, showCodeTab, useRepoHunt, useCodeJobs, useCodeView, walkCode, type CodeTab } from './aids'
-import { askAboutCode, CodeBrowser, Lines, useLines, useTerms } from './CodeView'
+import { askAboutCode, CodeBrowser, extensionOf, Lines, useLines, useTerms } from './CodeView'
 import { Making, Note } from './GuidePanel'
 import { ExternalIcon, HuggingFaceIcon, RefreshMiniIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -108,6 +111,22 @@ function Passage({ doc, at }: { doc: Doc; at: AidSpot }) {
   const block = at.key.startsWith('b:') ? doc.blocks[Number(at.key.slice(2))] : undefined
   if (block?.kind === 'equation') return <span className="cl-tex" dangerouslySetInnerHTML={{ __html: tex(block.tex.join(' ').replace(/\\(?:tag|label)\{[^}]*\}/g, ''), false) }} />
   return <Note text={at.text.replace(/⟦M(\d+)⟧/g, (_, n: string) => `$${doc.math[Number(n)] ?? ''}$`)} />
+}
+
+/** The first lines of a link's code, enough to see that they are the same thing. */
+function FirstLines({ file, path, from, to }: { file: string; path: string; from: number; to: number }) {
+  const lines = useMemo(() => {
+    const own = file.split('\n').slice(from - 1, Math.min(to, from + 11)).map((text, i) => ({ n: from + i, text }))
+    const said = own.filter(l => l.text.trim() && !/^\s*(#|\/\/|@|"""|''')/.test(l.text)).slice(0, 3)
+    const indent = Math.min(...said.map(l => l.text.length - l.text.trimStart().length))
+    return said.map(l => ({ n: l.n, html: highlightCode(l.text.slice(indent), extensionOf(path)) }))
+  }, [file, path, from, to])
+  if (!lines.length) return null
+  return (
+    <span className="cl-first" aria-hidden="true">
+      {lines.map(l => <span key={l.n}><i>{l.n}</i><span dangerouslySetInnerHTML={{ __html: l.html }} /></span>)}
+    </span>
+  )
 }
 
 /** A link that is open: what the lines do, the paper's symbols in them, and how they depart from it. */
@@ -267,12 +286,10 @@ export function CodePanel({ doc, lang, resources, onJump }: { doc: Doc; lang: La
     return (
       <div className="gd-panel">
         {wait || (
-          <div className="gd-empty">
-            <h3>{t('See the paper’s equations in its code')}</h3>
-            <p>{t('The AI reads the repository on GitHub or Hugging Face, links each equation and step of the method to the lines that carry it out, compares the settings, and points out where the code differs from the paper. The code is only read, never run.')}</p>
+          <Blank icon="code" title={t('See the paper’s equations in its code')}>
             {error && <p className="gd-error">{error}</p>}
             {form}
-          </div>
+          </Blank>
         )}
       </div>
     )
@@ -397,6 +414,7 @@ export function CodePanel({ doc, lang, resources, onJump }: { doc: Doc; lang: La
                       if (!on) onJump(placeOf(l.at.key))
                     }}
                   >
+                    <PrintedEquation doc={doc} at={l.at.key} />
                     <b>
                       <Note text={l.what} />
                       {l.differs && <em className={l.major ? 'major' : ''}>{l.major ? t('Major difference') : t('Differs')}</em>}
@@ -404,6 +422,7 @@ export function CodePanel({ doc, lang, resources, onJump }: { doc: Doc; lang: La
                     <code>
                       {l.path.split('/').pop()}:{l.from} · {l.name}
                     </code>
+                    {!on && <FirstLines file={map.files[l.path] ?? ''} path={l.path} from={l.from} to={l.to} />}
                   </button>
                   {on && <LinkBody doc={doc} lang={lang} map={map} link={l} />}
                 </li>

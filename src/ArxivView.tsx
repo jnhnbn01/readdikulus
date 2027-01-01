@@ -1,3 +1,5 @@
+import { FoundPage } from './FirstPage'
+import { Blank } from './Blank'
 import { useEffect, useRef, useState } from 'react'
 import { SearchIcon } from './AppIcons'
 import { DockAssistantBar, DockAssistantChat, useMorphDockWidth, useWorkspaceAsk } from './Assistant'
@@ -211,6 +213,7 @@ export function ArxivView({
             }
             return (
               <article key={h.id} className="hit">
+                <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" onClick={open}><FoundPage arxivId={h.id} /></button>
                 <h2 className="hit-title" lang="en">
                   <button type="button" onClick={open}>{h.title}</button>
                 </h2>
@@ -257,7 +260,7 @@ export function ArxivView({
             </div>
           )}
           {loading && !list && <div className="search-loading">{shown.query ? t('Searching…') : t('Fetching the newest papers from arXiv…')}</div>}
-          {!loading && !error && list?.hits.length === 0 && <div className="search-empty">{t('No papers found. Try other words.')}</div>}
+          {!loading && !error && list?.hits.length === 0 && <Blank icon="search" title={t('No papers found. Try other words.')} />}
           {!error && list?.next != null && (
             <button type="button" className="more" disabled={loading} onClick={() => void load(true)}>
               {loading ? t('Loading…') : t('More results')}

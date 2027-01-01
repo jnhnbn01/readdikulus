@@ -755,7 +755,6 @@
   "Pending sync": "同期待ち",
   "Pending sync ({n})": "同期待ち ({n})",
   "Pending sync to Zotero": "Zotero への同期待ち",
-  "Pick a comparison prompt or ask your own question below:": "比較プロンプトを選ぶか、下に質問を入力してください：",
   "Pick a model": "モデルを選択",
   "Pick a model in Model settings": "モデル設定でモデルを選んでください",
   "Pick a {label} model in {open}.": "{open}で{label}のモデルを選んでください。",
@@ -1570,7 +1569,6 @@
   "Turn off to pick a model and reasoning effort just for this.": "オフにすると、これ専用のモデルと推論レベルを選べます。",
   "Start translating": "翻訳を始める",
   "Make a roadmap": "Roadmapを作る",
-  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "この論文の参考文献と、この論文を引用した論文の中から、前後に読む論文をAIが選びます。",
   "Opening in a new tab. Click to go to it": "新しいタブで開いています。クリックするとそのタブに移動します",
   "Newest AI papers on arXiv, and search": "arXivの最新AI論文と検索",
   "Summarize the main themes of this list of new arXiv papers, and point out the 5 worth reading first.": "このarXiv論文一覧の主なテーマを要約し、最初に読むべき5本を挙げてください。",
@@ -1682,5 +1680,11 @@
   "No new links found": "新しいつながりは見つかりませんでした",
   "The AI looks for links between groups that stand apart": "離れているまとまりの間のつながりをAIが探します",
   "Find links": "つながりを探す",
-  "Back to the middle": "中央に戻す"
+  "Back to the middle": "中央に戻す",
+  "Write a topic or a question. The AI picks papers from arXiv.": "トピックや質問を書くと、AIがarXivから論文を選びます。",
+  "Sentence by sentence, beside the PDF": "PDFの横で一文ずつ",
+  "No notes yet": "ノートはまだありません",
+  "Select text in the paper to mark it": "論文の文章を選んで印を付けましょう",
+  "What you hold over the paper stays here": "浮かべた図がここに残ります",
+  "Reading the papers": "論文を読んでいます"
 }

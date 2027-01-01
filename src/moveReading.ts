@@ -43,7 +43,7 @@ export function moveReading(old: Doc, fresh: Doc) {
 }
 
 /** What this window keeps per paper outside the library: its places, bookmarks, language level and questions. */
-const KEPT = ['openpaper.pos.', 'readdikulus.pdfpos.', 'readdikulus.bookmarks.v1:', 'openpaper.mode.', 'readdikulus.ask.v1.']
+const KEPT = ['openpaper.pos.', 'readdikulus.pdfpos.', 'readdikulus.bookmarks.v1:', 'openpaper.mode.', 'readdikulus.ask.v1.', 'readdikulus.distillDraft.']
 
 /** Hands all of that over when a paper goes on under another ID; what the other one already has stays. */
 export function movePaperState(from: string, to: string) {

@@ -755,7 +755,6 @@
   "Pending sync": "待同步",
   "Pending sync ({n})": "待同步 ({n})",
   "Pending sync to Zotero": "等待同步到 Zotero",
-  "Pick a comparison prompt or ask your own question below:": "选择下方的对比提示，或直接输入你的问题：",
   "Pick a model": "选择模型",
   "Pick a model in Model settings": "请在模型设置中选择模型",
   "Pick a {label} model in {open}.": "请在{open}中选择一个 {label} 模型。",
@@ -1570,7 +1569,6 @@
   "Turn off to pick a model and reasoning effort just for this.": "关闭后可单独选择模型和推理强度。",
   "Start translating": "开始翻译",
   "Make a roadmap": "生成 Roadmap",
-  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "AI 会从本文的参考文献和引用本文的论文中，挑选阅读本文前后该读的论文。",
   "Opening in a new tab. Click to go to it": "正在新标签页中打开。点击可前往该标签页",
   "Newest AI papers on arXiv, and search": "arXiv 最新 AI 论文与搜索",
   "Summarize the main themes of this list of new arXiv papers, and point out the 5 worth reading first.": "请总结这份 arXiv 论文列表的主要主题，并指出最值得先读的 5 篇。",
@@ -1682,5 +1680,11 @@
   "No new links found": "没有找到新的关联",
   "The AI looks for links between groups that stand apart": "AI 会寻找彼此分开的群组之间的关联",
   "Find links": "查找关联",
-  "Back to the middle": "回到中间"
+  "Back to the middle": "回到中间",
+  "Write a topic or a question. The AI picks papers from arXiv.": "写下主题或问题，AI 会从 arXiv 中挑选论文。",
+  "Sentence by sentence, beside the PDF": "在 PDF 旁逐句阅读",
+  "No notes yet": "还没有笔记",
+  "Select text in the paper to mark it": "在论文中选取文字即可标注",
+  "What you hold over the paper stays here": "悬浮过的图表会留在这里",
+  "Reading the papers": "正在阅读论文"
 }

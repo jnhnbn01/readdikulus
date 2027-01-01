@@ -9,7 +9,7 @@ import { highlightCode } from './highlightCode'
 import { ChevronRightIcon, CloseIcon, ExternalIcon } from './Icons'
 import { t } from './i18n'
 
-const extensionOf = (path: string) => path.split('.').pop()?.toLowerCase() ?? ''
+export const extensionOf = (path: string) => path.split('.').pop()?.toLowerCase() ?? ''
 const fileOf = (path: string) => path.split('/').pop() ?? path
 
 /** A file's lines as HTML. Coloured whole, so a comment or string that starts above the lines shown is still one. */

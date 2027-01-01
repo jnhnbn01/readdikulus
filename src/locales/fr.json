@@ -755,7 +755,6 @@
   "Pending sync": "En attente",
   "Pending sync ({n})": "En attente de synchro ({n})",
   "Pending sync to Zotero": "En attente de synchronisation vers Zotero",
-  "Pick a comparison prompt or ask your own question below:": "Choisissez une invite de comparaison ou posez votre question ci-dessous :",
   "Pick a model": "Choisir un modèle",
   "Pick a model in Model settings": "Choisissez un modèle dans Réglages du modèle",
   "Pick a {label} model in {open}.": "Choisissez un modèle {label} dans {open}.",
@@ -1570,7 +1569,6 @@
   "Turn off to pick a model and reasoning effort just for this.": "Désactivez pour choisir un modèle et un niveau de raisonnement propres à cet usage.",
   "Start translating": "Lancer la traduction",
   "Make a roadmap": "Créer une roadmap",
-  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "L’IA choisit quoi lire avant et après cet article, parmi ses références et les articles qui le citent.",
   "Opening in a new tab. Click to go to it": "Ouverture dans un nouvel onglet. Cliquez pour y aller",
   "Newest AI papers on arXiv, and search": "Derniers articles IA d’arXiv et recherche",
   "Summarize the main themes of this list of new arXiv papers, and point out the 5 worth reading first.": "Résume les grands thèmes de cette liste de nouveaux articles arXiv et indique les 5 à lire en premier.",
@@ -1682,5 +1680,11 @@
   "No new links found": "Aucun nouveau lien trouvé",
   "The AI looks for links between groups that stand apart": "L’IA cherche des liens entre les groupes isolés",
   "Find links": "Trouver des liens",
-  "Back to the middle": "Revenir au centre"
+  "Back to the middle": "Revenir au centre",
+  "Write a topic or a question. The AI picks papers from arXiv.": "Écrivez un sujet ou une question. L’IA choisit des articles sur arXiv.",
+  "Sentence by sentence, beside the PDF": "Phrase par phrase, à côté du PDF",
+  "No notes yet": "Pas encore de notes",
+  "Select text in the paper to mark it": "Sélectionnez du texte dans l’article pour le marquer",
+  "What you hold over the paper stays here": "Ce que vous gardez au-dessus de l’article reste ici",
+  "Reading the papers": "Lecture des articles"
 }

@@ -1,5 +1,6 @@
 //! Questions about the open paper, answered by Claude with the paper text as context.
 
+use crate::files::Held;
 use crate::lang::Lang;
 use crate::model::{Block, Doc, Unit};
 use crate::recommend::Turn;
@@ -28,7 +29,7 @@ impl Running {
     pub fn start(id: Option<String>) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         if let Some(id) = &id {
-            let mut running = RUNNING.lock().unwrap();
+            let mut running = RUNNING.held();
             running.get_or_insert_default().insert(id.clone(), cancel.clone());
         }
         Self { id, cancel }
@@ -41,7 +42,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if let (Some(id), Some(running)) = (&self.id, RUNNING.lock().unwrap().as_mut()) {
+        if let (Some(id), Some(running)) = (&self.id, RUNNING.held().as_mut()) {
             running.remove(id);
         }
     }
@@ -49,7 +50,7 @@ impl Drop for Running {
 
 /// Stops the answer `id` if it is still being written.
 pub fn stop(id: &str) {
-    if let Some(cancel) = RUNNING.lock().unwrap().as_ref().and_then(|r| r.get(id)) {
+    if let Some(cancel) = RUNNING.held().as_ref().and_then(|r| r.get(id)) {
         cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -577,7 +578,7 @@ mod tests {
         assert!(a.cancel().load(Ordering::Relaxed));
         assert!(!b.cancel().load(Ordering::Relaxed));
         drop(b);
-        assert!(!RUNNING.lock().unwrap().as_ref().unwrap().contains_key("test-stop-b"));
+        assert!(!RUNNING.held().as_ref().unwrap().contains_key("test-stop-b"));
         stop("test-stop-b");
     }
 

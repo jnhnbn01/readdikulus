@@ -755,7 +755,6 @@
   "Pending sync": "Ausstehend",
   "Pending sync ({n})": "Ausstehende Sync ({n})",
   "Pending sync to Zotero": "Synchronisierung mit Zotero ausstehend",
-  "Pick a comparison prompt or ask your own question below:": "Wähle eine Vergleichsvorlage oder stelle unten deine eigene Frage:",
   "Pick a model": "Modell wählen",
   "Pick a model in Model settings": "Wählen Sie in den Modell-Einstellungen ein Modell",
   "Pick a {label} model in {open}.": "Wählen Sie in {open} ein {label}-Modell.",
@@ -1570,7 +1569,6 @@
   "Turn off to pick a model and reasoning effort just for this.": "Ausschalten, um dafür ein eigenes Modell und einen eigenen Denkaufwand zu wählen.",
   "Start translating": "Übersetzung starten",
   "Make a roadmap": "Roadmap erstellen",
-  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "Die KI wählt aus den Quellen dieser Arbeit und den Arbeiten, die sie zitieren, was davor und danach zu lesen ist.",
   "Opening in a new tab. Click to go to it": "Wird in einem neuen Tab geöffnet. Klicken, um dorthin zu wechseln",
   "Newest AI papers on arXiv, and search": "Neueste KI-Paper auf arXiv und Suche",
   "Summarize the main themes of this list of new arXiv papers, and point out the 5 worth reading first.": "Fasse die wichtigsten Themen dieser Liste neuer arXiv-Paper zusammen und nenne die 5, die man zuerst lesen sollte.",
@@ -1682,5 +1680,11 @@
   "No new links found": "Keine neuen Verbindungen gefunden",
   "The AI looks for links between groups that stand apart": "Die KI sucht Verbindungen zwischen getrennten Gruppen",
   "Find links": "Verbindungen finden",
-  "Back to the middle": "Zurück zur Mitte"
+  "Back to the middle": "Zurück zur Mitte",
+  "Write a topic or a question. The AI picks papers from arXiv.": "Schreib ein Thema oder eine Frage. Die KI wählt Paper aus arXiv.",
+  "Sentence by sentence, beside the PDF": "Satz für Satz neben dem PDF",
+  "No notes yet": "Noch keine Notizen",
+  "Select text in the paper to mark it": "Text im Paper auswählen, um ihn zu markieren",
+  "What you hold over the paper stays here": "Was du über das Paper hältst, bleibt hier",
+  "Reading the papers": "Liest die Paper"
 }

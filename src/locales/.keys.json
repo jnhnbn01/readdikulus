@@ -755,7 +755,6 @@
   "Pending sync": "ui",
   "Pending sync ({n})": "ui",
   "Pending sync to Zotero": "ui",
-  "Pick a comparison prompt or ask your own question below:": "ui",
   "Pick a model": "ui",
   "Pick a model in Model settings": "error message from the app backend",
   "Pick a {label} model in {open}.": "ui",
@@ -1570,7 +1569,6 @@
   "Turn off to pick a model and reasoning effort just for this.": "ui",
   "Start translating": "ui",
   "Make a roadmap": "ui",
-  "The AI picks what to read before and after this paper, from its references and the papers that cite it.": "ui",
   "Opening in a new tab. Click to go to it": "ui",
   "Newest AI papers on arXiv, and search": "ui",
   "Summarize the main themes of this list of new arXiv papers, and point out the 5 worth reading first.": "ui",
@@ -1682,5 +1680,11 @@
   "No new links found": "ui",
   "The AI looks for links between groups that stand apart": "ui",
   "Find links": "ui",
-  "Back to the middle": "ui"
+  "Back to the middle": "ui",
+  "Write a topic or a question. The AI picks papers from arXiv.": "ui",
+  "Sentence by sentence, beside the PDF": "ui",
+  "No notes yet": "ui",
+  "Select text in the paper to mark it": "ui",
+  "What you hold over the paper stays here": "ui",
+  "Reading the papers": "ui"
 }

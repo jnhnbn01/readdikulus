@@ -1,3 +1,5 @@
+import { FoundPage } from './FirstPage'
+import { Blank } from './Blank'
 import type { Lang, PromptId, Roadmap, RoadmapItem, RoadmapRelation, RoadmapStep } from './api'
 import { ExternalIcon } from './Icons'
 import { t, useT } from './i18n'
@@ -92,6 +94,7 @@ export function RoadmapView({
     const opening = working.has(item.id)
     return (
       <li key={item.id} className="rm-card">
+        <button type="button" className="page-open" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)}><FoundPage arxivId={item.id} /></button>
         <div className="rm-card-head">
           <b lang="en">{item.title}</b>
           <span className="rm-meta">
@@ -106,9 +109,9 @@ export function RoadmapView({
             <span>{t('Look at')}</span> {item.focus}
           </p>
         )}
-        <div className="rm-actions">
+        <div className="hit-actions">
           <button
-            className={have ? '' : 'primary'}
+            className="open"
             onClick={() => onOpen(item)}
             title={opening ? t('Opening in a new tab. Click to go to it') : undefined}
           >
@@ -116,14 +119,14 @@ export function RoadmapView({
           </button>
           {onAddZotero && (
             <button
-              className={`zotero-add-hit${have ? ' done' : ''}`}
+              className={have ? 'done' : ''}
               disabled={adding || have}
               onClick={() => !have && !adding && onAddZotero(item)}
             >
               {adding ? t('Adding…') : have ? t('In Zotero') : t('Add to Zotero')}
             </button>
           )}
-          <button className="bar-link" onClick={() => onWeb(item.id)} title={t('Open arxiv.org in your browser')}>
+          <button onClick={() => onWeb(item.id)} title={t('Open arxiv.org in your browser')}>
             arXiv <ExternalIcon />
           </button>
         </div>
@@ -188,12 +191,11 @@ export function RoadmapView({
       )}
       {error && <div className="error" role="alert">{error}</div>}
       {!data && !step && !state.looking && (
-        <div className="rm-start">
-          <p>{t('The AI picks what to read before and after this paper, from its references and the papers that cite it.')}</p>
+        <Blank icon="roadmap" title={t('What to read before and after this paper')}>
           <button type="button" className="ui-btn primary" onClick={onBuild}>
             {t('Make a roadmap')}
           </button>
-        </div>
+        </Blank>
       )}
 
       {data && !step && (

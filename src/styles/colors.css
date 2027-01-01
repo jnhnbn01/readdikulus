@@ -79,11 +79,17 @@
 /* ---- At the top of the marks: what is shown besides them, each a button that is lit while it is on ---- */
 .ann-switches { display: flex; flex: none; flex-direction: column; gap: 3px; padding: 0 9px 6px 4px; }
 .ann-switch {
-  display: flex; flex: none; align-items: center; gap: 9px; width: 100%; min-width: 0; height: 29px; padding: 0 10px; border: 0; border-radius: var(--r-2);
-  background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); transition: background .14s ease, color .14s ease;
+  display: flex; flex: none; align-items: center; gap: 9px; width: 100%; min-width: 0; height: 30px; padding: 0 9px 0 10px; border: 0; border-radius: var(--r-2);
+  background: var(--paper); box-shadow: var(--shadow-1); font-size: var(--fs-2); font-weight: 550; text-align: left; color: var(--text-2); transition: background .14s ease, color .14s ease;
 }
 .ann-switch > svg { flex: none; }
-.ann-switch > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ann-switch:hover { background: var(--hover); color: var(--text); }
-.ann-switch.on { background: color-mix(in srgb, var(--accent) 24%, var(--paper)); box-shadow: none; font-weight: 600; color: var(--accent); }
-.ann-switch.on:hover { background: color-mix(in srgb, var(--accent) 32%, var(--paper)); }
+.ann-switch > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-switch::after {
+  content: ''; flex: none; box-sizing: border-box; width: 26px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 8px 50%, #fff 5.5px, transparent 6px) var(--rule);
+  transition: background .18s ease;
+}
+.ann-switch.on::after { background: radial-gradient(circle at 18px 50%, #fff 5.5px, transparent 6px) var(--accent); }
+:root[data-theme='dark'] .ann-switch.on::after { background: radial-gradient(circle at 18px 50%, var(--ground) 5.5px, transparent 6px) var(--accent); }
+.ann-switch:hover { color: var(--text); }
+.ann-switch.on { color: var(--text); font-weight: 650; }
+.ann-switch.on > svg { color: var(--accent); }

@@ -1,8 +1,9 @@
+import { namedIn, Shown } from './Shown'
 import { Glyph } from './Glyph'
 import { CODE_ICON } from './aids'
 import { readPdfSelection, type PdfPick } from './pdfLink'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, errorText, type AnnotationType, type CompareRequestPaper, type CreateAnnotationInput, type Lang, type TextAnchor } from './api'
+import { api, errorText, type AnnotationType, type CompareRequestPaper, type CreateAnnotationInput, type Doc, type Lang, type TextAnchor } from './api'
 import { ColorPicker } from './ColorPicker'
 import { ZOTERO_COLORS } from './markColors'
 import { Logo, type LogoId } from './logos'
@@ -804,7 +805,7 @@ export function FloatingAssistant({
         </>
       )}
       <form
-        className="asst-input"
+        className={`asst-input ai-edge${ask.loading ? ' busy' : ''}`}
         onSubmit={e => {
           e.preventDefault()
           submit()
@@ -839,6 +840,7 @@ export function DockAssistantChat({
   onJumpRef,
   keeper,
   onDockSide,
+  doc,
 }: {
   ask: Ask
   docTitle: string | null
@@ -846,6 +848,7 @@ export function DockAssistantChat({
   onJumpRef?: (refLabel: string) => void
   keeper?: Keeper
   onDockSide?: () => void
+  doc?: Doc | null
 }) {
   useT()
   const { messages, loading, open, setOpen, wide, summarize, reset } = ask
@@ -901,6 +904,7 @@ export function DockAssistantChat({
                 className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
               >
                 {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
+                {m.role === 'assistant' && !m.streaming && <Shown doc={doc} labels={namedIn(m.text, 2)} onJump={to => onJumpRef?.(to.replace(/^ref:/, ''))} />}
               </div>
               {m.role === 'assistant' && m.sources && <SourceChips sources={m.sources} />}
               {m.role === 'assistant' && !m.streaming && (
@@ -928,12 +932,15 @@ export function DockedAssistantPane({
   modelLogoId = 'claude',
   onJumpRef,
   keeper,
+  doc,
 }: {
   ask: Ask
   docTitle: string | null
   modelLogoId?: LogoId
   onJumpRef?: (refLabel: string) => void
   keeper?: Keeper
+  /** The paper asked about: the figures an answer names are shown with it. */
+  doc?: Doc | null
 }) {
   useT()
   const { messages, loading, send, summarize, reset } = ask
@@ -1012,6 +1019,7 @@ export function DockedAssistantPane({
                   className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
                 >
                   {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
+                  {m.role === 'assistant' && !m.streaming && <Shown doc={doc} labels={namedIn(m.text, 2)} onJump={to => onJumpRef?.(to.replace(/^ref:/, ''))} />}
                 </div>
                 {m.role === 'assistant' && !m.streaming && (
                   <div className="asst-actions">
@@ -1029,7 +1037,7 @@ export function DockedAssistantPane({
         {waiting && <Thinking />}
       </div>
       <form
-        className="asst-input docked-ai-input"
+        className={`asst-input docked-ai-input ai-edge${ask.loading ? ' busy' : ''}`}
         onSubmit={e => {
           e.preventDefault()
           submit()
