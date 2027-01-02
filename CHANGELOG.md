@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.2.3
+- **A Page Counter You Can Read and Press**: the last version made it too small. Its numbers are larger again, and so are the buttons for larger and smaller, still one above the other.
+
 ## 1.6.2.2
 - **A Small Page Counter**: the box fits its words now. Point at it for the zoom, with larger and smaller one above the other, so that it stays short.
 

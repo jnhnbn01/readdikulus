@@ -2255,10 +2255,10 @@ export function PdfViewer({
                 </button>
                 <span className="pdf-zoom-step">
                   <button type="button" onClick={() => zoom(1)} title={t('Zoom in')} aria-label={t('Zoom in')}>
-                    <Glyph name="plus" size={9} />
+                    <Glyph name="plus" size={11} />
                   </button>
                   <button type="button" onClick={() => zoom(-1)} title={t('Zoom out')} aria-label={t('Zoom out')}>
-                    <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.600 8h8.800" /></svg>
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M3.600 8h8.800" /></svg>
                   </button>
                 </span>
                 <button type="button" className={`pdf-print${zoomShown === 'print' ? ' on' : ''}`} aria-pressed={zoomShown === 'print'} onClick={() => applyZoom(zoomShown === 'print' ? 'auto' : 'print')} title={t('Printed size')} aria-label={t('As large as the printed page')}>
