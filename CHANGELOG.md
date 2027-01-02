@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2.8
+- **Fixed**: the card of a citation had one large blue button that stood out of its row. Its number and arXiv ID are on the left now, and its four actions on the right, all the same size.
+- **Fixed**: the fields for keys in Settings line up with the buttons beside them.
+- **Fixed**: Escape closes an open menu in Settings, and no longer the whole window with it.
+- **Tidied**: some 950 style rules that never had an effect and code that was there two or three times are gone. Everything else looks as before.
+
 ## 1.6.2.7
 - **Smooth in Low Power Mode**: macOS lets a page like the app's draw only 30 times a second while it saves power, which shows as soon as you drag something. The app draws 60 times a second there too now, and nothing while it rests.
 - **PDF Pages at Once**: a page you scroll or jump to shows a picture of itself within a moment and turns sharp when it is drawn, where it used to stay blank. While pages fly by, the app no longer stops to draw each of them.

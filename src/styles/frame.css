@@ -2,43 +2,28 @@
  * The window is one ground, and what one works with lies on it in pieces of its own: the sidebar, the sheet, the panel beside it.
  * The pages of a PDF lie on the ground itself. Nothing is divided by a line that a gap can divide.
  */
-:root,
-:root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell { --ground: #e8eaef; --desk: #e8eaef; --side: #f5f6f8; }
-:root[data-theme='dark'] { --ground: #0a0b0d; --desk: #0a0b0d; --bg: #16171b; --paper: #212228; --side: #1c1d22; }
 :root {
   --island: 0 0 0 .5px rgb(20 24 40 / .07), 0 1px 2px rgb(20 24 40 / .05), 0 8px 24px -12px rgb(20 24 40 / .16);
   --island-in: inset 0 0 0 .5px rgb(20 24 40 / .1);
 }
-:root[data-theme='dark'] { --island: 0 0 0 .5px rgb(255 255 255 / .09), 0 10px 30px -14px rgb(0 0 0 / .8); --island-in: inset 0 0 0 .5px rgb(255 255 255 / .1); }
-
-.app { --sheet-gap: 10px; --sheet-r: 18px; --rail-w: 54px; --topbar-h: 46px; --status-h: 26px; }
 
 /* ---- The sidebar ---- */
-.app:not(.zen) > .side { margin-right: 10px; padding: 10px 10px 0; border-radius: var(--sheet-r); background: var(--bg); box-shadow: var(--island); }
-.app.folded > .side { margin: 0; padding: 0; box-shadow: none; }
-.side-switch.panel-tabs { background: color-mix(in srgb, var(--text) 5.5%, transparent); }
+.app.folded > .side { margin: 0; }
 
 /* ---- The sheet ---- */
 .main-col { box-shadow: var(--island); }
-.activity-rail { padding: 4px 0 0; }
 .rail-group { gap: 6px; }
-.rail-btn { width: 38px; height: 38px; border-radius: 12px; }
-.rail-btn.active { background: var(--bg); box-shadow: var(--island); }
 
 /* ---- Reading: the pages on the ground, the panel a sheet of its own ---- */
 .main-col:has(.reader-shell .pdf-viewer) { background: none; box-shadow: none; }
 .main-col:has(.reader-shell.with-tr) { background: none; box-shadow: none; }
 .main-col:has(.reader-shell.with-tr) .reader-shell > :first-child:not(:has(.pdf-viewer)) { min-height: calc(100vh - var(--chrome-h)); border-radius: var(--sheet-r); background: var(--bg); }
-.tr-shell, :root[data-theme='dark'] .tr-shell, .tr-shell.on-translation { margin-left: 10px; border: 0; border-radius: var(--sheet-r); background: var(--bg); box-shadow: var(--island-in); overflow: clip; }
-.tr-shell-head { padding: 10px 10px 8px 12px; }
+.tr-shell, :root[data-theme='dark'] .tr-shell, .tr-shell.on-translation { overflow: clip; }
 
 /* ---- Peek: the list and the paper, two sheets ---- */
 .main-col:has(> .peek) { background: none; box-shadow: none; }
-.main-col:has(> .peek) > .main { margin-right: calc(var(--peek-w) + 10px); border-radius: var(--sheet-r); background: var(--bg); }
-.peek { border: 0; border-radius: var(--sheet-r); background: var(--bg); box-shadow: var(--island-in); overflow: clip; }
+.main-col:has(> .peek) > .main { background: var(--bg); }
+.peek { overflow: clip; }
 
 /* ---- Tabs of the window ---- */
-.tab { height: 32px; border-radius: 11px; }
-.tab.active { background: var(--bg); box-shadow: var(--island); font-weight: 600; }
-.tab-pick { font-size: calc(12.5px * var(--fz)); }
-:where(.upto-1080) { .main-col:has(> .peek) > .main { margin-right: 0; } .peek { box-shadow: -18px 0 50px -20px rgb(0 0 0 / .35); } }
+.tab.active { font-weight: 600; }

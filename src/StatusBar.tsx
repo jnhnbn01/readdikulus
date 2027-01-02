@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type UsageTotals } from './api'
 import { CloseIcon, GearIcon } from './Icons'
 import { t, useT } from './i18n'
+import { useDismiss } from './useDismiss'
 import { formatCombo, useKeymap } from './keymap'
 import type { LayoutPreset } from './layouts'
 import { siblingsOf, type OutlineItem } from './paperIndex'
@@ -92,19 +93,7 @@ export function StatusBar(p: StatusBarProps) {
   const [naming, setNaming] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const host = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const down = (e: PointerEvent) => {
-      if (!host.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('pointerdown', down)
-    window.addEventListener('keydown', key)
-    return () => {
-      document.removeEventListener('pointerdown', down)
-      window.removeEventListener('keydown', key)
-    }
-  }, [open])
+  useDismiss(open, host, () => setOpen(false))
 
   // Session usage estimate: refreshed every few seconds while the window is visible.
   useEffect(() => {

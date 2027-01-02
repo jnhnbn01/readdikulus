@@ -10,7 +10,6 @@
 /* Type: six sizes, three weights (400 / 500 / 600), times the size chosen in Settings: --ui-font for
    the app, --side-font for the sidebars. The paper has its own, --zoom, and takes neither. */
 /* How far a paper is read: a colour nothing else has, seen on white and on dark paper alike. */
-:root { --read: #f0600e; }
 :root { --fz: var(--ui-font, 1); }
 .side, .tr-shell { --fz: var(--side-font, 1); font-size: var(--fs-4); }
 /* What is around a note goes with the sidebars, also in the large view; the note itself has its own size. */
@@ -34,17 +33,9 @@
   --tr-size: 15px;
 
   /* Shape: controls, cards, floating surfaces. Anything rounder is a full pill. */
-  --r-1: 7px;
-  --r-2: 9px;
-  --r-3: 14px;
 
   --ease-out: cubic-bezier(.22, .8, .24, 1);
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-
-  /* Derived, so they follow whichever palette is active. */
-  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
-  --hover: color-mix(in srgb, var(--text) 5.5%, transparent);
-  --press: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 /* Light. Also applied to the paper itself when it is kept light inside a dark app. */
@@ -54,32 +45,15 @@
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell,
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .split-scroll-pane:not(.is-pdf),
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .edge-toc {
-  --ground: #f1f1f3;
-  --bg: #ffffff;
-  --paper: #ffffff;
-  --side: #f8f8f9;
-  --text: #0c0c0e;
-  --text-2: #3b3b42;
-  --text-3: #56565f;
-  --muted: #64646d;
-  --placeholder: #8a8a94;
   --en: #22242f;
   --tr: #292b38;
-  --ink: #0c0c0e;
-  --on-ink: #ffffff;
   /* What a page lies on. */
-  --desk: #ececef;
-  --accent: #3b49df;
-  --brand: #3b49df;
   --ok: #17794f;
   --warn: #92590a;
   --danger: #c0353a;
   --update: var(--accent);
   --og: #0a74d6;
   --og-card: #0a66c2;
-  --line: rgba(12, 12, 20, .075);
-  --line-2: rgba(12, 12, 20, .14);
-  --rule: rgba(12, 12, 20, .22);
   --thumb: rgba(12, 12, 20, .18);
   --hl: #fff0a8;
   --pending: #f1f1f3;
@@ -93,10 +67,6 @@
 }
 
 :root[data-theme='dark'] {
-  --ground: #08080a;
-  --bg: #101013;
-  --paper: #1a1a1f;
-  --side: #151519;
   --text: #f3f3f5;
   --text-2: #c5c5cc;
   --text-3: #a2a2ac;
@@ -106,11 +76,7 @@
   --tr: #dfe1ec;
   --ink: #f3f3f5;
   --on-ink: #0c0c0e;
-  --desk: #0c0c0f;
-  --accent: #98a4ff;
-  --brand: #98a4ff;
   --ok: #67cb9b;
-  --warn: #e5b661;
   --danger: #f28b85;
   --og: #6fb4ff;
   --og-card: #0a66c2;
@@ -127,6 +93,24 @@
   --shadow-modal: 0 0 0 .5px rgba(255, 255, 255, .16), 0 32px 80px -16px rgba(0, 0, 0, .82);
   --scrim: rgba(0, 0, 0, .55);
   color-scheme: dark;
+  --k-problem: #f08c9b;
+  --k-idea: #ab98ff;
+  --k-method: #7db4f5;
+  --k-result: #6fcf9c;
+  --k-limit: #e0b35f;
+  --island: 0 0 0 .5px rgb(255 255 255 / .09), 0 10px 30px -14px rgb(0 0 0 / .8);
+  --island-in: inset 0 0 0 .5px rgb(255 255 255 / .1);
+  --ground: #0c0c0d;
+  --desk: #0c0c0d;
+  --bg: #161618;
+  --paper: #222225;
+  --side: #1c1c1f;
+  --warn: #d5d8e2;
+  --accent: #ececee;
+  --brand: #ececee;
+  --marker: #3a3b40;
+  --on-marker: #f2f2f4;
+  --accent-soft: color-mix(in srgb, var(--text) 11%, transparent);
 }
 :root.theme-switching *, :root.theme-switching *::before, :root.theme-switching *::after { transition: none !important; }
 

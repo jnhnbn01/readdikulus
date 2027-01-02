@@ -3,7 +3,7 @@ import { FoundPage } from './FirstPage'
 import { useEffect, useRef, useState } from 'react'
 import type { Hit, Lang, PromptId } from './api'
 import { ExternalIcon, NewChatIcon } from './Icons'
-import { t, tx, useT } from './i18n'
+import { t, useT } from './i18n'
 import { PromptFeedbackButton, SendIcon } from './PromptHarness'
 import { WorkingLabel, type Working } from './Working'
 

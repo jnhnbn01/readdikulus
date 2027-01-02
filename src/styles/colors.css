@@ -51,7 +51,6 @@
 
 /* Beside selected words: names take a line of their own, and the whole card while they are written */
 .sel-ask.naming > :not(.sel-ann-bar) { display: none; }
-.sel-ask.naming .sel-ann-bar { padding-bottom: 0; }
 .sel-ask.naming :is(.sel-kind-switch, .sel-ann-actions) { display: none; }
 .sel-ann-bar { flex-wrap: wrap; }
 .sel-ann-bar .cp { flex: 1; gap: 0; }
@@ -65,7 +64,7 @@
 .auto-hl.making svg { animation: auto-read 1.4s ease-in-out infinite; }
 @keyframes auto-read { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .auto-hl.making svg { animation: none; opacity: .5; } }
-.auto-card { position: relative; display: flex; flex-direction: column; width: min(408px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 170px)); overflow: hidden; border-radius: 16px; background: var(--side); box-shadow: var(--shadow); animation: dock-in .12s ease-out; }
+.auto-card { position: relative; display: flex; flex-direction: column; width: min(408px, calc(100vw - 32px)); max-height: min(520px, calc(100vh - 170px)); overflow: hidden; background: var(--side); animation: dock-in .12s ease-out; }
 .auto-card .asst-head { flex: none; padding: 9px 8px 6px 14px; cursor: default; }
 .auto-card .asst-title { display: inline-flex; align-items: center; gap: 7px; }
 .auto-card .gd-panel { padding-bottom: 14px; }

@@ -27,6 +27,7 @@
   --line: rgb(200 212 255 / .09); --line-2: rgb(200 212 255 / .17); --rule: rgb(200 212 255 / .22);
   --hover: rgb(170 190 255 / .07); --press: rgb(170 190 255 / .12);
   --lift: 0 0 0 .5px rgb(200 212 255 / .2), 0 18px 44px -12px rgb(0 0 0 / .8);
+  --bar: #3a4154;
 }
 
 /* ---- Letters ---- */
@@ -85,7 +86,6 @@
 :is(.sb-pop, .ctx-menu, .quick-model-menu, .zotero-cite-pop, .zotero-batch-pop, .dock-more-pop, .start-menu.start-menu-fixed, .mm-choice, .edge-toc-pop, .agent-dd-menu, .sel-ask, .ann-pop, .hover-preview, .graph-controls-pop.settings-card, .mark-colors-card, .auto-card), .status-bar.status-bar { border-radius: 12px; box-shadow: var(--lift); }
 .modal { border-radius: 14px; box-shadow: var(--lift), 0 40px 90px -30px rgb(24 34 74 / .5); }
 .tip { border-radius: 7px; background: #12141b; color: #fff; }
-.pdf-hud { border-radius: 10px; box-shadow: var(--lift); }
 
 /* ---- Where a strong mark is called for ---- */
 .hot-card:nth-child(-n + 3) .hot-rank-num { border-radius: 3px; background: var(--select); color: var(--blue); }
@@ -136,7 +136,6 @@
  * Everything else stands in the middle, as the window's own three buttons do: glass.rs holds them there and knows the height too.
  */
 :root { --bar: #e3e8f4; --under: var(--bg); }
-:root:root[data-theme='dark'] { --bar: #3a4154; }
 .app:not(.zen) { --topbar-h: 42px; }
 .app:has(.mm-stage, .graph-stage) { --under: var(--bg); }
 /* Less of the desktop comes through it than through the rest: the tab has to stand out from it. */
@@ -232,7 +231,6 @@
 :where(.upto-1080) :is(.main-col > .main, .peek, .main-col > .reader-dock-wrap) { --peek-w: min(460px, 88%); }
 /* pdf.js writes its height on the document itself whenever the PDF's room changes; nothing here reads it. */
 @property --viewer-container-height { syntax: '*'; inherits: false; }
-.app { --gap: 10px; --pane-r: 14px; --floor: var(--bg); --pane: var(--bg); --float: 0 0 0 .5px rgb(24 34 74 / .16), 0 1px 2px rgb(24 34 74 / .06), 0 10px 26px -12px rgb(24 34 74 / .22); }
 .app:has(.pdf-stage) { --floor: var(--desk); }
 :root:root[data-theme='dark'] .app { --pane: #232733; --float: 0 0 0 1px rgb(200 212 255 / .17), 0 12px 28px -12px rgb(0 0 0 / .8); }
 .app::before { content: ''; position: absolute; inset: var(--topbar-h) 0 0; background: color-mix(in srgb, var(--bar) calc(100% - var(--glass, 0%) * .3), transparent); pointer-events: none; }

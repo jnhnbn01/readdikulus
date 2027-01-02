@@ -1,5 +1,4 @@
 import { Suspense, type ComponentProps } from 'react'
-import { Glyph } from './Glyph'
 import { Reader } from './Reader'
 import { SplitStage } from './SplitStage'
 import { t } from './i18n'

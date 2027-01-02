@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { modKey, shortcut } from './platform'
+import { FindField } from './FindField'
+import { modKey } from './platform'
 import { BAR_H } from './position'
 import { t, useT } from './i18n'
 
@@ -58,14 +59,6 @@ function reveal(root: HTMLElement, r: Range) {
   const box = r.getBoundingClientRect()
   if (box.top >= v.top + 40 && box.bottom <= v.bottom - 60) return
   v.main.scrollTop += box.top - (v.top + (v.bottom - v.top) / 3)
-}
-
-function Chevron({ up }: { up?: boolean }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-      <path d={up ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
 }
 
 type Props = {
@@ -140,38 +133,5 @@ export function FindBar({ root, content, paper, focus, onClose }: Props) {
 
   const count = !query ? '' : ranges.length === 0 ? t('No matches') : t('{i} of {n}', { i: idx + 1, n: `${ranges.length}${ranges.length >= MAX ? '+' : ''}` })
 
-  return (
-    <div className="find-dock">
-      <div className="find" role="search">
-        <input
-          ref={input}
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          onKeyDown={e => {
-            // WebKit sends the key that ends an IME composition with keyCode 229 and isComposing already false.
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              step(e.shiftKey ? -1 : 1)
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              e.stopPropagation()
-              onClose()
-            }
-          }}
-          placeholder={t('Find in paper')}
-          aria-label={t('Find in paper')}
-          spellCheck={false}
-        />
-        <span className="count" aria-live="polite">{count}</span>
-        <button onClick={() => step(-1)} disabled={ranges.length === 0} title={t('Previous match ({key})', { key: shortcut('G', true) })} aria-label={t('Previous match')}><Chevron up /></button>
-        <button onClick={() => step(1)} disabled={ranges.length === 0} title={t('Next match ({key})', { key: shortcut('G') })} aria-label={t('Next match')}><Chevron /></button>
-        <button onClick={onClose} title={t('Close (Esc)')} aria-label={t('Close find')}>
-          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-          </svg>
-        </button>
-      </div>
-    </div>
-  )
+  return <FindField input={input} query={query} setQuery={setQuery} count={count} none={ranges.length === 0} step={step} onClose={onClose} />
 }

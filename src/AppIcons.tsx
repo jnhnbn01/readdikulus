@@ -1,15 +1,5 @@
 import type { PaperView } from './useTabs'
 
-export function PdfIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" aria-hidden="true">
-      <path d="M9.5 1.75H4.25a1.5 1.5 0 0 0-1.5 1.5v9.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V5.5Z" />
-      <path d="M9.5 1.75V5.5h3.75" />
-      <path d="M5.5 9.25h5M5.5 11.5h3.25" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 export function SearchIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">

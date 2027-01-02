@@ -11,7 +11,7 @@
 :where(.upto-860) { .cmd-page { display: none; } }
 
 /* ---- Reading board: papers on a desk ---- */
-.board-dialog, .modal:has(> .board-cols) { width: min(1320px, calc(100vw - 48px)); height: min(860px, calc(100vh - 56px)); border-radius: 22px; }
+.modal:has(> .board-cols) { width: min(1320px, calc(100vw - 48px)); height: min(860px, calc(100vh - 56px)); border-radius: 22px; }
 .board-head { padding: 20px 20px 14px 26px; }
 .board-head h2 { font-size: calc(26px * var(--fz)); font-weight: 720; letter-spacing: -.036em; }
 .board-cols { gap: 14px; padding: 4px 20px 20px; }
@@ -21,7 +21,7 @@
 .board-card { display: grid; grid-template-columns: 50px minmax(0, 1fr); column-gap: 12px; align-items: start; padding: 11px 12px 10px 11px; border-radius: 12px; transition: transform .18s var(--ease-out), box-shadow .18s ease; }
 .board-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .board-card > .page1 { grid-row: 1 / span 2; width: 50px; height: 65px; }
-.board-card-title { font-size: calc(13px * var(--fz)); font-weight: 600; line-height: 1.38; }
+.board-card-title { font-size: calc(13px * var(--fz)); line-height: 1.38; }
 .board-empty { display: grid; place-items: center; flex: 1; min-height: 120px; margin: 2px; border: 1.5px dashed var(--line-2); border-radius: 12px; }
 
 /* ---- Keyboard shortcuts: all of them at once ---- */
@@ -67,7 +67,7 @@
 .settings-dialog { border-radius: 22px; }
 .settings-nav { padding: 20px 12px; }
 .settings-nav-item { height: calc(20px + 16px * var(--fz)); border-radius: 10px; }
-.settings-pane-title { font-size: calc(26px * var(--fz)); font-weight: 720; letter-spacing: -.036em; }
+.settings-pane-title { font-size: calc(26px * var(--fz)); }
 label:has(> input[type='checkbox']) { column-gap: 8px; }
 .compare-chip .page1 { width: 40px; height: 52px; }
 .compare-chip { font-weight: 560; }

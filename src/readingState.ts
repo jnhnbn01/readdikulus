@@ -68,10 +68,6 @@ function patch(id: string, next: Partial<ReadingInfo>, now = false) {
   emit()
 }
 
-export function readingOf(id: string): ReadingInfo {
-  return data[id] ?? {}
-}
-
 export function setReadingStatus(id: string, status: ReadingStatus | null, title?: string) {
   if (status === null) {
     const { status: _drop, ...rest } = data[id] ?? {}

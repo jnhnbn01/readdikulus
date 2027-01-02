@@ -13,7 +13,6 @@ import {
   type ZoteroImportResult,
   type ZoteroItem,
   type ZoteroSettings,
-  type ZoteroUpdateItemInput,
 } from './api'
 import {
   CITEKEY_FORMATS,

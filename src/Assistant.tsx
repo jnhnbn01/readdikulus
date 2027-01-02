@@ -558,6 +558,107 @@ function agentDisplayName(id: LogoId): string {
   }
 }
 
+/** What the empty box says one can ask about. */
+const askHint = (ask: Ask, docTitle: string | null, logo: LogoId) =>
+  ask.libraryMode ? t('Ask across your whole library') : ask.compareMode ? t('Ask about both papers') : docTitle ? t('Ask about this paper') : t('Ask {agent} anything', { agent: agentDisplayName(logo) })
+
+/** Follows the answer as it streams in, unless the reader scrolled up to look at something. Goes on what scrolls. */
+function useFollow({ messages, loading, open }: Ask) {
+  const ref = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const text = messages[messages.length - 1]?.text
+  useEffect(() => {
+    const el = ref.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [messages.length, text, loading, open])
+  useEffect(() => {
+    stick.current = true
+  }, [messages.length])
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+  }
+  return { ref, onScroll }
+}
+
+/** The questions and answers, in each place one asks. `doc`: figures an answer names are shown with it. `sources`: and the papers it is from. */
+function Messages({ ask, onJumpRef, keeper, doc, sources }: { ask: Ask; onJumpRef?: (refLabel: string) => void; keeper?: Keeper; doc?: Doc | null; sources?: boolean }) {
+  const { messages, loading, summarize } = ask
+  const last = messages[messages.length - 1]
+  const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
+  return (
+    <>
+      {messages.map((m, i) => {
+        if (m.role === 'user')
+          return (
+            <div key={i} className="msg user">
+              <div className="bubble">
+                {m.quote && <blockquote className="asst-quote">{m.quote}</blockquote>}
+                {m.text}
+              </div>
+            </div>
+          )
+        if (m.role === 'error')
+          return (
+            <div key={i} className="msg bot">
+              <div className="bubble error-bubble">{m.text}</div>
+            </div>
+          )
+        return (
+          <div key={i} className="msg bot">
+            <div lang={m.lang} className={`bubble${m.streaming ? ' streaming' : ''}${m.summaryOf ? ' summary' : ''}`}>
+              <RichMarkdown text={m.text} onJumpRef={onJumpRef} />
+              {doc && !m.streaming && <Shown doc={doc} labels={namedIn(m.text, 2)} onJump={to => onJumpRef?.(to.replace(/^ref:/, ''))} />}
+            </div>
+            {sources && m.sources && <SourceChips sources={m.sources} />}
+            {!m.streaming && (
+              <div className="asst-actions">
+                <CopyButton text={m.text} />
+                {keeper && (m.kept || keepable(messages, i)) && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
+                {i === lastSummary && !loading && (
+                  <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {loading && !(last?.role === 'assistant' && last.streaming) && <Thinking />}
+    </>
+  )
+}
+
+/** Where one writes a question of more than a line. */
+function AskForm({ ask, text, setText, submit, docTitle, modelLogoId, box, docked }: { ask: Ask; text: string; setText: (text: string) => void; submit: () => void; docTitle: string | null; modelLogoId: LogoId; box?: React.Ref<HTMLTextAreaElement>; docked?: boolean }) {
+  return (
+    <form
+      className={`asst-input${docked ? ' docked-ai-input' : ''} ai-edge${ask.loading ? ' busy' : ''}`}
+      onSubmit={e => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <textarea
+        ref={box}
+        value={text}
+        rows={1}
+        disabled={docked && ask.loading}
+        onChange={e => setText(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            submit()
+          }
+        }}
+        placeholder={askHint(ask, docTitle, modelLogoId)}
+        aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
+        spellCheck={false}
+      />
+      <SendButton ask={ask} empty={!text.trim()} />
+    </form>
+  )
+}
+
 /** Round model-icon button at the bottom right; opens a composer that grows into a chat panel once a question is sent. */
 export function FloatingAssistant({
   ask,
@@ -571,7 +672,7 @@ export function FloatingAssistant({
   onJumpRef?: (refLabel: string) => void
 }) {
   useT()
-  const { messages, loading, open, setOpen, wide, send, summarize, reset } = ask
+  const { messages, loading, open, setOpen, wide, send, reset } = ask
   // Set by dragging the panel's top or left edge; null keeps the CSS size. The chat size is
   // remembered across launches; the wider summary size lasts until the conversation is cleared.
   const [chatSize, setChatSize] = useState<Size | null>(storedSize)
@@ -599,7 +700,6 @@ export function FloatingAssistant({
   }
   const [text, setText] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
-  const log = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const expanded = messages.length > 0 || loading
 
@@ -621,17 +721,7 @@ export function FloatingAssistant({
     if (open) box.current?.focus()
   }, [open, expanded])
 
-  // Follow the answer as it streams in, unless the reader scrolled up to look at something.
-  const stick = useRef(true)
-  const last = messages[messages.length - 1]
-  useEffect(() => {
-    const el = log.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [messages.length, last?.text, loading, open])
-  useEffect(() => {
-    stick.current = true
-  }, [messages.length])
-  const waiting = loading && !(last?.role === 'assistant' && last.streaming)
+  const follow = useFollow(ask)
 
   useEffect(() => {
     if (!open) return
@@ -721,7 +811,6 @@ export function FloatingAssistant({
     handle.addEventListener('pointerup', up)
     handle.addEventListener('pointercancel', up)
   }
-  const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
 
   if (!open) {
     return (
@@ -764,68 +853,13 @@ export function FloatingAssistant({
           </header>
           <div
             className="asst-log"
-            ref={log}
-            onScroll={e => {
-              const el = e.currentTarget
-              stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-            }}
+            {...follow}
           >
-            {messages.map((m, i) =>
-              m.role === 'user' ? (
-                <div key={i} className="msg user">
-                  <div className="bubble">
-                    {m.quote && <blockquote className="asst-quote">{m.quote}</blockquote>}
-                    {m.text}
-                  </div>
-                </div>
-              ) : (
-                <div key={i} className="msg bot">
-                  <div
-                    lang={m.role === 'assistant' ? m.lang : undefined}
-                    className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
-                  >
-                    {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
-                  </div>
-                  {m.role === 'assistant' && m.sources && <SourceChips sources={m.sources} />}
-                  {m.role === 'assistant' && !m.streaming && (
-                    <div className="asst-actions">
-                      <CopyButton text={m.text} />
-                      {i === lastSummary && !loading && (
-                        <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            )}
-            {waiting && <Thinking />}
+            <Messages ask={ask} onJumpRef={onJumpRef} sources />
           </div>
         </>
       )}
-      <form
-        className={`asst-input ai-edge${ask.loading ? ' busy' : ''}`}
-        onSubmit={e => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <textarea
-          ref={box}
-          value={text}
-          rows={1}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              submit()
-            }
-          }}
-          placeholder={ask.libraryMode ? t('Ask across your whole library') : ask.compareMode ? t('Ask about both papers') : docTitle ? t('Ask about this paper') : t('Ask {agent} anything', { agent: agentDisplayName(modelLogoId) })}
-          aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
-          spellCheck={false}
-        />
-        <SendButton ask={ask} empty={!text.trim()} />
-      </form>
+      <AskForm ask={ask} text={text} setText={setText} submit={submit} docTitle={docTitle} modelLogoId={modelLogoId} box={box} />
     </div>
   )
 }
@@ -849,21 +883,10 @@ export function DockAssistantChat({
   doc?: Doc | null
 }) {
   useT()
-  const { messages, loading, open, setOpen, wide, summarize, reset } = ask
-  const log = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const last = messages[messages.length - 1]
-  const waiting = loading && !(last?.role === 'assistant' && last.streaming)
-  const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
+  const { messages, loading, open, setOpen, wide, reset } = ask
+  const follow = useFollow(ask)
   const { style, grip } = useCardHeight('readdikulus.dockChatHeight', null)
 
-  useEffect(() => {
-    const el = log.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [messages.length, last?.text, loading, open])
-  useEffect(() => {
-    stick.current = true
-  }, [messages.length])
 
   if (!open || (messages.length === 0 && !loading)) return null
 
@@ -881,43 +904,9 @@ export function DockAssistantChat({
       </header>
       <div
         className="asst-log"
-        ref={log}
-        onScroll={e => {
-          const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-        }}
+        {...follow}
       >
-        {messages.map((m, i) =>
-          m.role === 'user' ? (
-            <div key={i} className="msg user">
-              <div className="bubble">
-                {m.quote && <blockquote className="asst-quote">{m.quote}</blockquote>}
-                {m.text}
-              </div>
-            </div>
-          ) : (
-            <div key={i} className="msg bot">
-              <div
-                lang={m.role === 'assistant' ? m.lang : undefined}
-                className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
-              >
-                {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
-                {m.role === 'assistant' && !m.streaming && <Shown doc={doc} labels={namedIn(m.text, 2)} onJump={to => onJumpRef?.(to.replace(/^ref:/, ''))} />}
-              </div>
-              {m.role === 'assistant' && m.sources && <SourceChips sources={m.sources} />}
-              {m.role === 'assistant' && !m.streaming && (
-                <div className="asst-actions">
-                  <CopyButton text={m.text} />
-                  {keeper && (m.kept || keepable(messages, i)) && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
-                  {i === lastSummary && !loading && (
-                    <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
-                  )}
-                </div>
-              )}
-            </div>
-          )
-        )}
-        {waiting && <Thinking />}
+        <Messages ask={ask} onJumpRef={onJumpRef} keeper={keeper} doc={doc} sources />
       </div>
     </div>
   )
@@ -943,19 +932,8 @@ export function DockedAssistantPane({
   useT()
   const { messages, loading, send, summarize, reset } = ask
   const [text, setText] = useState('')
-  const log = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const last = messages[messages.length - 1]
-  const waiting = loading && !(last?.role === 'assistant' && last.streaming)
-  const lastSummary = messages.reduce((n, m, i) => (m.role === 'assistant' && m.summaryOf ? i : n), -1)
+  const follow = useFollow(ask)
 
-  useEffect(() => {
-    const el = log.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [messages.length, last?.text, loading])
-  useEffect(() => {
-    stick.current = true
-  }, [messages.length])
 
   const submit = () => {
     const q = text.trim()
@@ -980,11 +958,7 @@ export function DockedAssistantPane({
       </div>
       <div
         className="asst-log docked-ai-log"
-        ref={log}
-        onScroll={e => {
-          const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-        }}
+        {...follow}
       >
         {messages.length === 0 && !loading ? (
           <div className="docked-ai-empty">
@@ -1003,62 +977,10 @@ export function DockedAssistantPane({
             </div>
           </div>
         ) : (
-          messages.map((m, i) =>
-            m.role === 'user' ? (
-              <div key={i} className="msg user">
-                <div className="bubble">
-                  {m.quote && <blockquote className="asst-quote">{m.quote}</blockquote>}
-                  {m.text}
-                </div>
-              </div>
-            ) : (
-              <div key={i} className="msg bot">
-                <div
-                  lang={m.role === 'assistant' ? m.lang : undefined}
-                  className={`bubble${m.role === 'error' ? ' error-bubble' : ''}${m.role === 'assistant' && m.streaming ? ' streaming' : ''}${m.role === 'assistant' && m.summaryOf ? ' summary' : ''}`}
-                >
-                  {m.role === 'error' ? m.text : <RichMarkdown text={m.text} onJumpRef={onJumpRef} />}
-                  {m.role === 'assistant' && !m.streaming && <Shown doc={doc} labels={namedIn(m.text, 2)} onJump={to => onJumpRef?.(to.replace(/^ref:/, ''))} />}
-                </div>
-                {m.role === 'assistant' && !m.streaming && (
-                  <div className="asst-actions">
-                    <CopyButton text={m.text} />
-                    {keeper && (m.kept || keepable(messages, i)) && <KeepButton keeper={keeper} index={i} kept={m.kept} />}
-                    {i === lastSummary && !loading && (
-                      <button className="asst-redo ico" onClick={() => summarize(true, m.lang)} title={t('Rewrite summary')} aria-label={t('Rewrite summary')}><Glyph name="refresh" /></button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          )
+          <Messages ask={ask} onJumpRef={onJumpRef} keeper={keeper} doc={doc} />
         )}
-        {waiting && <Thinking />}
       </div>
-      <form
-        className={`asst-input docked-ai-input ai-edge${ask.loading ? ' busy' : ''}`}
-        onSubmit={e => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <textarea
-          rows={1}
-          value={text}
-          disabled={loading}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              submit()
-            }
-          }}
-          placeholder={ask.libraryMode ? t('Ask across your whole library') : ask.compareMode ? t('Ask about both papers') : docTitle ? t('Ask about this paper') : t('Ask {agent} anything', { agent: agentDisplayName(modelLogoId) })}
-          aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
-          spellCheck={false}
-        />
-        <SendButton ask={ask} empty={!text.trim()} />
-      </form>
+      <AskForm ask={ask} text={text} setText={setText} submit={submit} docTitle={docTitle} modelLogoId={modelLogoId} docked />
     </div>
   )
 }
@@ -1117,13 +1039,7 @@ export function DockAssistantBar({
         onChange={e => setText(e.target.value)}
         placeholder={
           placeholder ??
-          (ask.libraryMode
-            ? t('Ask across your whole library')
-            : ask.compareMode
-            ? t('Ask about both papers')
-            : docTitle
-              ? t('Ask about this paper')
-              : t('Ask {agent} anything', { agent: agentDisplayName(modelLogoId) }))
+          askHint(ask, docTitle, modelLogoId)
         }
         aria-label={t('Question for {agent}', { agent: agentDisplayName(modelLogoId) })}
         spellCheck={false}

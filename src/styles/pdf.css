@@ -10,29 +10,26 @@
 .pdf-stage { position: relative; flex: 1; min-height: 0; }
 .pdf-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: none; outline: none; }
 .pdfViewer .page:focus, .pdfViewer .page:focus-visible { outline: none; }
-.pdf-progress { position: absolute; inset: 0 0 auto; z-index: 9; height: 3px; background: var(--read); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
+.pdf-progress { position: absolute; inset: 0 0 auto; z-index: 9; background: var(--read); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
 /* What is left of the way. */
-.pdf-stage::before { content: ''; position: absolute; inset: 0 0 auto; z-index: 9; height: 3px; background: color-mix(in srgb, var(--read) 16%, transparent); pointer-events: none; }
+.pdf-stage::before { content: ''; position: absolute; inset: 0 0 auto; z-index: 9; background: color-mix(in srgb, var(--read) 16%, transparent); pointer-events: none; }
 
 /* The page counter at the top left: a small dock, made like the big one. Back and forward are arrows beside the page. */
 .pdf-hud {
-  position: absolute; top: 10px; left: 12px; z-index: 8; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 4px;
-  border-radius: 999px; background: var(--paper); box-shadow: var(--shadow); font-size: var(--fs-2); color: var(--muted); animation: dock-in .18s ease-out;
+  position: absolute; z-index: 8; display: flex; align-items: center; max-width: calc(100% - 24px); background: var(--paper); font-size: var(--fs-2); color: var(--muted); animation: dock-in .18s ease-out;
 }
 :root.glass .pdf-hud { background: color-mix(in srgb, var(--paper) calc(100% - var(--glass, 0%) * .55), transparent); -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7); }
 /* Clear of the window buttons, which lie over the page in focus mode. */
 :root.mac .app.zen .pdf-hud { left: 84px; }
 .pdf-hud button {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: none;
+  flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none;
   font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); transition: background .14s ease, color .14s ease;
 }
 .pdf-hud button:hover { background: var(--hover); color: var(--text); }
 .pdf-hud button.on { background: var(--press); color: var(--text); }
-.pdf-hud .pdf-zoom-value { min-width: 46px; }
-.pdf-hud .pdf-print { min-width: 32px; }
 .pdf-spread svg { width: 16px; height: 14px; }
 .pdf-pages { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; font-variant-numeric: tabular-nums; }
-.pdf-pages input { box-sizing: content-box; height: 22px; padding: 0 3px 0 0; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-weight: 500; color: var(--text); text-align: right; outline: none; }
+.pdf-pages input { box-sizing: content-box; border: 0; background: none; font: inherit; font-weight: 500; color: var(--text); text-align: right; outline: none; }
 .pdf-pages input:hover { background: var(--hover); }
 .pdf-pages input:focus { background: var(--hover); box-shadow: var(--ring); }
 /* An arrow sits in the round end of the bar, and the page moves close to it. */
@@ -44,8 +41,7 @@
 .trail-name > span { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-hud .trail-btn.named { background: var(--accent-soft); }
 .trail-btn.named .trail-name { grid-template-columns: 1fr; opacity: 1; }
-.trail-btn.named .trail-name > span { padding-right: 11px; }
-.trail-btn > svg { flex: none; margin: 0 7px; }
+.trail-btn > svg { flex: none; }
 /* The rest of it opens when pointed at. It waits a little before it closes, so that a slip of the pointer doesn't. */
 .pdf-hud-more { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns .28s cubic-bezier(.22, 1, .36, 1) .22s, opacity .16s ease .22s; }
 .pdf-hud-tools { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
@@ -124,18 +120,16 @@
 .rd-edge.n { top: -5px; } .rd-edge.s { bottom: -5px; } .rd-edge.w { left: -5px; } .rd-edge.e { right: -5px; }
 .rd-over .rd-text.on { outline: calc(1.5 * var(--u)) solid var(--c); outline-offset: calc(3 * var(--u)); }
 /* The grips of the box that was clicked. --u: one pixel of the screen, also in a text box, which is enlarged with the page. */
-.rd-area { --u: 1px; }
-.rd-text { --u: calc(1px / var(--total-scale-factor, 1)); }
-.rd-grip { position: absolute; left: var(--x); top: var(--y); width: calc(9 * var(--u)); height: calc(9 * var(--u)); border: calc(1.5 * var(--u)) solid var(--c); border-radius: 50%; background: #fff; pointer-events: auto; transform: translate(-50%, -50%); }
+.rd-area { --u: 1px; --out: 1px; }
+.rd-text { --u: calc(1px / var(--total-scale-factor, 1)); --out: calc(4 * var(--u)); }
+.rd-grip { position: absolute; left: var(--x); top: var(--y); width: calc(9 * var(--u)); height: calc(9 * var(--u)); border: calc(1.5 * var(--u)) solid var(--c); border-radius: 50%; background: #fff; pointer-events: auto; transform: translate(-50%, -50%); --x: 50%; --y: 50%; }
 .rd-grip::after { content: ''; position: absolute; inset: calc(-5 * var(--u)); border-radius: 50%; }
 .rd-grip:is(.n, .s) { width: calc(16 * var(--u)); height: calc(6 * var(--u)); border-radius: calc(3 * var(--u)); cursor: ns-resize; }
 .rd-grip:is(.w, .e) { width: calc(6 * var(--u)); height: calc(16 * var(--u)); border-radius: calc(3 * var(--u)); cursor: ew-resize; }
 .rd-text .rd-grip:is(.w, .e) { height: calc(11 * var(--u)); }
 .rd-grip:is(.nw, .se) { cursor: nwse-resize; } .rd-grip:is(.ne, .sw) { cursor: nesw-resize; }
-.rd-grip { --x: 50%; --y: 50%; }
 .rd-grip:is(.w, .nw, .sw) { --x: calc(-1 * var(--out)); } .rd-grip:is(.e, .ne, .se) { --x: calc(100% + var(--out)); }
 .rd-grip:is(.n, .nw, .ne) { --y: calc(-1 * var(--out)); } .rd-grip:is(.s, .sw, .se) { --y: calc(100% + var(--out)); }
-.rd-area { --out: 1px; } .rd-text { --out: calc(4 * var(--u)); }
 .rd-sketch { border: 1.5px solid var(--c); border-radius: 2px; background: color-mix(in srgb, var(--c) 12%, transparent); }
 .rd-sketch.text { border-style: dashed; background: none; }
 /* A part being cut out: the rest of the page is dimmed. */
@@ -150,10 +144,7 @@
 /* A tool's colours, above it. The room around the card keeps it open on the way there. */
 .mark-colors { position: fixed; z-index: 40; padding: 0 8px 9px; transform: translate(-50%, -100%); }
 .mark-colors.below { padding: 7px 8px 0; transform: translate(-50%, 0); }
-.mark-colors-card { padding: 6px 8px; border-radius: 999px; background: var(--paper); box-shadow: var(--shadow); animation: dock-in .12s ease-out; }
-.mark-colors-row { display: flex; align-items: center; gap: 6px; }
-.mark-colors .ann-swatch { width: 16px; height: 16px; border-width: 1px; }
-.mark-colors .ann-swatch.on { outline-width: 1.5px; outline-offset: 1.5px; }
+.mark-colors-card { padding: 6px 8px; background: var(--paper); animation: dock-in .12s ease-out; }
 .ann-pop-letters { flex: none; display: inline-flex; align-items: center; }
 .ann-pop-letters span { font-weight: 500; line-height: 1; }
 .rd-note { min-width: 14px; min-height: 14px; color: var(--c); filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .28)); }
@@ -209,7 +200,7 @@
 .anchor-stage.on { position: relative; display: flex; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); overflow: hidden; }
 .anchor-stage.on > .anchor-pane { position: relative; display: block; min-width: 0; height: 100%; }
 .anchor-stage.on .pdf-viewer { height: 100%; }
-.anchor-stage.on > .split-left-col::after { content: ''; position: absolute; inset: 0; z-index: 10; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
+.anchor-stage.on > .split-left-col::after { content: ''; position: absolute; z-index: 10; pointer-events: none; }
 .pdf-scroll.held { cursor: grab; }
 .pdf-scroll.held.dragged { cursor: grabbing; }
 .pdf-hud.pdf-held { font-weight: 600; color: var(--accent); }
@@ -221,7 +212,7 @@
 .float-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--piece-bar); padding: 0 5px 0 11px; -webkit-user-select: none; user-select: none; }
 :root.mac .float-head { padding-left: 80px; }
 .float-head .ico.on { background: var(--press); color: var(--text); }
-.float-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.float-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); color: var(--text-2); }
 .float-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .float-body.paper { background: #fff; }
 .float-body img { display: block; box-sizing: border-box; width: 100%; height: auto; }
@@ -252,39 +243,34 @@
 :root[data-theme='dark']:not([data-reader-light='1']) .rd-over textarea.rd-text { background: rgb(29 30 34 / .86); }
 
 /* The right sidebar: the translation beside the PDF, and the AI chat. */
-.tr-shell { position: sticky; top: 0; z-index: 30; display: flex; flex-direction: column; min-width: 0; height: calc(100vh - var(--chrome-h, 42px)); border-left: 1px solid var(--line); background: var(--side); }
+.tr-shell { position: sticky; z-index: 30; display: flex; flex-direction: column; min-width: 0; }
 /* The translation is the paper itself, so it is on the paper's own ground. */
-.tr-shell.on-translation { background: var(--bg); }
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell:not(.on-translation) { background: var(--side); }
 .tr-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tr-panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px 10px; }
+.tr-shell-head { flex: none; display: flex; align-items: center; gap: 6px; }
 .tr-bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 2px 12px 0 18px; font-size: var(--fs-2); color: var(--muted); }
-.tr-easy { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); }
+.tr-easy { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--hover); font-size: var(--fs-2); font-weight: 500; color: var(--text-2); transition: background .14s ease, color .14s ease; }
 .tr-more { margin-left: auto; margin-right: 6px; }
-.tr-easy { transition: background .14s ease, color .14s ease; }
 .tr-easy:hover { color: var(--text); }
 .tr-easy.on { background: var(--accent-soft); color: var(--accent); }
 /* As tall in both sidebars, whatever the width, and with or without a name in it. */
 .panel-tabs-room { flex: 1; min-width: 0; display: flex; --tab-h: min(calc(26px * var(--fz, 1)), 31px); height: calc(4px + var(--tab-h)); }
-.panel-tabs { flex: 0 1 auto; min-width: 0; margin: 0; border-radius: 999px; }
+.panel-tabs { flex: 0 1 auto; min-width: 0; margin: 0; }
 /* The plate under the open tab, where PanelTabs measured it: --x and --w. */
 .panel-tabs::before { left: 0; width: var(--w, 0); border-radius: 999px; transform: translateX(var(--x, 0)); transition: transform .24s var(--ease-out), width .24s var(--ease-out); }
-.panel-tabs button { flex: 0 1 auto; gap: 6px; width: calc(38px * var(--fz, 1)); min-width: 0; height: var(--tab-h); padding: 0; border-radius: 999px; }
+.panel-tabs button { flex: 0 1 auto; gap: 6px; width: calc(38px * var(--fz, 1)); min-width: 0; height: var(--tab-h); padding: 0; }
 .panel-tabs button.named { flex: none; width: auto; padding: 0 13px 0 10px; }
 .col-resizing .panel-tabs::before { transition: none; }
 .panel-tabs svg { flex: none; }
-.panel-tabs button.on svg { color: var(--accent); }
 .panel-tabs span { animation: pane-in .2s ease; }
 .tr-shell-head > .ann-card-icon-btn { margin-left: auto; }
-.tr-panel-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 18px; text-align: center; text-wrap: balance; font-size: var(--fs-3); color: var(--muted); }
 .tr-panel .reader.in-split-pane { padding: 6px max(18px, calc((100% - 720px) / 2)) 90px; }
 /* Pictures, tables and the reference list are on the page next to it. */
 .tr-panel :is(.cols-head, .reader-progress-track, .paper-resources, .figure-media, .table-wrap, .ref-block, .code, .block-copyable > .block-copy, .row-bm-btn) { display: none; }
 /* Their copy buttons stay, in a row over the caption; an equation's show when it is pointed at. */
 .side-tools { display: flex; margin: 0 0 6px -4px; }
-.side-tools .block-copy { position: static; flex-wrap: wrap; opacity: 1; pointer-events: auto; transform: none; }
-.side-tools .block-copy { padding: 2px 3px; gap: 0; }
+.side-tools .block-copy { position: static; flex-wrap: wrap; opacity: 1; pointer-events: auto; transform: none; padding: 2px 3px; gap: 0; }
 .side-tools .block-copy > svg { display: none; }
 .side-tools .block-copy button { padding: 2px 4px; white-space: nowrap; }
 .equation-block > .side-tools { position: absolute; right: 0; bottom: calc(100% - 6px); z-index: 3; margin: 0; opacity: 0; pointer-events: none; transition: opacity .14s ease; }

@@ -15,36 +15,30 @@
 .sb-item { height: 22px; border-radius: 7px; }
 
 /* ---- Weight: a title is found by its size and place, not by its blackness ---- */
-:is(.hit-title, .hot-card-title, .pick-title, .rm-card-head b) { font-weight: 580; }
 .hit-title button, .hot-card-title button { font-weight: inherit; }
 .zotero-item-title-btn { font-weight: 560; }
 .zotero-item.read .zotero-item-title-btn { font-weight: 450; }
-.ol-item.depth-1 > .ol-link .ol-label { font-weight: 510; }
 .ol-item.active .ol-label.ol-label { font-weight: 620; }
-.cx-ref b, .peek-linked b, .cl-link > b { font-weight: 540; }
-.board-card-title { font-weight: 540; }
 .note-card-title { font-weight: 620; }
 .cmd-item-title { font-weight: 470; }
 .cmd-item.on .cmd-item-title { font-weight: 560; }
 .settings-row-info b, .settings-row-info > b { font-weight: 520; }
-.continue-card-title { font-weight: 580; }
 .rank-name b { font-weight: 540; }
 
 /* ---- Fields ---- */
-.field input:not([type='checkbox'], [type='radio']), .field select, .settings-select, .storage-filter, .agent-dd-btn, .key-saved { min-height: 36px; border: 0; border-radius: 10px; background-color: color-mix(in srgb, var(--text) 4.5%, transparent); box-shadow: none; transition: background-color .15s ease, box-shadow .15s ease; }
+.field input:not([type='checkbox'], [type='radio']), .field select, .settings-select, .storage-filter, .agent-dd-btn, .key-saved { min-height: 36px; border: 0; transition: background-color .15s ease, box-shadow .15s ease; }
 .settings-select { min-height: 32px; font-weight: 520; }
 .field input:not([type='checkbox'], [type='radio']):hover, .settings-select:hover, .agent-dd-btn:hover { background-color: color-mix(in srgb, var(--text) 6.5%, transparent); }
 .field input:not([type='checkbox'], [type='radio']):focus, .field select:focus, .settings-select:focus, .storage-filter:focus, .agent-dd-btn.open { background-color: var(--paper); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent); }
-.ze-tags-box, .ze-cols-list { border: 0; border-radius: 12px; background: color-mix(in srgb, var(--text) 4.5%, transparent); }
-.ze-tags-box input { background: none !important; box-shadow: none !important; }
+.ze-tags-box, .ze-cols-list { border: 0; }
 .zotero-filter-field, .zotero-lib-head input[type='search'], .zotero-lib-head .zotero-search { border-radius: 11px; }
 
 /* ---- Buttons and segments ---- */
-.ui-btn { border-radius: 10px; font-weight: 540; transition: background .15s ease, box-shadow .15s ease, transform .12s ease, color .12s ease; }
+.ui-btn { transition: background .15s ease, box-shadow .15s ease, transform .12s ease, color .12s ease; }
 .ui-btn.primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), 0 1px 2px rgb(0 0 0 / .18); }
 .ui-btn:active:not(:disabled) { transform: scale(.97); }
-.seg-control, .effort-pills { padding: 3px; border-radius: 11px; }
-.seg-control button, .effort-pill { border-radius: 8px; transition: color .15s ease, background .18s ease, box-shadow .18s ease; }
+.seg-control, .effort-pills { padding: 3px; }
+.seg-control button, .effort-pill { transition: color .15s ease, background .18s ease, box-shadow .18s ease; }
 .seg-control button.on, .effort-pill.on { font-weight: 560; }
 
 /* ---- Switches, boxes and sliders ---- */
@@ -64,7 +58,7 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.12); }
 :is(.sb-pop, .ctx-menu, .quick-model-menu, .zotero-cite-pop, .zotero-batch-pop, .dock-refresh-pop) { padding: 7px; border-radius: 16px; animation: pop-in .16s var(--ease-out); transform-origin: var(--pop-from, 50% 0); }
 :is(.sb-pop-item, .ctx-item, .quick-model-list button, .zotero-batch-pop-item) { min-height: 34px; padding: 7px 11px; border-radius: 10px; }
 .ctx-item.danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
-.tip { padding: 7px 11px; border-radius: 10px; font-size: var(--fs-2); animation: tip-in .12s ease-out; }
+.tip { padding: 7px 11px; font-size: var(--fs-2); animation: tip-in .12s ease-out; }
 @keyframes pop-in { from { opacity: 0; scale: .965; translate: 0 -4px; } }
 @keyframes tip-in { from { opacity: 0; } }
 
@@ -74,7 +68,6 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.12); }
 @keyframes view-in { from { opacity: 0; transform: translateY(7px); } }
 .modal-back > .modal { animation: modal-in .26s cubic-bezier(.2, .9, .25, 1.06); }
 @keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(.975); } }
-.modal-back { -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .peek-scroll > * { animation: peek-words .3s var(--ease-out) backwards; }
 .peek-scroll > :nth-child(2) { animation-delay: .03s; }
 .peek-scroll > :nth-child(n + 3) { animation-delay: .06s; }
@@ -86,7 +79,7 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.12); }
 
 /* ---- In Settings ---- */
 .settings-dialog label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: 9px; margin-block: 12px; }
-.model-list { border: 0; border-radius: 14px; background: color-mix(in srgb, var(--text) 3%, transparent); box-shadow: none; }
+.model-list { border: 0; }
 
 /* ---- In a sidebar: small and close, as beside a paper ---- */
 .side, .tr-shell { --s: calc(12.5px * var(--fz, 1)); --s-small: calc(11.5px * var(--fz, 1)); }

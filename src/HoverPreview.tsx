@@ -268,6 +268,7 @@ export function PreviewCard({ shown, onHold, onClose, onBeside }: { shown: Previ
   /** It can be read here, not only on its website. */
   const here = !!card && (saved || !!card.arxivId)
   const arxiv = card?.arxivId ?? (shown.kind === 'ref' ? arxivIn(shown.text) : null)
+  const openName = here ? t('Open in a new tab') : t('Open the website')
   const { piece, jump } = shown
   const float = piece && (
     <button
@@ -290,6 +291,11 @@ export function PreviewCard({ shown, onHold, onClose, onBeside }: { shown: Previ
         <>
           <div className="hp-head">
             <span className="hp-num">{shown.num === null ? t('Reference') : `[${shown.num}]`}</span>
+            {arxiv && (
+              <button type="button" className="hp-arxiv" onClick={() => void api.openExternalUrl(`https://arxiv.org/abs/${arxiv}`).catch(() => {})}>
+                arXiv {arxiv}
+              </button>
+            )}
             <span className="hp-actions">
               {float}
               {here && (
@@ -307,13 +313,8 @@ export function PreviewCard({ shown, onHold, onClose, onBeside }: { shown: Previ
                 </button>
               )}
               {card && (here || card.url) && (
-                <button type="button" className="hp-btn primary" onClick={() => (here ? (openReference(card, 'tab'), onClose()) : void api.openExternalUrl(card.url!).catch(() => {}))}>
-                  {here ? t('Open in a new tab') : t('Open the website')}
-                </button>
-              )}
-              {arxiv && (
-                <button type="button" className="hp-btn" onClick={() => void api.openExternalUrl(`https://arxiv.org/abs/${arxiv}`).catch(() => {})}>
-                  arXiv {arxiv}
+                <button type="button" className="hp-btn ico" onClick={() => (here ? (openReference(card, 'tab'), onClose()) : void api.openExternalUrl(card.url!).catch(() => {}))} title={openName} aria-label={openName}>
+                  <Glyph name="open" size={15} />
                 </button>
               )}
               <button

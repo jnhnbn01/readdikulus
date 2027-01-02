@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Glyph } from './Glyph'
 import { ChevronDownIcon } from './Icons'
 import type { Mode } from './api'
 import { t, useT } from './i18n'
+import { useDismiss } from './useDismiss'
 
 /** Translate (or Retranslate in the new style) → pick a faithful translation or an easy explanation. */
 export function StartMenu({ label, title, onPick }: { label: string; title?: string; onPick: (mode: Mode) => void }) {
@@ -12,20 +13,7 @@ export function StartMenu({ label, title, onPick }: { label: string; title?: str
   const box = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const openMenu = menuPos !== null
-  useEffect(() => {
-    if (!openMenu) return
-    const close = (e: PointerEvent) => {
-      const at = e.target as Node
-      if (!box.current?.contains(at) && !menu.current?.contains(at)) setMenuPos(null)
-    }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuPos(null)
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [openMenu])
+  useDismiss(openMenu, [box, menu], () => setMenuPos(null))
   const toggle = () => {
     if (openMenu) {
       setMenuPos(null)

@@ -5,6 +5,7 @@ import { Logo, type LogoId } from './logos'
 import { isMac } from './platform'
 import { ChevronDownIcon, ChevronRightIcon } from './Icons'
 import { tError, t, tx, useT } from './i18n'
+import { useDismiss } from './useDismiss'
 
 const PROVIDERS: { id: Provider; name: string; sub: string; logo: LogoId }[] = [
   { id: 'claude-code', name: 'Claude CLI', sub: 'Your Claude CLI login', logo: 'claude' },
@@ -327,19 +328,7 @@ export function QuickModelMenu({
   const latest = useRef<LlmSettings | null>(null)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open])
+  useDismiss(open, box, () => setOpen(false))
 
   useEffect(() => setRole(active), [active, open])
 
@@ -531,6 +520,27 @@ export function ProblemNotice({ status, onOpen }: { status: LlmStatus; onOpen: (
 
 type Test = { state: 'idle' } | { state: 'running' } | { state: 'ok'; text: string } | { state: 'error'; text: string }
 
+/** One line of the two menus below. */
+function AgentOption({ logo, name, badge, sub, on, compact, onPick }: { logo: LogoId; name: string; badge?: string; sub?: string; on: boolean; compact?: boolean; onPick: () => void }) {
+  return (
+    <button type="button" role="option" aria-selected={on} className={`agent-dd-item${compact ? ' compact' : ''}${on ? ' on' : ''}`} onClick={onPick}>
+      <Logo id={logo} size={compact ? 16 : 18} />
+      <span className="agent-dd-item-text">
+        <b>
+          {name}
+          {badge && <span className="agent-dd-badge">{badge}</span>}
+        </b>
+        {sub !== undefined && <span>{sub}</span>}
+      </span>
+      {on && (
+        <svg className="model-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+    </button>
+  )
+}
+
 /** Custom frosted dropdown for picking the AI agent / provider (CLI or API, including OpenGateway). */
 function AgentDropdown({
   provider,
@@ -545,24 +555,7 @@ function AgentDropdown({
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey, true)
-    }
-  }, [open])
+  useDismiss(open, wrap, () => setOpen(false), true)
 
   type AgentEntry = {
     key: string
@@ -605,6 +598,20 @@ function AgentDropdown({
   const current = entries.find(e => e.active) ?? entries[0]!
   const cliEntries = entries.filter(e => e.group === 'cli')
   const apiEntries = entries.filter(e => e.group === 'api')
+  const option = (item: AgentEntry) => (
+    <AgentOption
+      key={item.key}
+      logo={item.logo}
+      name={item.name}
+      badge={item.badge}
+      sub={item.sub}
+      on={item.active}
+      onPick={() => {
+        item.select()
+        setOpen(false)
+      }}
+    />
+  )
 
   return (
     <div className="field agent-dd" ref={wrap}>
@@ -634,58 +641,9 @@ function AgentDropdown({
       {open && (
         <div className="agent-dd-menu" role="listbox" aria-labelledby="llm-agent-label">
           <div className="agent-dd-group">{t('CLI Agents')}</div>
-          {cliEntries.map(item => (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={item.active}
-              className={`agent-dd-item${item.active ? ' on' : ''}`}
-              onClick={() => {
-                item.select()
-                setOpen(false)
-              }}
-            >
-              <Logo id={item.logo} size={18} />
-              <span className="agent-dd-item-text">
-                <b>{item.name}</b>
-                <span>{item.sub}</span>
-              </span>
-              {item.active && (
-                <svg className="model-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </button>
-          ))}
+          {cliEntries.map(option)}
           <div className="agent-dd-group">{t('API Providers')}</div>
-          {apiEntries.map(item => (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={item.active}
-              className={`agent-dd-item${item.active ? ' on' : ''}`}
-              onClick={() => {
-                item.select()
-                setOpen(false)
-              }}
-            >
-              <Logo id={item.logo} size={18} />
-              <span className="agent-dd-item-text">
-                <b>
-                  {item.name}
-                  {item.badge && <span className="agent-dd-badge">{item.badge}</span>}
-                </b>
-                <span>{item.sub}</span>
-              </span>
-              {item.active && (
-                <svg className="model-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </button>
-          ))}
+          {apiEntries.map(option)}
         </div>
       )}
     </div>
@@ -706,24 +664,7 @@ function PresetDropdown({
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey, true)
-    }
-  }, [open])
+  useDismiss(open, wrap, () => setOpen(false), true)
 
   const shown = presets.filter(p => p.id !== OPENGATEWAY)
   const current = shown.find(p => p.id === value) ?? shown[0]
@@ -750,32 +691,19 @@ function PresetDropdown({
       </button>
       {open && (
         <div className="agent-dd-menu" role="listbox" aria-labelledby="llm-preset">
-          {shown.map(p => {
-            const on = p.id === value
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="option"
-                aria-selected={on}
-                className={`agent-dd-item compact${on ? ' on' : ''}`}
-                onClick={() => {
-                  if (!on) onPick(p.id)
-                  setOpen(false)
-                }}
-              >
-                <Logo id={PRESET_LOGO[p.id] ?? 'custom'} size={16} />
-                <span className="agent-dd-item-text">
-                  <b>{t(p.name)}</b>
-                </span>
-                {on && (
-                  <svg className="model-check" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                )}
-              </button>
-            )
-          })}
+          {shown.map(p => (
+            <AgentOption
+              key={p.id}
+              compact
+              logo={PRESET_LOGO[p.id] ?? 'custom'}
+              name={t(p.name)}
+              on={p.id === value}
+              onPick={() => {
+                if (p.id !== value) onPick(p.id)
+                setOpen(false)
+              }}
+            />
+          ))}
         </div>
       )}
     </div>

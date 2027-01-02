@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type Lang, type PromptDoc, type PromptId } from './api'
 import { CloseIcon } from './Icons'
 import { t, useT } from './i18n'
+import { useDismiss } from './useDismiss'
 
 const ALL_PROMPT_IDS: PromptId[] = ['translation', 'translation_easy', 'roadmap', 'survey_plan', 'survey_pick', 'ask', 'summary', 'gloss', 'compare']
 
@@ -332,6 +333,89 @@ export function PromptHarnessPane({
   )
 }
 
+const TRANSLATING = ['translation', 'translation_easy', 'gloss'] as const
+
+type Revise = ReturnType<typeof useRevise>
+/** Has the AI change a prompt by what one writes. */
+function useRevise(target: PromptId, lang: Lang) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [summary, setSummary] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const submit = async () => {
+    const fb = text.trim()
+    if (!fb || busy) return
+    setBusy(true)
+    setErr(null)
+    setSummary(null)
+    try {
+      const res = await api.promptRevise(target, fb, lang)
+      setSummary(res.summary)
+      setText('')
+    } catch (e) {
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { text, setText, busy, summary, err, submit, forget: () => setErr(null), forgetAll: () => (setSummary(null), setErr(null)) }
+}
+
+/** Which prompt, what came of it, and where one writes: the same in the small card and in the dialog. `again`: does the work over with the new prompt. */
+function FeedbackBody<T extends PromptId>({ revise, options, target, setTarget, inputRef, again }: {
+  revise: Revise
+  options: readonly T[] | null
+  target: T
+  setTarget: (id: T) => void
+  inputRef: React.RefObject<HTMLTextAreaElement | null>
+  again?: { name: string; run: () => void } | false | '' | undefined
+}) {
+  return (
+    <>
+      {options && (
+        <div className="prompt-fb-seg-wrap">
+          <div className="seg-control" role="tablist">
+            {options.map(id => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={target === id}
+                className={target === id ? 'on' : ''}
+                onClick={() => {
+                  setTarget(id)
+                  revise.forgetAll()
+                }}
+              >
+                {promptLabel(id)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {revise.summary && (
+        <div className="prompt-status ok prompt-fb-status">
+          <span>{revise.summary}</span>
+          {again && (
+            <button type="button" className="prompt-fb-rerun" onClick={again.run}>
+              {again.name}
+            </button>
+          )}
+        </div>
+      )}
+      {revise.err && <div className="prompt-status err prompt-fb-status">{revise.err}</div>}
+      <PromptChatComposer
+        value={revise.text}
+        busy={revise.busy}
+        inputRef={inputRef}
+        placeholder={t('Ask AI to update this prompt…')}
+        onChange={revise.setText}
+        onSubmit={() => void revise.submit()}
+      />
+    </>
+  )
+}
+
 /** Compact inline feedback trigger + Ask-AI-style popover used inside Roadmap and AI Survey headers. */
 export function PromptFeedbackButton({
   promptId,
@@ -355,10 +439,7 @@ export function PromptFeedbackButton({
   useT()
   const [open, setOpen] = useState(false)
   const [target, setTarget] = useState<PromptId>(promptId)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [summary, setSummary] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
+  const revise = useRevise(target, lang)
   const wrapRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
@@ -366,39 +447,10 @@ export function PromptFeedbackButton({
     setTarget(promptId)
   }, [promptId])
 
+  useDismiss(open, wrapRef, () => setOpen(false))
   useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
-    requestAnimationFrame(() => inputRef.current?.focus())
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
+    if (open) requestAnimationFrame(() => inputRef.current?.focus())
   }, [open])
-
-  const submit = async () => {
-    const fb = text.trim()
-    if (!fb || busy) return
-    setBusy(true)
-    setErr(null)
-    setSummary(null)
-    try {
-      const res = await api.promptRevise(target, fb, lang)
-      setSummary(res.summary)
-      setText('')
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   const options = promptOptions && promptOptions.length > 1 ? promptOptions : null
 
@@ -409,7 +461,7 @@ export function PromptFeedbackButton({
         className={`prompt-fb-trigger${open ? ' active' : ''}${compact ? ' in-dock' : ''} ico`}
         onClick={() => {
           setOpen(o => !o)
-          setErr(null)
+          revise.forget()
         }}
         title={t('Prompt feedback')}
         aria-label={t('Prompt feedback')}><FeedbackIcon size={14} /></button>
@@ -434,53 +486,13 @@ export function PromptFeedbackButton({
             )}
             <button type="button" className="asst-close" onClick={() => setOpen(false)} aria-label={t('Close')}><CloseIcon size={12} /></button>
           </header>
-          {options && (
-            <div className="prompt-fb-seg-wrap">
-              <div className="seg-control" role="tablist">
-                {options.map(id => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={target === id}
-                    className={target === id ? 'on' : ''}
-                    onClick={() => {
-                      setTarget(id)
-                      setSummary(null)
-                      setErr(null)
-                    }}
-                  >
-                    {promptLabel(id)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {summary && (
-            <div className="prompt-status ok prompt-fb-status">
-              <span>{summary}</span>
-              {actionLabel && onAfterApply && (
-                <button
-                  type="button"
-                  className="prompt-fb-rerun"
-                  onClick={() => {
-                    setOpen(false)
-                    onAfterApply()
-                  }}
-                >
-                  {actionLabel}
-                </button>
-              )}
-            </div>
-          )}
-          {err && <div className="prompt-status err prompt-fb-status">{err}</div>}
-          <PromptChatComposer
-            value={text}
-            busy={busy}
+          <FeedbackBody
+            revise={revise}
+            options={options}
+            target={target}
+            setTarget={setTarget}
             inputRef={inputRef}
-            placeholder={t('Ask AI to update this prompt…')}
-            onChange={setText}
-            onSubmit={() => void submit()}
+            again={actionLabel && onAfterApply && { name: actionLabel, run: () => (setOpen(false), onAfterApply()) }}
           />
         </div>
       )}
@@ -504,10 +516,8 @@ export function PromptFeedbackModal({
 }) {
   useT()
   const [target, setTarget] = useState<'translation' | 'translation_easy' | 'gloss'>(initialId)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [summary, setSummary] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
+  const revise = useRevise(target, lang)
+  const { busy } = revise
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -521,23 +531,6 @@ export function PromptFeedbackModal({
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [busy, onClose])
-
-  const submit = async () => {
-    const fb = text.trim()
-    if (!fb || busy) return
-    setBusy(true)
-    setErr(null)
-    setSummary(null)
-    try {
-      const res = await api.promptRevise(target, fb, lang)
-      setSummary(res.summary)
-      setText('')
-    } catch (e) {
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <div className="modal-back" onMouseDown={e => e.target === e.currentTarget && !busy && onClose()}>
@@ -559,51 +552,13 @@ export function PromptFeedbackModal({
           </button>
           <button type="button" className="asst-close" onClick={onClose} disabled={busy} aria-label={t('Close')}><CloseIcon size={12} /></button>
         </header>
-        <div className="prompt-fb-seg-wrap">
-          <div className="seg-control" role="tablist">
-            {(['translation', 'translation_easy', 'gloss'] as const).map(id => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={target === id}
-                className={target === id ? 'on' : ''}
-                onClick={() => {
-                  setTarget(id)
-                  setSummary(null)
-                  setErr(null)
-                }}
-              >
-                {promptLabel(id)}
-              </button>
-            ))}
-          </div>
-        </div>
-        {summary && (
-          <div className="prompt-status ok prompt-fb-status">
-            <span>{summary}</span>
-            {target !== 'gloss' && (
-              <button
-                type="button"
-                className="prompt-fb-rerun"
-                onClick={() => {
-                  onClose()
-                  onRetranslate(target)
-                }}
-              >
-                {t('Retranslate now')}
-              </button>
-            )}
-          </div>
-        )}
-        {err && <div className="prompt-status err prompt-fb-status">{err}</div>}
-        <PromptChatComposer
-          value={text}
-          busy={busy}
+        <FeedbackBody
+          revise={revise}
+          options={TRANSLATING}
+          target={target}
+          setTarget={setTarget}
           inputRef={inputRef}
-          placeholder={t('Ask AI to update this prompt…')}
-          onChange={setText}
-          onSubmit={() => void submit()}
+          again={target !== 'gloss' && { name: t('Retranslate now'), run: () => (onClose(), onRetranslate(target)) }}
         />
       </div>
     </div>

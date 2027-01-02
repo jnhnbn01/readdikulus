@@ -5,7 +5,7 @@ import { defaultView, setDefaultView } from './defaultView'
 import { keepsAnswers, setKeepsAnswers } from './keepAnswers'
 import { useEffect, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
-import { APPEARANCE, hasGlass, setAppearance, useAppearance, inPt, stepPt, ZOOM_MAX, ZOOM_MIN, type TextArea } from './appearance'
+import { APPEARANCE, hasGlass, setAppearance, useAppearance, ZOOM_MAX, ZOOM_MIN } from './appearance'
 import { api, errorText, type KeychainStatus, type Lang, type Language, type PromptId } from './api'
 import { copyToClipboard } from './citations'
 import { t, useT } from './i18n'
@@ -778,7 +778,9 @@ export function SettingsDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && !(e.target as Element | null)?.closest?.('.model-other')) {
+      // With a menu open, Escape closes that and not the whole window.
+      const menu = box.current?.querySelector('[aria-haspopup][aria-expanded="true"]')
+      if (e.key === 'Escape' && !e.isComposing && !menu && !(e.target as Element | null)?.closest?.('.model-other')) {
         e.preventDefault()
         e.stopPropagation()
         onClose()

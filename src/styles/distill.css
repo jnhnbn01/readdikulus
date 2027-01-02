@@ -7,23 +7,23 @@
 .dst-ai.start { background: var(--accent-soft); color: var(--accent); cursor: pointer; }
 .dst-scroll { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
 .dst-page { flex: 1 0 auto; min-height: 45%; cursor: text; }
-.dst-page .live-md { box-sizing: border-box; min-height: 120px; padding: 8px 16px 18px; }
+.dst-page .live-md { box-sizing: border-box; min-height: 120px; }
 
 .dst-hints { display: flex; flex: none; flex-direction: column; gap: 6px; margin: 0 12px 12px; padding: 10px 12px 10px 30px; border-radius: var(--r-2); background: var(--hover); font-size: var(--fs-2); line-height: 1.55; color: var(--text-2); }
 .dst-hints li::marker { color: var(--muted); }
 .dst-place { display: inline-block; padding: 0 6px; border: 0; border-radius: 999px; background: var(--hover); font: inherit; font-size: var(--fs-1); line-height: 18px; white-space: nowrap; color: var(--muted); }
 .dst-place:hover { background: var(--accent-soft); color: var(--accent); }
 
-.dst-comments { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 10px 12px 16px; border-top: 1px solid var(--line); }
+.dst-comments { display: flex; flex: none; flex-direction: column; border-top: 1px solid var(--line); }
 .dst-none { margin: 4px; font-size: var(--fs-2); color: var(--muted); }
-.dst-comment { --c: var(--k-method); padding: 7px 8px 9px 12px; border-radius: var(--r-2); background: color-mix(in srgb, var(--c) 8%, transparent); font-size: var(--fs-2); line-height: 1.6; color: var(--text); }
+.dst-comment { --c: var(--k-method); font-size: var(--fs-2); line-height: 1.6; color: var(--text); }
 .dst-comment.wrong { --c: var(--k-problem); }
 .dst-comment.missing { --c: var(--k-limit); }
 .dst-comment.yours { --c: var(--k-result); }
 .dst-comment header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.dst-comment header b { font-weight: 600; color: color-mix(in srgb, var(--c) 85%, var(--text)); }
+.dst-comment header b { color: color-mix(in srgb, var(--c) 85%, var(--text)); }
 .dst-comment header .ann-card-icon-btn { margin-left: auto; }
-.dst-comment blockquote { margin: 2px 0 4px; padding-left: 8px; border-left: 2px solid var(--c); color: var(--text-3); }
+.dst-comment blockquote { color: var(--text-3); }
 .dst-comment p { margin: 2px 0 0; text-wrap: pretty; }
 .dst-comment.done { padding-bottom: 7px; opacity: .55; }
 

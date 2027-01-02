@@ -19,7 +19,7 @@
 .continue-card:hover .page1 { box-shadow: 0 0 0 .5px var(--rule), 0 22px 40px -16px rgb(0 0 0 / .5); transform: translateY(-5px); }
 .continue-card:active .page1 { transform: none; }
 .continue-words { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.continue-card-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-3); font-weight: 620; line-height: 1.35; letter-spacing: -.014em; color: var(--text); }
+.continue-card-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-3); line-height: 1.35; color: var(--text); }
 .continue-meta { display: flex; align-items: center; gap: 9px; font: 500 var(--fs-1)/1 var(--mono); color: var(--muted); }
 .continue-bar { flex: 1; min-width: 40px; height: 3px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
 .continue-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--read); }
@@ -28,11 +28,11 @@
 .continue-card:first-child .page1.drawn { box-shadow: 0 0 0 .5px var(--rule), 0 24px 50px -18px rgb(0 0 0 / .45); }
 .continue-card:first-child .page1 img { padding: 20px 22px 0; }
 .continue-card:first-child .continue-words { flex: 1; justify-content: center; gap: 14px; padding-bottom: 30px; }
-.continue-when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-3); font-weight: 560; color: var(--accent); }
-.continue-go { display: inline-flex; align-items: center; gap: 9px; align-self: flex-start; height: 38px; margin-top: 4px; padding: 0 18px; border-radius: 999px; background: var(--ink); font-size: var(--fs-3); font-weight: 620; color: var(--on-ink); transition: transform .2s var(--ease-out), background .2s ease; }
+.continue-when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-3); }
+.continue-go { display: inline-flex; align-items: center; gap: 9px; align-self: flex-start; height: 38px; margin-top: 4px; padding: 0 18px; background: var(--ink); font-size: var(--fs-3); font-weight: 620; color: var(--on-ink); transition: transform .2s var(--ease-out), background .2s ease; }
 .continue-go small { font-size: var(--fs-2); font-weight: 450; opacity: .62; }
-.continue-card:first-child:hover .continue-go { background: var(--accent); transform: translateX(3px); }
-.continue-card:first-child .continue-card-title { -webkit-line-clamp: 3; font-size: calc(28px * var(--fz)); font-weight: 720; line-height: 1.17; letter-spacing: -.036em; text-wrap: balance; }
+.continue-card:first-child:hover .continue-go { transform: translateX(3px); }
+.continue-card:first-child .continue-card-title { -webkit-line-clamp: 3; font-size: calc(28px * var(--fz)); line-height: 1.17; text-wrap: balance; }
 .continue-card:first-child .continue-meta { gap: 12px; font-size: var(--fs-2); color: var(--text-2); }
 .continue-card:first-child .continue-bar { flex: 0 1 190px; height: 4px; }
 /* Fewer of them where there is less room; the last one always. */
@@ -57,7 +57,6 @@
 
 /* Where one talks to an AI: an even edge in the accent with a soft glow. While it is at work, one light passes along it. */
 .ai-edge { position: relative; transition: box-shadow .2s ease; }
-.ai-edge.ai-edge:is(:focus-within, .busy) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 75%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent), 0 10px 34px -10px color-mix(in srgb, var(--accent) 38%, transparent); }
 .ai-edge.busy::after { content: ''; position: absolute; inset: -1px; z-index: 1; padding: 1px; border-radius: inherit; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 40%, #fff), transparent) no-repeat 0 0 / 34% 100%; -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: ai-pass 1.9s ease-in-out infinite; pointer-events: none; }
 @keyframes ai-pass { from { background-position: -55% 0; } to { background-position: 155% 0; } }
 @media (prefers-reduced-motion: reduce) { .ai-edge.busy::after { animation: none; display: none; } }

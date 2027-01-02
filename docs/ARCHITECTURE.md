@@ -54,6 +54,7 @@ readdikulus/
 │   ├── RichMarkdown.tsx / render.ts / references.ts
 │   │                           # Markdown + KaTeX, LaTeXML/xcolor macro sanitizer, clickable citations
 │   ├── api.ts                  # Typed Tauri IPC bridge
+│   ├── useDismiss.ts + FindField.tsx   # Closing what is open by a press outside or Escape; the ⌘F bar of the text and of the PDF
 │   ├── sizes.ts + widths.ts    # Sizes one drags, and the window widths with a layout of their own: told only to those that use them, since
 │   │                           # handed down by CSS, or asked by media queries, each change would restyle the whole paper
 │   ├── i18n.tsx + locales/     # 7 locales (ko, ja, zh, de, es, fr, pt) + .keys.json; English is the key
