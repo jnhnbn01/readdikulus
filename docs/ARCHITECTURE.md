@@ -20,7 +20,7 @@ readdikulus/
 │   ├── PdfViewer.tsx           # PDF view (pdf.js): selection, links, block tools, sentence linking
 │   │                           # Also Anchor View: a held and a free viewer of one paper (see useSplitView)
 │   ├── pageWheel.ts            # Turning the PDF's pages by scrolling sideways, one page for each move of the fingers
-│   ├── pdfBefore.ts            # Pages last seen, shown when a PDF tab returns until they are drawn again
+│   ├── pdfBefore.ts            # What a PDF page shows until it is drawn: itself as last seen, or a quick picture from macOS; no drawing while pages fly by
 │   ├── printSize.ts / marginNotes.ts
 │   │                           # Zoom at the printed size; memos of annotations beside the pages
 │   ├── PieceWindow.tsx / LiveArea.tsx / floatPieces.ts / ownWindow.ts
@@ -54,7 +54,8 @@ readdikulus/
 │   ├── RichMarkdown.tsx / render.ts / references.ts
 │   │                           # Markdown + KaTeX, LaTeXML/xcolor macro sanitizer, clickable citations
 │   ├── api.ts                  # Typed Tauri IPC bridge
-│   ├── sizes.ts                # The widths one drags, written on those that use them: handed down by CSS they would restyle the paper
+│   ├── sizes.ts + widths.ts    # Sizes one drags, and the window widths with a layout of their own: told only to those that use them, since
+│   │                           # handed down by CSS, or asked by media queries, each change would restyle the whole paper
 │   ├── i18n.tsx + locales/     # 7 locales (ko, ja, zh, de, es, fr, pt) + .keys.json; English is the key
 │   ├── style.css + styles/     # tokens.css has the values; ink.css the frame, popups.css what opens over it, and type.css,
 │   │                           # imported last, the look of the whole
@@ -73,7 +74,7 @@ readdikulus/
 │   │   ├── coderepo.rs         # Downloads a repository and reads it: files, functions, settings, search
 │   │   ├── refcard.rs          # Card of a cited paper (OpenAlex)
 │   │   ├── pdfmap.rs           # Word-level PDF coordinate map for annotation positioning
-│   │   ├── pictures.rs         # A paper's pictures, served one by one out of its file (`rdpic://`) as they come into view
+│   │   ├── pictures.rs         # A paper's pictures, served one by one out of its file (`rdpic://`) as they come into view, huge ones made smaller; quick pictures of PDF pages
 │   │   ├── model.rs / sentence.rs
 │   │   │                       # Doc/Block model, text cleanup (ligatures, soft hyphens, (cid:N)), sentence split
 │   │   ├── graph.rs            # Citation graph engine (see below)

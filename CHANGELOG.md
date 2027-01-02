@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.2.7
+- **Smooth in Low Power Mode**: macOS lets a page like the app's draw only 30 times a second while it saves power, which shows as soon as you drag something. The app draws 60 times a second there too now, and nothing while it rests.
+- **PDF Pages at Once**: a page you scroll or jump to shows a picture of itself within a moment and turns sharp when it is drawn, where it used to stay blank. While pages fly by, the app no longer stops to draw each of them.
+- **The Text View Keeps Up**: some papers hold a picture of 10,000 by 11,000 pixels, and scrolling past it or resizing the window stood still for seconds. The app shows such a picture as small as it is needed. Resizing the window and opening the sidebar no longer work out the whole text anew.
+- **Large, Fast Moves**: making the window much smaller in one go, or holding a divider, takes far less work.
+- **Fixed**: the outline at the right edge of the text view stood too far to the left with the sidebar open.
+
 ## 1.6.2.6
 - **Lighter to Move**: opening and closing the sidebar, resizing the window and scrolling through a PDF for the first time take far less work, which shows most in Low Power Mode. The text view and search open a little sooner too.
 - **The Paper Follows**: drag the edge of the window, the sidebar or the panel, and the pages grow and shrink with it at once, instead of when you let go.

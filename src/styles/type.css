@@ -102,7 +102,7 @@
 
 /* ---- Room used: a roadmap in a wide window has its steps down the left and their papers beside them ---- */
 .roadmap { container: roadmap / inline-size; }
-@media (min-width: 1040px) {
+:where(:root:not(.upto-1039)) {
   .main:not(:has(.with-tr)) .roadmap { max-width: 1120px; padding: 34px 44px 110px; }
 }
 @container roadmap (min-width: 860px) {
@@ -210,15 +210,26 @@
  * see-through as it. What sets them apart is the frame between them: none has a line or a shadow of its own. With neither sidebar nor panel open there is nothing to lie beside, and the page has the whole window.
  */
 /*
- * The widths one drags. Handed down to everything, each step would have every letter of the paper worked out again; so they stop here, and
- * are handed on by name to those that use them. WebKit does that only as an element comes: later changes are written on them by sizes.ts.
+ * Sizes that change as one drags, folds or opens something. Handed down to everything, each change would have every letter of the paper worked
+ * out again, so none of them is. Those one drags are handed on by name to those that use them; WebKit does that only as an element comes, and
+ * later changes are written on them by sizes.ts. The others are worked out anew by each that uses them.
  */
 @property --side-w { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --right-panels-w { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.bar, .activity-rail, .side, .side-resize, .main-col, .reader-dock-wrap, .main, .zotero-library-view, .zotero-batch-bar,
-.reader-shell, .reader-shell > *, .split-stage > *, .split-scroll-pane, .split-scroll-pane > *, .anchor-pane, .anchor-pane > *, .edge-toc {
-  --side-w: inherit; --right-panels-w: inherit;
+@property --bottom-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --rail-w { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --status-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --chrome-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --peek-w { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }
+.bar, .activity-rail, .side, .side-resize, .main-col, .reader-dock-wrap, .peek, .bottom-panel, .main, .zotero-library-view, .zotero-batch-bar,
+.reader-shell, .reader-shell > *, .split-stage > *, .split-scroll-pane, .split-scroll-pane > *, .anchor-pane, .anchor-pane > *, .edge-toc, .edge-toc > * {
+  --side-w: inherit; --right-panels-w: inherit; --bottom-h: inherit;
 }
+.app, .activity-rail, .side-resize, .zotero-batch-bar, .pdf-viewer, .anchor-stage, .reader-shell > *, .edge-toc, .edge-toc > * {
+  --rail-w: 0px; --status-h: 0px; --chrome-h: calc(var(--topbar-h) + var(--status-h) + var(--bottom-h));
+}
+.main-col > .main, .peek, .main-col > .reader-dock-wrap { --peek-w: clamp(380px, 40%, 600px); }
+:where(.upto-1080) :is(.main-col > .main, .peek, .main-col > .reader-dock-wrap) { --peek-w: min(460px, 88%); }
 /* pdf.js writes its height on the document itself whenever the PDF's room changes; nothing here reads it. */
 @property --viewer-container-height { syntax: '*'; inherits: false; }
 .app { --gap: 10px; --pane-r: 14px; --floor: var(--bg); --pane: var(--bg); --float: 0 0 0 .5px rgb(24 34 74 / .16), 0 1px 2px rgb(24 34 74 / .06), 0 10px 26px -12px rgb(24 34 74 / .22); }
@@ -229,11 +240,13 @@
 .main-col > .main { background: var(--floor); }
 .app:not(.zen):is(:not(.folded), :has(.reader-shell.with-tr, .main-col > .peek, .main-col > .bottom-panel)) {
   --rail-w: var(--gap); --status-h: var(--gap);
+  .activity-rail, .side-resize, .zotero-batch-bar, .pdf-viewer, .anchor-stage, .reader-shell > *, .edge-toc, .edge-toc > * { --rail-w: 10px; --status-h: 10px; }
   .main-col { margin-right: var(--gap); }
   .split-pane-col.picked::after, .anchor-stage.on > .split-left-col::after { border-radius: var(--pane-r); }
   .main-col > .main, .reader-shell.with-tr > :not(.tr-shell, .ide-pane-resize), .reader-shell.with-tr > .anchor-stage:not(.on) .pdf-viewer { border-radius: var(--pane-r); }
   .reader-shell.with-tr > :not(.tr-shell, .ide-pane-resize) { overflow: clip; }
-  .edge-toc { right: calc(var(--right-panels-w, 0px) + var(--gap) + 14px); }
+  /* In numbers: in the text, --gap is the room between its columns. */
+  .edge-toc { right: calc(var(--right-panels-w, 0px) + 10px + 14px); }
   .bar.tab-bar::after { display: none; }
 }
 /* By day what lies around a sheet is nearly as white as the sheet, so that the corners are seen against the frame. */
@@ -279,11 +292,11 @@
 
 /* A paper looked at from a list. In a narrow window it lies over the list instead of pressing it together. */
 .peek { top: 0; border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
-@media (min-width: 1081px) {
+:where(:root:not(.upto-1080)) {
   .main-col:has(> .peek) > .main { margin-right: calc(var(--peek-w) + var(--gap)); }
   .main-col:has(> .peek) > .reader-dock-wrap { right: calc(var(--peek-w) + var(--gap)); }
 }
-@media (max-width: 1080px) { .peek { box-shadow: var(--float); } .main-col:has(> .peek) > .main { margin-right: 0; } .main-col:has(> .peek) > .reader-dock-wrap { right: 0; } }
+:where(.upto-1080) { .peek { box-shadow: var(--float); } .main-col:has(> .peek) > .main { margin-right: 0; } .main-col:has(> .peek) > .reader-dock-wrap { right: 0; } }
 
 /* The panel at the foot */
 .main-col > .bottom-panel { height: calc(var(--bottom-h) - var(--gap)) !important; margin: var(--gap) 0 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }

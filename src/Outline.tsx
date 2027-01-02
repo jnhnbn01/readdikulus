@@ -4,6 +4,7 @@ import { ChevronRightIcon } from './Icons'
 import type { Doc } from './api'
 import type { OutlineItem, OutlineKind } from './paperIndex'
 import { PrintedEquation, usePicture } from './Shown'
+import { fitting } from './pictures'
 
 const GROUPS: { kind: Exclude<OutlineKind, 'section'>; title: string }[] = [
   { kind: 'figure', title: 'Figures' },
@@ -31,7 +32,7 @@ function Thing({ doc, item, onJump }: { doc: Doc; item: OutlineItem; onJump: (bl
   const { box, url } = usePicture(doc, item.label)
   return (
     <button ref={box} type="button" className={`ol-pic${url ? ' drawn' : ''}`} onClick={() => onJump(item.blockIndex)} title={item.sub}>
-      {url ? <img src={url} alt="" draggable={false} decoding="async" /> : <span className="ol-sub">{item.sub}</span>}
+      {url ? <img src={fitting(url, 700)} alt="" draggable={false} decoding="async" /> : <span className="ol-sub">{item.sub}</span>}
       <small>{outlineLabel(item)}</small>
     </button>
   )

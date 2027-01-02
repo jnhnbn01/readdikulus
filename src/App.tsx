@@ -1,5 +1,5 @@
 import { PeekPane } from './PeekPane'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { ActivityRail, AppActions } from './ActivityRail'
 import { AppDialogs } from './AppDialogs'
 import { FloatingAssistant, SelectionAsk } from './Assistant'
@@ -39,6 +39,7 @@ import { usePaper } from './usePaper'
 import { usePaperLoader } from './usePaperLoader'
 import { usePaperNotes } from './usePaperNotes'
 import { usePapers } from './usePapers'
+import { setSize } from './sizes'
 import { useSidebars } from './useSidebars'
 import { useSplitView } from './useSplitView'
 import { useSurvey } from './useSurvey'
@@ -108,6 +109,11 @@ export function App() {
     onGoTo: (id: string, from: string) => (id === pickedRight ? split.goInRight(from) : opener.goToPiece(id, from)),
   }
 
+  const footH = bottomOpen && !zen ? bottomH : 0
+  useLayoutEffect(() => {
+    if (app.current) setSize(app.current, '--bottom-h', footH)
+  }, [app, footH])
+
   usePaperWindows(
     tabState.tabs.flatMap(x => [x.docId, x.splitDocId ?? null]).filter(id => id !== null),
     tab.view === 'doc' ? [tab.docId, tab.splitOpen ? tab.splitDocId : null].filter(id => !!id).map(String) : [],
@@ -118,11 +124,6 @@ export function App() {
     <div
       className={`app${sideHidden ? ' folded' : ''}${tabState.tabs.length > 1 ? ' has-tabs' : ''}${zen ? ' zen' : ''}${DETACHED ? ' detached' : ''}`}
       ref={app}
-      style={
-        {
-          '--bottom-h': bottomOpen && !zen ? `${bottomH}px` : '0px',
-        } as React.CSSProperties
-      }
     >
       <TopBar
         library={library}

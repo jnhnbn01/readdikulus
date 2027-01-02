@@ -1,5 +1,4 @@
 /* Peek: a paper beside the list it is in. The list gives up room for it; where there is none, it lies over the list. */
-.main-col { --peek-w: clamp(380px, 40%, 600px); }
 .main-col:has(> .peek) > .main { margin-right: var(--peek-w); }
 .peek { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: var(--peek-w); border-left: 1px solid var(--line); background: var(--side); animation: peek-in .2s var(--ease-out); }
 .main-col:has(> .bottom-panel) > .peek { bottom: var(--bottom-h); }
@@ -37,7 +36,7 @@
 :is(.zotero-item, .hit, .hot-card, .pick, .rm-card).peeked { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 [data-peek] { cursor: default; }
 .page-open { cursor: default; }
-@media (max-width: 1080px) { .main-col:has(> .peek) > .main { margin-right: 0; } .main-col { --peek-w: min(460px, 88%); } .peek { box-shadow: -18px 0 50px -20px rgb(0 0 0 / .35); } }
+:where(.upto-1080) { .main-col:has(> .peek) > .main { margin-right: 0; } .peek { box-shadow: -18px 0 50px -20px rgb(0 0 0 / .35); } }
 .main-col:has(> .peek) > .reader-dock-wrap { right: var(--peek-w); }
 
 /* ---- Context: what this page speaks of ---- */

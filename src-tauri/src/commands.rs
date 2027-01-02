@@ -2285,8 +2285,11 @@ pub async fn paper_pdf_bytes(
     doc_id: String,
 ) -> Result<tauri::ipc::Response, String> {
     let state = state.inner().clone();
-    let bytes =
-        blocking(move || zotero::resolve_pdf_bytes_for_doc(&state.library, &state.zotero, &doc_id)).await?;
+    let bytes = blocking(move || {
+        crate::pictures::close_pages(&doc_id);
+        zotero::resolve_pdf_bytes_for_doc(&state.library, &state.zotero, &doc_id)
+    })
+    .await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 

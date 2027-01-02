@@ -51,7 +51,7 @@
 .hot-votes { display: flex; align-items: center; align-self: start; gap: 12px; min-width: 62px; justify-content: flex-end; padding-top: 4px; font-size: var(--fs-2); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .hot-votes > span { display: inline-flex; align-items: center; gap: 6px; }
 .hot-votes svg { color: var(--muted); }
-@media (max-width: 1020px) { .hot-scroll { padding: 16px 22px 80px; } }
+:where(.upto-1020) { .hot-scroll { padding: 16px 22px 80px; } }
 
 /* ---- AI ranking ---- */
 .rank-view .hot-page-head .rank-source { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 0; border: 0; background: none; font-size: var(--fs-2); font-weight: 400; color: var(--muted); }

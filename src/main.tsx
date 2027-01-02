@@ -30,6 +30,7 @@ import { applyReaderLight, applyTheme, initialReaderLight, initialTheme } from '
 import { applyAppearance } from './appearance'
 import { isMac } from './platform'
 import { showTitles } from './tips'
+import { followWidth } from './widths'
 import { selectByDragging } from './dragSelect'
 import { dragWindowByFrame } from './dragWindow'
 import { setUiLang } from './i18n'
@@ -84,6 +85,7 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, { error: stri
 applyTheme(initialTheme())
 applyReaderLight(initialReaderLight())
 applyAppearance()
+followWidth()
 showTitles()
 dragWindowByFrame()
 selectByDragging()

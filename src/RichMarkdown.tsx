@@ -7,6 +7,7 @@ import { t } from './i18n'
 import { isPicture, isTableSep } from './markdownLines'
 import { NOTE_PICTURE, notePicture, withoutPictures } from './notePictures'
 import { esc, tex } from './render'
+import { fitting } from './pictures'
 
 /** Matches grounded citation chips like `[§3.2]`, `[Sec. 3.2]`, `[Eq. 4]`, `[Eq. (4)]`, `[Table 2]`, `[Fig. 3]`, `[그림 2]`, `[표 1]`, `[식 4]`, `[3.2절]`, `[Appendix A]`, `[p. 5]`. */
 export const GROUNDED_CITE_RE =
@@ -264,7 +265,7 @@ function NotePicture({ id, name }: { id: string; name: string }) {
       on = false
     }
   }, [id])
-  return src ? <img className="rm-picture" src={src} alt={name} draggable={false} /> : <span className="rm-picture-name">{name || t('Image')}</span>
+  return src ? <img className="rm-picture" src={fitting(src)} alt={name} draggable={false} /> : <span className="rm-picture-name">{name || t('Image')}</span>
 }
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {

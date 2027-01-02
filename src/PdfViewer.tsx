@@ -52,7 +52,7 @@ import { printScale, readScreen } from './printSize'
 import { alignLetters, lettersReach } from './pdfLetters'
 import { acquirePdf } from './pdfOpen'
 import { usePdfBoxes, type PdfTool } from './pdfBoxes'
-import { dropKept, forgetPages, keepPages, showKept } from './pdfBefore'
+import { dropKept, forgetPages, keepPages, quickAhead, quickPages, restWhileFast, showKept } from './pdfBefore'
 import { gotoLink, hoverLink, PDF_ZOOM_EVENT, pdfInUse, pdfPictures, pdfReaders, viewLink, type PdfPick, type PdfPictures } from './pdfLink'
 import { modKey, shortcut } from './platform'
 import { loadPos, posKey, sectionName } from './position'
@@ -1308,6 +1308,7 @@ export function PdfViewer({
     let slow = 0
     const paint = () => {
       raf = 0
+      quickPages(doc.id, ready.view)
       const max = el.scrollHeight - el.clientHeight
       let ratio = max > 40 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0
       const one = ready.view.scrollMode === SCROLL_PAGE
@@ -1333,6 +1334,7 @@ export function PdfViewer({
     }
     const settle = () => {
       slow = 0
+      void quickAhead(doc.id, ready.view)
       // Looked at closer, or moved a little: it is still read where it is held.
       if (heldRef.current) return
       const idx = indexRef.current
@@ -1362,7 +1364,9 @@ export function PdfViewer({
       if (top) localStorage.removeItem(posKey(doc.id))
       else if (key) localStorage.setItem(posKey(doc.id), JSON.stringify({ s: key, dy: 0 }))
     }
+    const pace = restWhileFast(ready.view)
     const onScroll = () => {
+      pace.scrolled()
       if (!raf) raf = requestAnimationFrame(paint)
       if (!slow) slow = window.setTimeout(settle, 140)
       setTools(null)
@@ -1376,17 +1380,22 @@ export function PdfViewer({
     let just = true
     const ro = new ResizeObserver(() => {
       // The pages grow and shrink with the room as it is dragged, as they are drawn; they are drawn anew when it rests.
+      if (!just) el.classList.add('sizing')
       if (isFit(zoomed.current)) stretched(el, (fitScale(zoomed.current) ?? ready.view.currentScale) / ready.view.currentScale)
       window.clearTimeout(fit)
-      fit = window.setTimeout(() => {
+      const refit = () => {
+        // A divider that is still held can move on: the pages are drawn anew once, when it is let go.
+        if (document.documentElement.classList.contains('col-resizing')) return void (fit = window.setTimeout(refit, 120))
+        el.classList.remove('sizing')
         if (engine.current !== ready) return
         // The held side shows the same lines as before, wherever it was scrolled to.
         const place = heldRef.current && isFit(zoomed.current) ? here() : null
         if (isFit(zoomed.current) && fitted.current !== `${el.clientWidth} ${el.clientHeight}`) applyZoom(zoomed.current)
         if (place) putAt(place)
         paintAllMemos()
-        // A paper just opened is fitted at once; later, not while a sidebar still slides in or out.
-      }, just ? 80 : 230)
+      }
+      // A paper just opened is fitted at once; later, not while a sidebar still slides in or out.
+      fit = window.setTimeout(refit, just ? 80 : 230)
       just = false
     })
     ro.observe(el)
@@ -1394,6 +1403,8 @@ export function PdfViewer({
       cancelAnimationFrame(raf)
       window.clearTimeout(slow)
       window.clearTimeout(fit)
+      el.classList.remove('sizing')
+      pace.stop()
       el.removeEventListener('scroll', onScroll)
       ro.disconnect()
     }

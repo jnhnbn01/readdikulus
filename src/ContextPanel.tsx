@@ -9,6 +9,7 @@ import { outlineLabel } from './Outline'
 import { hoverLink, viewLink } from './pdfLink'
 import { buildReferenceIndex } from './references'
 import { PrintedEquation, usePicture } from './Shown'
+import { fitting } from './pictures'
 
 function Thing({ doc, thing, lit, onJump }: { doc: Doc; thing: Mentioned; lit: boolean; onJump: (target: string) => void }) {
   const { box, url } = usePicture(doc, thing.label)
@@ -19,7 +20,7 @@ function Thing({ doc, thing, lit, onJump }: { doc: Doc; thing: Mentioned; lit: b
   }, [lit, box])
   return (
     <button ref={box} type="button" className={`cx-thing${lit ? ' lit' : ''}`} onClick={() => onJump(`block:${thing.block}`)} title={t('Show it in the paper')}>
-      {thing.kind === 'equation' ? <PrintedEquation doc={doc} at={`b:${thing.block}`} /> : url && <span className="cx-pic"><img src={url} alt="" draggable={false} decoding="async" /></span>}
+      {thing.kind === 'equation' ? <PrintedEquation doc={doc} at={`b:${thing.block}`} /> : url && <span className="cx-pic"><img src={fitting(url, 1400)} alt="" draggable={false} decoding="async" /></span>}
       <span className="cx-words"><b>{outlineLabel({ kind: thing.kind, label: thing.label, sub: '', blockIndex: thing.block, depth: 0, section: -1 })}</b>{caption && <span lang="en">{caption}</span>}</span>
     </button>
   )

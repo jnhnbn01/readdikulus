@@ -41,4 +41,4 @@
 .tab { height: 32px; border-radius: 11px; }
 .tab.active { background: var(--bg); box-shadow: var(--island); font-weight: 600; }
 .tab-pick { font-size: calc(12.5px * var(--fz)); }
-@media (max-width: 1080px) { .main-col:has(> .peek) > .main { margin-right: 0; } .peek { box-shadow: -18px 0 50px -20px rgb(0 0 0 / .35); } }
+:where(.upto-1080) { .main-col:has(> .peek) > .main { margin-right: 0; } .peek { box-shadow: -18px 0 50px -20px rgb(0 0 0 / .35); } }

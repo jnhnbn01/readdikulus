@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
 #import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -392,6 +393,47 @@ int openpaper_pdfkit_page_box(void *document, size_t page_index, double out[4]) 
     }
 }
 
+/// A whole page as it is shown, `width` pixels wide, as JPEG: what the window shows until it has drawn the page itself. Returns 0 for a page
+/// that is shown turned.
+int openpaper_pdfkit_page_picture(void *document, size_t page_index, double width, void *ctx, OpenPaperBytesCb bytes_cb) {
+    if (document == NULL || bytes_cb == NULL) return 0;
+    @autoreleasepool {
+        PDFDocument *doc = (__bridge PDFDocument *)document;
+        PDFPage *page = page_index < doc.pageCount ? [doc pageAtIndex:page_index] : nil;
+        if (!page || page.rotation % 360 != 0) return 0;
+        CGRect box = CGRectIntersection([page boundsForBox:kPDFDisplayBoxCropBox], [page boundsForBox:kPDFDisplayBoxMediaBox]);
+        if (!(box.size.width > 20.0 && box.size.height > 20.0)) return 0;
+        double scale = width / box.size.width;
+        size_t w = (size_t)round(width), h = (size_t)round(box.size.height * scale);
+        if (w < 24 || h < 24 || h > w * 6) return 0;
+        CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, rgb, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+        CGColorSpaceRelease(rgb);
+        if (!c) return 0;
+        CGContextSetRGBFillColor(c, 1, 1, 1, 1);
+        CGContextFillRect(c, CGRectMake(0, 0, w, h));
+        CGContextSetInterpolationQuality(c, kCGInterpolationLow);
+        CGContextScaleCTM(c, scale, scale);
+        CGContextTranslateCTM(c, -box.origin.x, -box.origin.y);
+        CGContextClipToRect(c, box);
+        CGContextDrawPDFPage(c, page.pageRef);
+        CGImageRef image = CGBitmapContextCreateImage(c);
+        CGContextRelease(c);
+        if (!image) return 0;
+        NSMutableData *jpeg = [NSMutableData data];
+        int ok = 0;
+        CGImageDestinationRef to = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)jpeg, CFSTR("public.jpeg"), 1, NULL);
+        if (to) {
+            CGImageDestinationAddImage(to, image, (__bridge CFDictionaryRef)@{(id)kCGImageDestinationLossyCompressionQuality: @0.7});
+            ok = CGImageDestinationFinalize(to) ? 1 : 0;
+            CFRelease(to);
+        }
+        CGImageRelease(image);
+        if (ok) bytes_cb(ctx, jpeg.bytes, jpeg.length);
+        return ok;
+    }
+}
+
 /// Renders a top-down crop rectangle `(crop_x, crop_y, crop_w, crop_h)` in PDF points from
 /// `page_index` of an opened PDF at `scale` DPI factor, trims excess pure-white outer margins,
 /// encodes it (PNG when `png` is set, else JPEG), and delivers the bytes to `bytes_cb`. Returns 1
@@ -533,4 +575,35 @@ int openpaper_pdfkit_render_crop(
         bytes_cb(ctx, (const uint8_t *)jpeg.bytes, (size_t)jpeg.length);
         return 1;
     }
+}
+
+/// The picture with its longer side at most `most` pixels, as PNG. 0 when it can't be read. ImageIO makes it smaller while it reads, without
+/// first unfolding all of it.
+int openpaper_shrink_picture(const uint8_t *bytes, size_t len, size_t most, void *ctx, OpenPaperBytesCb bytes_cb) {
+    if (!bytes || !len || !bytes_cb) return 0;
+    int ok = 0;
+    @autoreleasepool {
+        NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:len freeWhenDone:NO];
+        CGImageSourceRef from = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+        if (!from) return 0;
+        NSDictionary *how = @{
+            (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+            (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+            (id)kCGImageSourceShouldCache: @NO,
+            (id)kCGImageSourceThumbnailMaxPixelSize: @(most),
+        };
+        CGImageRef small = CGImageSourceCreateThumbnailAtIndex(from, 0, (__bridge CFDictionaryRef)how);
+        CFRelease(from);
+        if (!small) return 0;
+        NSMutableData *png = [NSMutableData data];
+        CGImageDestinationRef to = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, CFSTR("public.png"), 1, NULL);
+        if (to) {
+            CGImageDestinationAddImage(to, small, NULL);
+            ok = CGImageDestinationFinalize(to) ? 1 : 0;
+            CFRelease(to);
+        }
+        CGImageRelease(small);
+        if (ok) bytes_cb(ctx, png.bytes, png.length);
+    }
+    return ok;
 }

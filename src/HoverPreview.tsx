@@ -12,6 +12,7 @@ import { pdfPictures } from './pdfLink'
 import { openReference, plainTitle, useLibraryPapers, useRefCard } from './refCards'
 import { RefCardBody } from './RefCardBody'
 import type { ReferenceIndex } from './references'
+import { fitting } from './pictures'
 
 /** `piece`: what Float View would hold. `jump`: the place, for showing it beside the one that is read. */
 export type Preview = { rect: DOMRect; piece?: Piece; jump?: string } & (
@@ -355,7 +356,7 @@ export function PreviewCard({ shown, onHold, onClose, onBeside }: { shown: Previ
           {shown.kind === 'block' ? (
             <div className="hp-block" dangerouslySetInnerHTML={{ __html: shown.html }} />
           ) : (
-            <div className="hp-crop">{shown.src ? <img src={shown.src} alt="" /> : <span className="working-spin" aria-hidden="true" />}</div>
+            <div className="hp-crop">{shown.src ? <img src={fitting(shown.src)} alt="" decoding="async" /> : <span className="working-spin" aria-hidden="true" />}</div>
           )}
         </>
       )}

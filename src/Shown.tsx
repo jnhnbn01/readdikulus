@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, type Doc } from './api'
 import { t } from './i18n'
 import { tex } from './render'
+import { fitting } from './pictures'
 
 /** "Figure 3" or "Table 4" in any of the ways it is written, as the paper's own captions begin. */
 const NAMED = /\b(Fig(?:ure)?s?\.?|Tab(?:le)?s?\.?)\s*(\d+)|(그림|표|図|图|表)\s*(\d+)/gi
@@ -72,7 +73,7 @@ export function Shown({ doc, labels, onJump }: { doc: Doc | null | undefined; la
     <div className={`shown${got.list.length > 1 ? ' two' : ''}`}>
       {got.list.map(([label, url]) => (
         <button key={label} type="button" onClick={e => { e.stopPropagation(); onJump?.(`ref:${label}`) }} title={t('Go to {place}', { place: label })}>
-          <img src={url} alt={label} draggable={false} decoding="async" />
+          <img src={fitting(url, 1400)} alt={label} draggable={false} decoding="async" />
           <span>{label}</span>
         </button>
       ))}

@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 static void openpaper_run_on_main(dispatch_block_t block) {
@@ -123,6 +124,82 @@ void openpaper_set_macos_appearance(void *ns_window_ptr, int is_dark) {
     if (!win) return;
     openpaper_run_on_main(^{
         win.appearance = [NSAppearance appearanceNamed:(is_dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
+    });
+}
+
+/// In Low Power Mode WebKit draws a page only at half the speed of the screen, which shows as soon as something is dragged. There is no
+/// setting for it. Told that the screen is twice as fast, and that it need not stay near 60, it draws 60 frames a second again. Both are
+/// private to WebKit: where one is missing, everything stays as it was.
+@interface OpenPaperFrames : NSObject
+@property(nonatomic, weak) NSWindow *window;
+@property(nonatomic) BOOL doubled;
+- (void)settle;
+@end
+
+static void openpaper_each_webview(NSView *view, void (^with)(NSView *)) {
+    Class web = NSClassFromString(@"WKWebView");
+    if (web && [view isKindOfClass:web]) with(view);
+    for (NSView *sub in view.subviews) openpaper_each_webview(sub, with);
+}
+
+@implementation OpenPaperFrames
+- (void)watch {
+    NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
+    [c addObserver:self selector:@selector(later:) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
+    // WebKit is told the screen's own speed again with each of these.
+    for (NSNotificationName n in @[NSWindowDidChangeScreenNotification, NSWindowDidChangeScreenProfileNotification, NSWindowDidChangeOcclusionStateNotification, NSWindowDidDeminiaturizeNotification, NSWindowDidExitFullScreenNotification, NSWindowDidEnterFullScreenNotification])
+        [c addObserver:self selector:@selector(later:) name:n object:self.window];
+}
+- (void)later:(NSNotification *)_ {
+    __weak OpenPaperFrames *me = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [me settle]; });
+}
+- (void)settle {
+    NSWindow *w = self.window;
+    NSScreen *screen = w.screen;
+    if (!w || !screen) return;
+    BOOL low = NSProcessInfo.processInfo.lowPowerModeEnabled;
+    if (!low && !self.doubled) return;
+    self.doubled = low;
+    unsigned display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+    unsigned speed = (unsigned)MAX(60, screen.maximumFramesPerSecond);
+    if (low && speed < 120) speed = 120;
+    openpaper_each_webview(w.contentView, ^(NSView *view) {
+        SEL tell = NSSelectorFromString(@"_setDisplayForTesting:nominalFramesPerSecond:");
+        SEL list = NSSelectorFromString(@"_features"), set = NSSelectorFromString(@"_setEnabled:forFeature:");
+        @try {
+            id prefs = [[view valueForKey:@"configuration"] valueForKey:@"preferences"];
+            if (![view respondsToSelector:tell] || ![prefs respondsToSelector:set] || ![[prefs class] respondsToSelector:list]) return;
+            NSArray *features = ((id(*)(id, SEL))objc_msgSend)([prefs class], list);
+            for (id f in features)
+                if ([[f valueForKey:@"key"] isEqual:@"PreferPageRenderingUpdatesNear60FPSEnabled"]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(prefs, set, !low, f);
+            ((void (*)(id, SEL, unsigned, unsigned))objc_msgSend)(view, tell, display, speed);
+        } @catch (NSException *_) {
+            // Another WebKit: it draws as it likes.
+        }
+    });
+}
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+@end
+
+static const void *OpenPaperFramesKey = &OpenPaperFramesKey;
+
+/// Keeps a window's page drawing at the full speed of the screen in Low Power Mode too.
+void openpaper_full_frames(void *ns_window_ptr) {
+    if (!ns_window_ptr) return;
+    NSWindow *win = (__bridge NSWindow *)ns_window_ptr;
+    openpaper_run_on_main(^{
+        if (objc_getAssociatedObject(win, OpenPaperFramesKey)) return;
+        OpenPaperFrames *f = [OpenPaperFrames new];
+        f.window = win;
+        objc_setAssociatedObject(win, OpenPaperFramesKey, f, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [f watch];
+        [f settle];
+        // Its page may only come after the window does, and starts with the speed of the screen.
+        for (NSNumber *wait in @[@0.3, @1.5])
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [f settle]; });
     });
 }
 

@@ -27,7 +27,7 @@
 .rm-card > .page-open { grid-row: 1 / span 4; }
 .rm-card > :not(.page-open) { grid-column: 2; }
 :is(.hit-title, .hot-card-title, .pick-title, .rm-card-head b) { font-size: calc(16px * var(--fz, 1)); letter-spacing: -.018em; text-wrap: pretty; }
-@media (max-width: 860px) { .hot-list { --sheet: 88px; } .hit { grid-template-columns: 84px minmax(0, 1fr); --sheet: 84px; } }
+:where(.upto-860) { .hot-list { --sheet: 88px; } .hit { grid-template-columns: 84px minmax(0, 1fr); --sheet: 84px; } }
 
 /* ---- A figure or table, where it is named ---- */
 .shown { display: grid; gap: 8px; margin: 12px 0 4px; }

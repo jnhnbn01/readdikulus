@@ -246,7 +246,7 @@ button.zotero-tag:hover { color: var(--accent); }
 .zotero-dup-keep { flex: none; font-family: var(--sans); font-size: var(--fs-2); color: var(--accent); }
 
 /* Continue reading */
-@media (max-width: 1020px) {
+:where(.upto-1020) {
   .zotero-library-view { padding: 16px 28px 72px; }
   .zotero-items { margin-left: -24px; }
   .zotero-item { padding-left: 24px; }

@@ -29,10 +29,11 @@
 .app.folded { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr); }
 .app.folded .side { visibility: hidden; padding: 0; }
 .app.folding .side { opacity: .35; }
-.col-resizing, .col-resizing * { cursor: col-resize !important; user-select: none !important; }
-.col-resizing .app { transition: none; }
-.row-resizing, .row-resizing * { cursor: row-resize !important; user-select: none !important; }
-.corner-resizing, .corner-resizing * { cursor: nwse-resize !important; user-select: none !important; }
+/* One sheet over everything carries the pointer of a drag: told to every element, taking hold and letting go would each restyle the paper. */
+:is(.col-resizing, .row-resizing, .corner-resizing)::after { content: ''; position: fixed; inset: 0; z-index: 2147483647; }
+.col-resizing::after { cursor: col-resize; }
+.row-resizing::after { cursor: row-resize; }
+.corner-resizing::after { cursor: nwse-resize; }
 
 .main-col {
   grid-row: 2; grid-column: 3; position: relative;

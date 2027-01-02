@@ -16,7 +16,7 @@ import { buildReferenceIndex, linkCitationsInHtml, resolveGroundedCitation, type
 import { dragSplit, stored } from './resize'
 import { CheckIcon, CloseIcon, ExternalIcon } from './Icons'
 import { pictureToPng } from './pdfCrop'
-import { pictureSize } from './pictures'
+import { fitting, pictureSize } from './pictures'
 import { t, useT } from './i18n'
 import { matches as matchesKey } from './keymap'
 import { askAboutBlock, BlockCopy, blockForNote, blockTools, holdBlock, equationCopies, equationPictures, copyPicture, OptionIcon, PaperId, webFigures, WebFigures, tableToCsv, tableToLatex, tableToMarkdown } from './BlockCopy'
@@ -304,7 +304,7 @@ function FigureImages({
             className="figure-thumb"
             onClick={() => onZoom(images, i)}
           >
-            <img src={src} alt="" loading="lazy" style={shownSize(src, FIGURE_HEIGHT[layout])} />
+            <img src={fitting(src)} alt="" loading="lazy" decoding="async" style={shownSize(src, FIGURE_HEIGHT[layout])} />
           </button>
         ))}
       </div>
@@ -376,7 +376,7 @@ export function FigureLightbox({
         </button>
       )}
       <div className="lightbox-stage" onClick={e => e.target === e.currentTarget && onClose()}>
-        <img src={images[index]} alt="" />
+        <img src={fitting(images[index]!, 5000)} alt="" decoding="async" />
         {images.length > 1 && (
           <div className="lightbox-count">
             {index + 1} / {images.length}
@@ -645,7 +645,7 @@ const BlockView = memo(function BlockView({
                         >
                           {cell.imgs.map((im, j) =>
                             im.icon || renderAsIcon ? (
-                              <img key={j} className="table-cell-icon" src={im.src} alt="" loading="lazy" />
+                              <img key={j} className="table-cell-icon" src={fitting(im.src, 400)} alt="" loading="lazy" />
                             ) : (
                               <button
                                 key={im.idx}
@@ -654,7 +654,7 @@ const BlockView = memo(function BlockView({
                                 onClick={() => onZoomImage(tableImages, im.idx)}
                                 title={t('Click to enlarge')}
                               >
-                                <img src={im.src} alt="" loading="lazy" />
+                                <img src={fitting(im.src)} alt="" loading="lazy" decoding="async" />
                               </button>
                             )
                           )}

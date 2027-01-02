@@ -7,12 +7,15 @@ unsafe extern "C" {
     fn openpaper_set_macos_appearance(ns_window: *mut c_void, is_dark: i32);
     fn openpaper_screen_ppi(ns_window: *mut c_void) -> f64;
     fn openpaper_center_lights(ns_window: *mut c_void, bar: f64);
+    fn openpaper_full_frames(ns_window: *mut c_void);
 }
 
 pub fn apply_window_glass(window: &tauri::WebviewWindow) {
     if let Ok(ns_win) = window.ns_window() {
         unsafe {
             openpaper_apply_macos_glass(ns_win);
+            // Every window of ours comes by here, and each has a page that is dragged or scrolled.
+            openpaper_full_frames(ns_win);
         }
     }
 }

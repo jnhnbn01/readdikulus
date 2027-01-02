@@ -23,6 +23,7 @@ mod imp {
     type BytesCb = extern "C" fn(*mut c_void, *const u8, usize);
 
     unsafe extern "C" {
+        fn openpaper_shrink_picture(bytes: *const u8, len: usize, most: usize, ctx: *mut c_void, bytes_cb: BytesCb) -> i32;
         fn openpaper_pdfkit_extract(
             bytes: *const u8,
             len: usize,
@@ -40,6 +41,7 @@ mod imp {
         ) -> i32;
         fn openpaper_pdfkit_open(pdf_bytes: *const u8, pdf_len: usize) -> *mut c_void;
         fn openpaper_pdfkit_close(doc: *mut c_void);
+        fn openpaper_pdfkit_page_picture(document: *mut c_void, page_index: usize, width: f64, ctx: *mut c_void, bytes_cb: BytesCb) -> i32;
         fn openpaper_pdfkit_page_box(document: *mut c_void, page_index: usize, out: *mut f64) -> i32;
         fn openpaper_pdfkit_render_crop(
             document: *mut c_void,
@@ -134,6 +136,12 @@ mod imp {
         }
     }
 
+    pub fn shrink(picture: &[u8], most: usize) -> Option<Vec<u8>> {
+        let mut out: Vec<u8> = Vec::new();
+        let ok = unsafe { openpaper_shrink_picture(picture.as_ptr(), picture.len(), most, (&mut out as *mut Vec<u8>).cast::<c_void>(), on_bytes) };
+        (ok != 0 && !out.is_empty()).then_some(out)
+    }
+
     pub fn first_page_text(bytes: &[u8]) -> Option<String> {
         if bytes.is_empty() {
             return None;
@@ -179,6 +187,36 @@ mod imp {
         let out = unsafe { &mut *(ctx as *mut Vec<u8>) };
         let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
         out.extend_from_slice(slice);
+    }
+
+    /// A PDF that stays open, for pictures of its pages.
+    pub struct Pages {
+        doc: *mut c_void,
+        /// Read from for as long as `doc` is open.
+        _bytes: std::sync::Arc<Vec<u8>>,
+    }
+
+    // Used by one thread at a time: it is only ever held behind a lock.
+    unsafe impl Send for Pages {}
+
+    impl Pages {
+        pub fn new(bytes: std::sync::Arc<Vec<u8>>) -> Option<Self> {
+            let doc = unsafe { openpaper_pdfkit_open(bytes.as_ptr(), bytes.len()) };
+            (!doc.is_null()).then_some(Pages { doc, _bytes: bytes })
+        }
+
+        /// A whole page as JPEG, `width` pixels wide. None for one that is shown turned.
+        pub fn picture(&self, page: usize, width: f64) -> Option<Vec<u8>> {
+            let mut out = Vec::new();
+            let ok = unsafe { openpaper_pdfkit_page_picture(self.doc, page, width, (&mut out as *mut Vec<u8>).cast::<c_void>(), on_bytes) };
+            (ok != 0 && !out.is_empty()).then_some(out)
+        }
+    }
+
+    impl Drop for Pages {
+        fn drop(&mut self) {
+            unsafe { openpaper_pdfkit_close(self.doc) }
+        }
     }
 
     /// A PDF opened for rendering.
@@ -239,7 +277,14 @@ mod imp {
     }
 }
 
-pub use imp::Renderer;
+pub use imp::{Pages, Renderer};
+
+/// A PNG, JPEG or the like as a PNG whose longer side is at most `most` pixels. One at a time: unfolded, one can take half a gigabyte.
+pub fn shrink(picture: &[u8], most: usize) -> Option<Vec<u8>> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    imp::shrink(picture, most)
+}
 
 /// Fast plain-text read of page 1 only (used to detect an embedded `arXiv:` ID without parsing
 /// every page's glyphs).

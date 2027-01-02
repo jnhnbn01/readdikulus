@@ -47,7 +47,7 @@
 .zotero-item > .page1 { width: 52px; height: 67px; border-radius: 5px; }
 .zotero-item-title-btn { font-size: calc(16px * var(--fz, 1)); letter-spacing: -.018em; }
 .zotero-lib-head h1 { font-size: calc(32px * var(--fz)); letter-spacing: -.045em; line-height: 1.15; }
-@media (max-width: 1000px) { .zotero-lib-head h1 { font-size: calc(23px * var(--fz)); } }
+:where(.upto-1000) { .zotero-lib-head h1 { font-size: calc(23px * var(--fz)); } }
 .compact .zotero-item-title-btn { font-size: var(--fs-4); }
 
 /* Above a paper's details */

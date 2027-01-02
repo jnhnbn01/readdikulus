@@ -109,10 +109,14 @@ fn main() {
         })
         .register_asynchronous_uri_scheme_protocol(openpaper::pictures::SCHEME, |ctx, request, responder| {
             let state = ctx.app_handle().state::<Arc<openpaper::AppState>>().inner().clone();
+            let kept = ctx.app_handle().path().app_cache_dir().ok().map(|d| d.join("pictures"));
             tauri::async_runtime::spawn_blocking(move || {
                 use tauri::http::{Response, header};
                 let answer = Response::builder().header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-                let _ = responder.respond(match state.library.picture(request.uri().path()) {
+                let _ = responder.respond(match openpaper::pictures::page_picture(request.uri().path(), |id| {
+                    openpaper::zotero::resolve_pdf_bytes_for_doc(&state.library, &state.zotero, id).ok()
+                })
+                .or_else(|| openpaper::pictures::sized(request.uri().path(), request.uri().query(), kept.as_deref(), || state.library.picture(request.uri().path()))) {
                     Some((kind, bytes)) => answer
                         .header(header::CONTENT_TYPE, kind)
                         .header(header::CACHE_CONTROL, "max-age=31536000, immutable")

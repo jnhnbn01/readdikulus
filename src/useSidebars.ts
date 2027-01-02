@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import { FIND_CODE_EVENT, OPEN_CODE_EVENT, codeMaps, findCode } from './aids'
 import { matches } from './keymap'
 import { dragSplit, stored } from './resize'
-import { setWidth } from './sizes'
+import { setSize } from './sizes'
 import type { AssistantChatState } from './useAssistantChat'
 import type { LanguageState } from './useLanguage'
 import type { PaperState } from './usePaper'
@@ -133,11 +133,11 @@ export function useSidebars({
         const adj = x - from
         fold = adj < SIDE_MIN - 60
         w = Math.min(max, Math.max(SIDE_MIN, Math.round(adj)))
-        setWidth(el, '--side-w', fold ? 0 : w)
+        setSize(el, '--side-w', fold ? 0 : w)
         el.classList.toggle('folding', fold)
       },
       () => {
-        setWidth(el, '--side-w', fold ? sideWNow : w)
+        setSize(el, '--side-w', fold ? sideWNow : w)
         el.classList.remove('folding')
         if (fold) {
           setFolded(true)
@@ -160,7 +160,7 @@ export function useSidebars({
       e,
       x => {
         w = Math.min(most, Math.max(TR_SIDE_MIN, Math.round(from - x)))
-        setWidth(el, '--right-panels-w', w)
+        setSize(el, '--right-panels-w', w)
       },
       () => {
         localStorage.setItem(TR_SIDE_KEY, String(w))
@@ -283,8 +283,8 @@ export function useSidebars({
   widths.current = widthsAt
   useLayoutEffect(() => {
     if (!app.current) return
-    setWidth(app.current, '--side-w', sideWNow)
-    setWidth(app.current, '--right-panels-w', rightPanelsW)
+    setSize(app.current, '--side-w', sideWNow)
+    setSize(app.current, '--right-panels-w', rightPanelsW)
     // Only for a new one: while a divider is dragged, the app can be drawn again with those from before.
   }, [sideWNow, rightPanelsW])
 

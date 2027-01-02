@@ -7,6 +7,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex, Weak};
 
 use base64::Engine;
 use memchr::memmem;
@@ -48,6 +49,129 @@ fn found(json: &[u8]) -> impl Iterator<Item = Found<'_>> {
         from = end;
         return Some(Found { at, len: end - at, mime, body });
     })
+}
+
+/// The PDFs whose pages were last asked for, and who waits for one.
+#[derive(Default)]
+struct Desk {
+    /// The newest last. The same PDF is open once for each of those drawing from it.
+    open: Vec<(String, crate::pdfkit::Pages)>,
+    /// What they read from, held by them: one file for all that have the same open.
+    files: Vec<(String, Weak<Vec<u8>>)>,
+    waiting: Vec<u64>,
+    asked: u64,
+    drawing: usize,
+    /// Goes up when a PDF is read anew: one still being drawn from is then not kept.
+    renewed: u64,
+}
+
+static DESK: Mutex<Option<Desk>> = Mutex::new(None);
+static FREE: Condvar = Condvar::new();
+/// Two beside each other, each for two at a time.
+const OPEN_MOST: usize = 4;
+/// So that one page that takes a second doesn't hold up all others.
+const DRAWING_MOST: usize = 2;
+
+fn desk<T>(with: impl FnOnce(&mut Desk) -> T) -> T {
+    with(DESK.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Desk::default))
+}
+
+/// The page that `/page/<paper>/<number from 0>` asks for, as JPEG: shown until the window has drawn it itself. `read` gives the paper's PDF.
+/// The last one asked for comes first: those before it may have been scrolled past.
+pub fn page_picture(path: &str, read: impl Fn(&str) -> Option<Vec<u8>>) -> Option<(String, Vec<u8>)> {
+    let (id, page) = path.strip_prefix("/page/")?.split_once('/')?;
+    let (id, page) = (crate::link::percent_decode(id), page.parse::<usize>().ok()?);
+    let (held, renewed) = {
+        let mut lock = DESK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = lock.get_or_insert_with(Desk::default);
+        d.asked += 1;
+        let me = d.asked;
+        d.waiting.push(me);
+        loop {
+            let d = lock.get_or_insert_with(Desk::default);
+            if d.drawing < DRAWING_MOST && d.waiting.iter().max() == Some(&me) {
+                d.waiting.retain(|&w| w != me);
+                d.drawing += 1;
+                break (d.open.iter().position(|(x, _)| *x == id).map(|i| d.open.remove(i).1), d.renewed);
+            }
+            lock = FREE.wait(lock).unwrap_or_else(|e| e.into_inner());
+        }
+    };
+    // Given back also when drawing fails.
+    struct Seat;
+    impl Drop for Seat {
+        fn drop(&mut self) {
+            desk(|d| d.drawing -= 1);
+            FREE.notify_all();
+        }
+    }
+    let _seat = Seat;
+    // Another may draw as well, and the next in line is not the one that is told.
+    FREE.notify_all();
+    let pages = match held {
+        Some(pages) => pages,
+        None => {
+            let shared = desk(|d| d.files.iter().find(|(x, _)| *x == id).and_then(|(_, f)| f.upgrade()));
+            let bytes = match shared {
+                Some(bytes) => bytes,
+                None => {
+                    let bytes = Arc::new(read(&id)?);
+                    desk(|d| {
+                        d.files.retain(|(x, f)| *x != id && f.strong_count() > 0);
+                        if d.renewed == renewed {
+                            d.files.push((id.clone(), Arc::downgrade(&bytes)));
+                        }
+                    });
+                    bytes
+                }
+            };
+            crate::pdfkit::Pages::new(bytes)?
+        }
+    };
+    let picture = pages.picture(page, 1000.);
+    desk(|d| {
+        if d.renewed == renewed {
+            d.open.push((id, pages));
+            if d.open.len() > OPEN_MOST {
+                d.open.remove(0);
+            }
+        }
+    });
+    Some(("image/jpeg".to_string(), picture?))
+}
+
+/// The window reads this paper's PDF anew: it may be another file by now.
+pub fn close_pages(id: &str) {
+    desk(|d| {
+        d.renewed += 1;
+        d.open.retain(|(x, _)| x != id);
+        d.files.retain(|(x, _)| x != id);
+    });
+}
+
+/// The picture at `path`, no longer than the `most` pixels asked for with `?most=`. One made smaller is kept in `kept`, a folder the system may empty.
+pub fn sized(path: &str, query: Option<&str>, kept: Option<&Path>, whole: impl Fn() -> Option<(String, Vec<u8>)>) -> Option<(String, Vec<u8>)> {
+    let Some(most) = query.and_then(|q| q.strip_prefix("most=")).and_then(|n| n.parse::<usize>().ok()).filter(|n| (100..=8000).contains(n)) else {
+        return whole();
+    };
+    let png = || "image/png".to_string();
+    // What it is and where it came from, without the paper's ID, which can change.
+    let name: String = path.trim_start_matches('/').split('/').skip(2).chain([most.to_string().as_str()]).collect::<Vec<_>>().join("-");
+    let file = kept.filter(|_| name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'+' | b'.'))).map(|dir| dir.join(name + ".png"));
+    if let Some(bytes) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
+        return Some((png(), bytes));
+    }
+    let (mime, bytes) = whole()?;
+    let Some(small) = crate::pdfkit::shrink(&bytes, most) else { return Some((mime, bytes)) };
+    if let Some(file) = file {
+        let _ = file.parent().map(std::fs::create_dir_all);
+        // Written beside and moved there, so that a half-written one is never read.
+        let part = file.with_extension(format!("{:?}.part", std::thread::current().id()).replace(['(', ')'], ""));
+        if std::fs::write(&part, &small).is_ok() {
+            let _ = std::fs::rename(&part, &file);
+        }
+    }
+    Some((png(), small))
 }
 
 /// Tells one picture from another without reading all of it.
@@ -202,5 +326,87 @@ mod tests {
         std::fs::write(&file, "{}").unwrap();
         assert!(get(first).is_none() && get("rdpic://paper/other/0/9/0/1x1/png").is_none() && get("rdpic://paper/arxiv-1/x").is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_huge_picture_is_given_as_small_as_it_is_shown_and_kept() {
+        let icon = include_bytes!("../icons/icon.png").to_vec();
+        let wide = |png: &[u8]| u32::from_be_bytes(png[16..20].try_into().unwrap());
+        assert!(wide(&icon) > 300);
+        let dir = std::env::temp_dir().join(format!("openpaper-small-{}", std::process::id()));
+        let asked = std::cell::Cell::new(0);
+        let whole = || {
+            asked.set(asked.get() + 1);
+            Some(("image/png".to_string(), icon.clone()))
+        };
+        let path = "/arxiv-1/10/20/0badcafe/1024x1024/png";
+        assert_eq!(sized(path, None, Some(&dir), whole).unwrap().1, icon);
+        assert_eq!(sized(path, Some("most=1"), Some(&dir), whole).unwrap().1, icon);
+        let small = sized(path, Some("most=200"), Some(&dir), whole).unwrap();
+        assert_eq!((small.0.as_str(), wide(&small.1)), ("image/png", 200));
+        assert_eq!(asked.get(), 3);
+        // Kept, also when the paper was written anew and the picture moved in it.
+        assert_eq!(sized("/other/99/20/0badcafe/1024x1024/png", Some("most=200"), Some(&dir), whole).unwrap(), small);
+        assert_eq!(asked.get(), 3);
+        // What can't be made smaller is given as it is.
+        assert_eq!(sized("/a/1/2/3/9x9/png", Some("most=200"), Some(&dir), || Some(("image/png".into(), b"no".to_vec()))).unwrap().1, b"no");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A PDF of upright pages 200 by 300, each black up to its own height, with what is outside the crop box left out. The last one is turned.
+    fn pdf(heights: &[u32]) -> Vec<u8> {
+        let n = heights.len();
+        let mut objects = vec![
+            "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+            format!("<</Type/Pages/Count {n}/Kids[{}]>>", (0..n).map(|i| format!("{} 0 R ", 3 + i * 2)).collect::<String>()),
+        ];
+        for (i, h) in heights.iter().enumerate() {
+            let turned = if i + 1 == n { "/Rotate 90" } else { "" };
+            objects.push(format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 500]/CropBox[100 100 300 400]{turned}/Resources<<>>/Contents {} 0 R>>", 4 + i * 2));
+            let draw = format!("0 g 100 100 200 {h} re f");
+            objects.push(format!("<</Length {}>>stream\n{draw}\nendstream", draw.len()));
+        }
+        let (mut out, mut at) = ("%PDF-1.4\n".to_string(), Vec::new());
+        for (i, o) in objects.iter().enumerate() {
+            at.push(out.len());
+            out += &format!("{} 0 obj{o}endobj\n", i + 1);
+        }
+        let xref = out.len();
+        out += &format!("xref\n0 {}\n0000000000 65535 f \n", at.len() + 1);
+        at.iter().for_each(|a| out += &format!("{a:010} 00000 n \n"));
+        out += &format!("trailer<</Size {}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF", at.len() + 1);
+        out.into_bytes()
+    }
+
+    #[test]
+    fn pages_are_pictured_as_they_are_shown() {
+        let file = pdf(&[0, 300, 150, 30]);
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        let read = |id: &str| {
+            reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (id == "한 a").then(|| file.clone())
+        };
+        let ask = |n: &str| page_picture(&format!("/page/%ED%95%9C%20a/{n}"), read);
+        let (kind, white) = ask("0").unwrap();
+        assert!(kind == "image/jpeg" && white.starts_with(&[0xFF, 0xD8]));
+        assert_eq!(size("jpeg", base64::engine::general_purpose::STANDARD.encode(&white).as_bytes()), Some((1000, 1500)));
+        let (black, half) = (ask("1").unwrap().1, ask("2").unwrap().1);
+        assert!(white != black && black != half && white != half);
+        // Turned, not there, or no page at all.
+        assert!(ask("3").is_none() && ask("4").is_none() && ask("x").is_none());
+        assert!(page_picture("/page/other/0", read).is_none() && page_picture("/arxiv-1/1/2/3/4x5/png", read).is_none());
+        // Opened once for all of these (and once in vain for the other), and anew after it was read anew.
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+        close_pages("한 a");
+        assert_eq!(ask("2").unwrap().1, half);
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 3);
+        // Many at once: each gets its own page, and nobody waits forever.
+        std::thread::scope(|s| {
+            let asked: Vec<_> = (0..24).map(|i| s.spawn(move || (i % 3, ask(&(i % 3).to_string()).unwrap().1))).collect();
+            for a in asked {
+                let (n, got) = a.join().unwrap();
+                assert!(got == *[&white, &black, &half][n]);
+            }
+        });
     }
 }

@@ -9,6 +9,7 @@ import { SplitPaneIcon } from './AppIcons'
 import { useOwnWindow } from './ownWindow'
 import { useRefCard } from './refCards'
 import { RefCardBody } from './RefCardBody'
+import { fitting } from './pictures'
 
 const close = () => void getCurrentWindow().close().catch(() => {})
 type Opened = NonNullable<typeof PIECE_WINDOW>
@@ -37,7 +38,7 @@ function Row({ cells, math, inline }: { cells: string[]; math: string[]; inline:
 /** The figure, table or equation, as the paper has it now. */
 function Shown({ content: { block, picture }, label, math, render }: { content: Content; label: string; math: string[]; render: Render }) {
   const pictures = picture ? [picture] : block?.kind === 'figure' ? block.images : block?.kind === 'equation' && block.image ? [block.image] : []
-  if (pictures.length) return pictures.map((src, i) => <img key={i} src={src} alt={label} draggable={false} />)
+  if (pictures.length) return pictures.map((src, i) => <img key={i} src={fitting(src)} alt={label} draggable={false} />)
   if (block?.kind === 'equation') return <div className="float-block" dangerouslySetInnerHTML={{ __html: block.tex.map(x => render.tex(x, true)).join('') }} />
   if (block?.kind === 'table')
     return (
