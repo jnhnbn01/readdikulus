@@ -11,13 +11,13 @@ import type { TabsState } from './useTabs'
 /** Width bounds of the sidebar, the same for all its tabs; the paper keeps at least `READER_MIN_W` beside it. */
 export const SIDE_W = 300
 
-const SIDE_MIN = 180
+const SIDE_MIN = 188
 const SIDE_MAX = 560
 const READER_MIN_W = 380
 const sideMaxFor = (winW: number, rightW: number) => Math.max(SIDE_MIN, Math.min(SIDE_MAX, winW - 44 - rightW - READER_MIN_W))
 export const TR_SIDE_KEY = 'readdikulus.trSideWidth'
 export const TR_SIDE_W = 400
-const TR_SIDE_MIN = 200
+const TR_SIDE_MIN = 218
 
 /** It can take half the window, as long as the paper keeps this much. */
 const TR_SIDE_MAX = 4000
@@ -91,7 +91,9 @@ export function useSidebars({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [setFolded])
-  const RAIL_W = 0
+  // The sidebar stands 10 px in from the window's edge and ends 8 px short of its column, and the panel starts 8 px into its own.
+  const SIDE_FROM = 10 - 8
+  const PANEL_FROM = 8 + 4
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
@@ -101,7 +103,7 @@ export function useSidebars({
     dragSplit(
       e,
       x => {
-        const adj = x - RAIL_W
+        const adj = x - SIDE_FROM
         fold = adj < SIDE_MIN - 60
         w = Math.min(max, Math.max(SIDE_MIN, Math.round(adj)))
         el.style.setProperty('--side-w', `${fold ? 0 : w}px`)
@@ -126,7 +128,7 @@ export function useSidebars({
     dragSplit(
       e,
       x => {
-        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(window.innerWidth - x)))
+        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(window.innerWidth - x + PANEL_FROM)))
         el.style.setProperty('--right-panels-w', `${w}px`)
       },
       () => {

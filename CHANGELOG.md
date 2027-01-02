@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2.4
+- **Panels That Float**: the sidebar, the panel at the right, Peek, the card in the Mind Map and the panel at the foot are rounded pieces that lie on the page, with room around them. In dark mode they stand out clearly from what is behind them.
+- **Fixed**: in dark mode, black letters in colored equations of the text view could not be seen. In a narrow window Peek lies over the list instead of pressing it together.
+
 ## 1.6.2.3
 - **A Page Counter You Can Read and Press**: the last version made it too small. Its numbers are larger again, and so are the buttons for larger and smaller, still one above the other.
 

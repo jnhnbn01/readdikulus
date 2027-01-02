@@ -203,3 +203,40 @@
 .pdf-hud:is(:hover, :focus-within) { padding-right: 2px; }
 .trail-btn > svg { margin: 0 3px; }
 .trail-btn.named .trail-name > span { padding-right: 6px; }
+
+/* ---- The sidebar and the panels: pieces that lie on the page, which goes on behind them ---- */
+.app { --gap: 10px; --pane-r: 14px; --floor: var(--bg); --pane: var(--side); --float: 0 0 0 .5px rgb(24 34 74 / .16), 0 1px 2px rgb(24 34 74 / .06), 0 10px 26px -12px rgb(24 34 74 / .22); }
+.app:has(.pdf-stage) { --floor: var(--desk); --pane: var(--bg); }
+:root:root[data-theme='dark'] .app { --pane: #232733; --float: 0 0 0 1px rgb(200 212 255 / .17), 0 12px 28px -12px rgb(0 0 0 / .8); }
+.app:not(.zen)::before { content: ''; position: absolute; inset: var(--topbar-h) 0 0; background: var(--floor); pointer-events: none; }
+.app:not(.zen):not(.folded) { --rail-w: var(--gap); }
+.app:not(.zen) > .side { position: relative; margin: var(--gap) 8px var(--gap) 0; padding: 8px 10px 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
+.app.folded > .side { margin: 0; padding: 0; box-shadow: none; }
+.side-resize { top: calc(var(--topbar-h) + var(--gap)); bottom: var(--gap); left: calc(var(--rail-w) + var(--side-w) - 12px); }
+:root:root .reader-shell.with-tr:has(.pdf-stage) { background: var(--desk); }
+.tr-shell, .tr-shell.on-translation, :root[data-theme='dark'] .tr-shell, :root[data-theme='dark'] .tr-shell.on-translation { top: var(--gap); height: calc(100vh - var(--chrome-h, 42px) - 2 * var(--gap)); margin: var(--gap) var(--gap) var(--gap) 8px; border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
+:root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell.tr-shell { background: var(--side); }
+.reader-shell.with-split.with-tr .tr-shell { height: auto; }
+.tr-shell .ide-pane-resize { left: 0; }
+.peek { top: var(--gap); right: var(--gap); bottom: var(--gap); border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
+.main-col:has(> .bottom-panel) > .peek { bottom: calc(var(--bottom-h) + var(--gap)); }
+@media (min-width: 1081px) {
+  .main-col:has(> .peek) > .main { margin-right: calc(var(--peek-w) + var(--gap)); }
+  .main-col:has(> .peek) > .reader-dock-wrap { right: calc(var(--peek-w) + var(--gap)); }
+}
+.mm-card { margin: var(--gap) var(--gap) var(--gap) 0; border: 0; border-radius: var(--pane-r); background: var(--bg); box-shadow: var(--float); }
+:root[data-theme='dark'] .mm-card { background: var(--pane); }
+/* The map goes on under its card, up to the window's edge. */
+.mm { background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 13%, transparent) 1px, transparent 1.2px); background-size: 24px 24px; }
+.mm-stage { background-image: none; }
+.mm:has(> .mm-card) > .mm-stage { overflow: visible; }
+.mm-card { position: relative; z-index: 5; }
+/* In a narrow window the page of a paper lies over the list instead of pressing it together. */
+@media (max-width: 1080px) { .main-col:has(> .peek) > .main { margin-right: 0; } .main-col:has(> .peek) > .reader-dock-wrap { right: 0; } }
+/* What a paper prints in black inside a coloured equation is the colour of its text, so it can be read by night. */
+:root[data-theme='dark']:not([data-reader-light='1']) .reader .katex [style*='color:#000000'] { color: var(--text) !important; }
+/* The panel at the foot is such a piece too, and with its margin no higher than the room it is given. */
+.app:not(.zen) > .main-col { background: var(--floor); }
+.main-col > .bottom-panel { height: calc(var(--bottom-h) - var(--gap)) !important; margin: 0 var(--gap) var(--gap) 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
+.app.folded > .main-col > .bottom-panel { margin-left: var(--gap); }
+.main-col:has(> .bottom-panel) > .peek { bottom: calc(var(--bottom-h) + 8px); }
