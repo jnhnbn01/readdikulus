@@ -1021,6 +1021,16 @@ export function PdfViewer({
     box.append(inner)
     host.prepend(box)
     container.current = box
+    // Where the paper is as wide as its room, it goes on under the scrollbar, up to the round corners.
+    const lap = () => {
+      const first = inner.querySelector('.page')
+      const last = first?.parentElement === inner ? first : first?.parentElement?.lastElementChild
+      const from = box.getBoundingClientRect().left
+      box.classList.toggle('fills', !!first && !!last && first.getBoundingClientRect().left <= from + 1 && last.getBoundingClientRect().right >= from + box.clientWidth - 1)
+    }
+    const room = new ResizeObserver(lap)
+    room.observe(box)
+    room.observe(inner)
     engine.current = null
     setReady(null)
     setError(null)
@@ -1072,6 +1082,7 @@ export function PdfViewer({
         bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
         bus.on('scalechanging', (e: { scale: number; presetValue?: string }) => {
           setScale(e.scale)
+          lap()
           if (!setting.current && !e.presetValue) {
             // Pinched, or changed by a key.
             zoomed.current = e.scale.toFixed(3)
@@ -1117,6 +1128,7 @@ export function PdfViewer({
     })()
     return () => {
       dead = true
+      room.disconnect()
       engine.current = null
       container.current = null
       destroy?.()

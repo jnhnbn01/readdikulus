@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.2.5
+- **One Frame**: what lies behind the sidebar and the panels is the bar of the tabs, drawn on, and as see-through as Settings says. Before, it had the solid color of the page.
+- **The Paper Is a Piece Too**: with the sidebar or a panel open, the paper and the library have round corners on all sides. The pieces begin and end at the same height, and their first rows are level. With all of them closed the paper still has the whole window.
+- **Fixed**: the shadow of the sidebar was cut off at the foot of the window, and long lists ended in the middle of a line; they fade out now.
+
 ## 1.6.2.4
 - **Panels That Float**: the sidebar, the panel at the right, Peek, the card in the Mind Map and the panel at the foot are rounded pieces that lie on the page, with room around them. In dark mode they stand out clearly from what is behind them.
 - **Fixed**: in dark mode, black letters in colored equations of the text view could not be seen. In a narrow window Peek lies over the list instead of pressing it together.

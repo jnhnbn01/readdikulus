@@ -91,19 +91,18 @@ export function useSidebars({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [setFolded])
-  // The sidebar stands 10 px in from the window's edge and ends 8 px short of its column, and the panel starts 8 px into its own.
-  const SIDE_FROM = 10 - 8
-  const PANEL_FROM = 8 + 4
   const resizeSide = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
     const max = sideMaxFor(window.innerWidth, rightShown ? TR_SIDE_MIN : 0)
+    // The divider is taken where it lies, a little off the width it sets: there is room around the pieces.
+    const from = e.clientX - sideWNow
     let w = sideWNow
     let fold = false
     dragSplit(
       e,
       x => {
-        const adj = x - SIDE_FROM
+        const adj = x - from
         fold = adj < SIDE_MIN - 60
         w = Math.min(max, Math.max(SIDE_MIN, Math.round(adj)))
         el.style.setProperty('--side-w', `${fold ? 0 : w}px`)
@@ -124,11 +123,12 @@ export function useSidebars({
   const resizeTranslation = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
+    const from = e.clientX + trWShown
     let w = trWShown
     dragSplit(
       e,
       x => {
-        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(window.innerWidth - x + PANEL_FROM)))
+        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(from - x)))
         el.style.setProperty('--right-panels-w', `${w}px`)
       },
       () => {

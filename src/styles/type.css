@@ -204,39 +204,79 @@
 .trail-btn > svg { margin: 0 3px; }
 .trail-btn.named .trail-name > span { padding-right: 6px; }
 
-/* ---- The sidebar and the panels: pieces that lie on the page, which goes on behind them ---- */
-.app { --gap: 10px; --pane-r: 14px; --floor: var(--bg); --pane: var(--side); --float: 0 0 0 .5px rgb(24 34 74 / .16), 0 1px 2px rgb(24 34 74 / .06), 0 10px 26px -12px rgb(24 34 74 / .22); }
-.app:has(.pdf-stage) { --floor: var(--desk); --pane: var(--bg); }
+/*
+ * ---- The pieces ----
+ * The sidebar, the page and the panels lie side by side as rounded pieces on one frame. The frame is the bar above drawn on behind them, as
+ * see-through as it. What sets them apart is the frame between them: none has a line or a shadow of its own. With neither sidebar nor panel open there is nothing to lie beside, and the page has the whole window.
+ */
+.app { --gap: 10px; --pane-r: 14px; --floor: var(--bg); --pane: var(--bg); --float: 0 0 0 .5px rgb(24 34 74 / .16), 0 1px 2px rgb(24 34 74 / .06), 0 10px 26px -12px rgb(24 34 74 / .22); }
+.app:has(.pdf-stage) { --floor: var(--desk); }
 :root:root[data-theme='dark'] .app { --pane: #232733; --float: 0 0 0 1px rgb(200 212 255 / .17), 0 12px 28px -12px rgb(0 0 0 / .8); }
-.app:not(.zen)::before { content: ''; position: absolute; inset: var(--topbar-h) 0 0; background: var(--floor); pointer-events: none; }
-.app:not(.zen):not(.folded) { --rail-w: var(--gap); }
-.app:not(.zen) > .side { position: relative; margin: var(--gap) 8px var(--gap) 0; padding: 8px 10px 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
+.app::before { content: ''; position: absolute; inset: var(--topbar-h) 0 0; background: color-mix(in srgb, var(--bar) calc(100% - var(--glass, 0%) * .3), transparent); pointer-events: none; }
+.app > .main-col { background: none; }
+.main-col > .main { background: var(--floor); }
+.app:not(.zen):is(:not(.folded), :has(.reader-shell.with-tr, .main-col > .peek, .main-col > .bottom-panel)) {
+  --rail-w: var(--gap); --status-h: var(--gap);
+  .main-col { margin-right: var(--gap); --left-corners: var(--pane-r); --right-corners: var(--pane-r); }
+  .main-col .with-tr { --right-corners: var(--pane-r); }
+  .main-col > .main, .reader-shell.with-tr > :not(.tr-shell), .reader-shell.with-tr > .anchor-stage:not(.on) .pdf-viewer { border-radius: var(--pane-r); }
+  .reader-shell.with-tr > :not(.tr-shell) { overflow: clip; }
+  .edge-toc { right: calc(var(--right-panels-w, 0px) + var(--gap) + 14px); }
+  .bar.tab-bar::after { display: none; }
+}
+/* By day what lies around a sheet is nearly as white as the sheet, so that the corners are seen against the frame. */
+:root:not([data-theme='dark']) .app:not(.zen):is(:not(.folded), :has(.reader-shell.with-tr, .main-col > .bottom-panel)) .main-col > .main:has(.pdf-stage) { --desk: #f8f9fc; }
+.pdf-scroll.fills::-webkit-scrollbar-track, .pdf-scroll.fills::-webkit-scrollbar-corner { background: #fff; }
+:root[data-theme='dark']:not([data-reader-light='1']) .pdf-scroll.fills::-webkit-scrollbar-track, :root[data-theme='dark']:not([data-reader-light='1']) .pdf-scroll.fills::-webkit-scrollbar-corner { background: #1d1d1d; }
+/* The tabs begin where the page does, past the turn of its corner. */
+.activity-rail { min-width: 0; transition: min-width .2s var(--ease-out); }
+.app:not(.zen):not(.folded) .activity-rail { min-width: calc(var(--rail-w) + var(--side-w) - 12px - 10px); }
+:root.mac .app:not(.zen):not(.folded) .activity-rail { min-width: calc(var(--rail-w) + var(--side-w) - 84px - 10px); }
+.app:not(.zen):not(.folded) .tabs-inline { padding-left: 23px; scroll-padding-left: 23px; }
+.col-resizing .activity-rail { transition: none; }
+/* A tab with no page under it, over the panel at the right, is a plate of its own. */
+.tabs-inline.loose .tab.active, .tabs-inline.loose .tab.active:hover, :root[data-theme='dark'] .tabs-inline.loose .tab.active, :root[data-theme='dark'] .tabs-inline.loose .tab.active:hover { background: none; }
+.tabs-inline.loose .tab.active::before { inset: 1px 2px 4px; height: auto; border-radius: 9px; background: var(--under); }
+
+/* The sidebar */
+.app:not(.zen) > .side { position: relative; margin: 0 var(--gap) 0 0; padding: 8px 10px 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
 .app.folded > .side { margin: 0; padding: 0; box-shadow: none; }
-.side-resize { top: calc(var(--topbar-h) + var(--gap)); bottom: var(--gap); left: calc(var(--rail-w) + var(--side-w) - 12px); }
-:root:root .reader-shell.with-tr:has(.pdf-stage) { background: var(--desk); }
-.tr-shell, .tr-shell.on-translation, :root[data-theme='dark'] .tr-shell, :root[data-theme='dark'] .tr-shell.on-translation { top: var(--gap); height: calc(100vh - var(--chrome-h, 42px) - 2 * var(--gap)); margin: var(--gap) var(--gap) var(--gap) 8px; border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
+.side-resize { left: calc(var(--rail-w) + var(--side-w) - var(--gap)); width: var(--gap); }
+
+/* The panel at the right */
+:root:root:root .main-col > .main:has(.reader-shell.with-tr), :root:root:root .reader-shell.with-tr { background: none; }
+.reader-shell.with-tr > :not(.tr-shell) { min-height: calc(100vh - var(--chrome-h)); background: var(--floor); }
+.tr-shell, .tr-shell.on-translation, :root[data-theme='dark'] .tr-shell, :root[data-theme='dark'] .tr-shell.on-translation { top: 0; height: calc(100vh - var(--chrome-h, 42px)); margin: 0 0 0 var(--gap); border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell.tr-shell { background: var(--side); }
-.reader-shell.with-split.with-tr .tr-shell { height: auto; }
+.reader-shell.with-split.with-tr .tr-shell.tr-shell { height: auto; }
+.app.zen .tr-shell.tr-shell.tr-shell { top: var(--gap); height: calc(100vh - 2 * var(--gap)); margin: var(--gap); }
 .tr-shell .ide-pane-resize { left: 0; }
-.peek { top: var(--gap); right: var(--gap); bottom: var(--gap); border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
-.main-col:has(> .bottom-panel) > .peek { bottom: calc(var(--bottom-h) + var(--gap)); }
+/* Its first row is level with the sidebar's and with the page counter. */
+.tr-shell-head { padding: 8px 10px; }
+.peek-head { padding-top: 9px; }
+
+/* A paper looked at from a list. In a narrow window it lies over the list instead of pressing it together. */
+.peek { top: 0; border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
 @media (min-width: 1081px) {
   .main-col:has(> .peek) > .main { margin-right: calc(var(--peek-w) + var(--gap)); }
   .main-col:has(> .peek) > .reader-dock-wrap { right: calc(var(--peek-w) + var(--gap)); }
 }
-.mm-card { margin: var(--gap) var(--gap) var(--gap) 0; border: 0; border-radius: var(--pane-r); background: var(--bg); box-shadow: var(--float); }
-:root[data-theme='dark'] .mm-card { background: var(--pane); }
-/* The map goes on under its card, up to the window's edge. */
+@media (max-width: 1080px) { .peek { box-shadow: var(--float); } .main-col:has(> .peek) > .main { margin-right: 0; } .main-col:has(> .peek) > .reader-dock-wrap { right: 0; } }
+
+/* The panel at the foot */
+.main-col > .bottom-panel { height: calc(var(--bottom-h) - var(--gap)) !important; margin: var(--gap) 0 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
+
+/* A list that goes on below its piece fades out there instead of being cut through a line of it. */
+.app:not(.folded) > .side:not(:has(.ann-info-pane))::after, .tr-shell:is(.on-translation, .on-context, .on-code, .on-note)::after, .peek::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 26px; background: inherit; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to top, #000 2px, transparent); mask-image: linear-gradient(to top, #000 2px, transparent);
+}
+
+/* The card of the Mind Map lies on the map, which goes on under it up to the window's edge. */
+.mm-card { position: relative; z-index: 5; margin: var(--gap) var(--gap) var(--gap) 0; border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
 .mm { background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 13%, transparent) 1px, transparent 1.2px); background-size: 24px 24px; }
 .mm-stage { background-image: none; }
 .mm:has(> .mm-card) > .mm-stage { overflow: visible; }
-.mm-card { position: relative; z-index: 5; }
-/* In a narrow window the page of a paper lies over the list instead of pressing it together. */
-@media (max-width: 1080px) { .main-col:has(> .peek) > .main { margin-right: 0; } .main-col:has(> .peek) > .reader-dock-wrap { right: 0; } }
+
 /* What a paper prints in black inside a coloured equation is the colour of its text, so it can be read by night. */
 :root[data-theme='dark']:not([data-reader-light='1']) .reader .katex [style*='color:#000000'] { color: var(--text) !important; }
-/* The panel at the foot is such a piece too, and with its margin no higher than the room it is given. */
-.app:not(.zen) > .main-col { background: var(--floor); }
-.main-col > .bottom-panel { height: calc(var(--bottom-h) - var(--gap)) !important; margin: 0 var(--gap) var(--gap) 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: var(--float); }
-.app.folded > .main-col > .bottom-panel { margin-left: var(--gap); }
-.main-col:has(> .bottom-panel) > .peek { bottom: calc(var(--bottom-h) + 8px); }

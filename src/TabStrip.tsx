@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Glyph, type GlyphName } from './Glyph'
 import { CloseIcon, PlusIcon } from './Icons'
 import { ZoteroIcon } from './Zotero'
@@ -67,6 +67,28 @@ export function TabStrip({
     watch.observe(strip)
     return () => watch.disconnect()
   }, [active, tabs.length])
+  // A tab is one with the page under it. The page may end before the tabs do, at the panel beside it.
+  useLayoutEffect(() => {
+    const strip = stripRef.current
+    const page = document.querySelector('.main-col > .main')
+    const panel = document.querySelector('.reader-shell > .tr-shell')
+    if (!strip || !page) return
+    const look = () => {
+      const tab = strip.querySelector(`[data-tab-id="${active}"]`)
+      const end = panel ? panel.getBoundingClientRect().left - 10 : page.getBoundingClientRect().right
+      if (tab) strip.classList.toggle('loose', tab.getBoundingClientRect().right + 8 > end - 14)
+    }
+    look()
+    const watch = new ResizeObserver(look)
+    watch.observe(strip)
+    watch.observe(page)
+    if (panel) watch.observe(panel)
+    strip.addEventListener('scroll', look, { passive: true })
+    return () => {
+      watch.disconnect()
+      strip.removeEventListener('scroll', look)
+    }
+  })
   const [draggingId, setDraggingId] = useState<number | null>(null)
   const [dropIdx, setDropIdx] = useState<number | null>(null)
   const didDragRef = useRef(false)
