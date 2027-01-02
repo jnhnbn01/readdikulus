@@ -70,7 +70,7 @@ export function RightPanel({
   if (!doc || !rightShown) return null
 
   return (
-    <div className={`tr-shell on-${rightTabNow}`}>
+    <>
       <div
         className="ide-pane-resize"
         role="separator"
@@ -82,105 +82,107 @@ export function RightPanel({
           setTrSideW(TR_SIDE_W)
         }}
       />
-      <div className="tr-shell-head">
-        <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'context' || m === 'note' || m === 'distill' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
-        <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
-          <CloseIcon size={12} />
-        </button>
-      </div>
-      <ViewBoundary resetKey={`${doc.id}:${rightTabNow}`}>
-      {rightTabNow === 'context' ? (
-        <ContextPanel key={doc.id} doc={doc} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpInPaper} />
-      ) : rightTabNow === 'ai' ? (
-        <DockedAssistantPane
-          ask={assistant}
-          doc={doc}
-          keeper={keeper}
-          docTitle={doc.title}
-          modelLogoId={modelLogo(askLlm?.backup ?? askLlm)}
-          onJumpRef={refLabel => {
-            showPaper()
-            setJumpTo(prev => ({ id: `ref:${refLabel}`, seq: (prev?.seq ?? 0) + 1 }))
-          }}
-        />
-      ) : rightTabNow === 'code' ? (
-        <Suspense>
-          <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
-        </Suspense>
-      ) : rightTabNow === 'distill' ? (
-        <DistillPanel key={doc.id} doc={doc} lang={lang} onJump={jumpInPaper} />
-      ) : rightTabNow === 'note' ? (
-        <NotesPanel
-          key={doc.id}
-          docId={doc.id}
-          doc={doc}
-          docTitle={doc.title}
-          notes={paperNotes}
-          error={annSyncError}
-          showNote={showNote}
-          onNoteShown={noteShown}
-          onSave={savePaperNote}
-          onRest={docId => sendNotes(docId, 300)}
-          onDelete={deletePaperNote}
-          onDistill={() => setRightTab('distill')}
-          onOrganize={
-            annotations.length > 0
-              ? () => void organize(doc.id, lang)
-              : undefined
-          }
-          organizing={organizing.has(doc.id)}
-          onCopy={() => exportStudyNote(doc, 'copy')}
-          onExport={() => void exportStudyNote(doc, 'save')}
-        />
-      ) : (
-      <>
-      {(translated > 0 || status?.running || otherHas) && (
-        <div className="tr-bar">
-          <span>{langName}</span>
-          {translated > 0 && !status?.running && (status?.outdated || remaining > 0) && (
-            <button
-              type="button"
-              className="tr-easy tr-more"
-              onClick={() => void open(doc.id, status?.outdated && mode === 'plain' ? 'redo' : true, mode)}
-              title={status?.outdated ? t('Translates again from the start in a more readable style. The current translation stays until it finishes') : undefined}
-            >
-              {status?.outdated ? t('Retranslate in the new style') : t('Continue ({n} left)', { n: remaining })}
-            </button>
-          )}
-          <button
-            type="button"
-            className={`tr-easy${mode === 'easy' ? ' on' : ''}`}
-            aria-pressed={mode === 'easy'}
-            onClick={() => void open(doc.id, false, mode === 'easy' ? 'plain' : 'easy', true)}
-            title={mode === 'easy' ? t('Faithful translation') : t('Easy explanation with hard terms in plain words')}
-          >
-            {t('Easy')}
+      <div className={`tr-shell on-${rightTabNow}`}>
+        <div className="tr-shell-head">
+          <PanelTabs label={t('Right panel')} tabs={rightTabs.map(m => ({ id: m, name: m === 'ai' || m === 'context' || m === 'note' || m === 'distill' ? RIGHT_TAB_LABEL[m] : t(RIGHT_TAB_LABEL[m]), icon: RIGHT_TAB_ICON[m] }))} open={rightTabNow} onOpen={setRightTab} />
+          <button type="button" className="ann-card-icon-btn" onClick={() => showRight(false)} title={t('Close')} aria-label={t('Close')}>
+            <CloseIcon size={12} />
           </button>
         </div>
-      )}
-      <TranslationPanel
-        doc={doc}
-        tr={tr}
-        lang={lang}
-        zoom={sideFont}
-        trLabel={mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
-        translated={translated}
-        running={!!status?.running}
-        annotations={annotations}
-        action={
-          <button type="button" className="ui-btn primary" disabled={readingText.has(doc.id)} onClick={() => void open(doc.id, true, mode, true)}>
-            {readingText.has(doc.id) ? t('Reading the paper…') : mode === 'easy' ? t('Make easy version') : t('Start translating')}
-          </button>
-        }
-        onJump={target => setJumpTo(prev => ({ id: target, seq: (prev?.seq ?? 0) + 1 }))}
-        onOpenAnnotationSidebar={openAnnotation}
-        onUpdateAnnotation={updateAnnotation}
-        onDeleteAnnotation={deleteAnnotation}
-        onRetryUnit={status?.running ? undefined : retryTranslationUnit}
-      />
-      </>
-      )}
-      </ViewBoundary>
-    </div>
+        <ViewBoundary resetKey={`${doc.id}:${rightTabNow}`}>
+        {rightTabNow === 'context' ? (
+          <ContextPanel key={doc.id} doc={doc} activeBlock={crumbPath.length ? crumbPath[crumbPath.length - 1]!.blockIndex : null} onJump={jumpInPaper} />
+        ) : rightTabNow === 'ai' ? (
+          <DockedAssistantPane
+            ask={assistant}
+            doc={doc}
+            keeper={keeper}
+            docTitle={doc.title}
+            modelLogoId={modelLogo(askLlm?.backup ?? askLlm)}
+            onJumpRef={refLabel => {
+              showPaper()
+              setJumpTo(prev => ({ id: `ref:${refLabel}`, seq: (prev?.seq ?? 0) + 1 }))
+            }}
+          />
+        ) : rightTabNow === 'code' ? (
+          <Suspense>
+            <CodePanel doc={doc} lang={lang} resources={docResources} onJump={jumpInPaper} />
+          </Suspense>
+        ) : rightTabNow === 'distill' ? (
+          <DistillPanel key={doc.id} doc={doc} lang={lang} onJump={jumpInPaper} />
+        ) : rightTabNow === 'note' ? (
+          <NotesPanel
+            key={doc.id}
+            docId={doc.id}
+            doc={doc}
+            docTitle={doc.title}
+            notes={paperNotes}
+            error={annSyncError}
+            showNote={showNote}
+            onNoteShown={noteShown}
+            onSave={savePaperNote}
+            onRest={docId => sendNotes(docId, 300)}
+            onDelete={deletePaperNote}
+            onDistill={() => setRightTab('distill')}
+            onOrganize={
+              annotations.length > 0
+                ? () => void organize(doc.id, lang)
+                : undefined
+            }
+            organizing={organizing.has(doc.id)}
+            onCopy={() => exportStudyNote(doc, 'copy')}
+            onExport={() => void exportStudyNote(doc, 'save')}
+          />
+        ) : (
+        <>
+        {(translated > 0 || status?.running || otherHas) && (
+          <div className="tr-bar">
+            <span>{langName}</span>
+            {translated > 0 && !status?.running && (status?.outdated || remaining > 0) && (
+              <button
+                type="button"
+                className="tr-easy tr-more"
+                onClick={() => void open(doc.id, status?.outdated && mode === 'plain' ? 'redo' : true, mode)}
+                title={status?.outdated ? t('Translates again from the start in a more readable style. The current translation stays until it finishes') : undefined}
+              >
+                {status?.outdated ? t('Retranslate in the new style') : t('Continue ({n} left)', { n: remaining })}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`tr-easy${mode === 'easy' ? ' on' : ''}`}
+              aria-pressed={mode === 'easy'}
+              onClick={() => void open(doc.id, false, mode === 'easy' ? 'plain' : 'easy', true)}
+              title={mode === 'easy' ? t('Faithful translation') : t('Easy explanation with hard terms in plain words')}
+            >
+              {t('Easy')}
+            </button>
+          </div>
+        )}
+        <TranslationPanel
+          doc={doc}
+          tr={tr}
+          lang={lang}
+          zoom={sideFont}
+          trLabel={mode === 'easy' ? t('{language} · easy', { language: langName }) : langName}
+          translated={translated}
+          running={!!status?.running}
+          annotations={annotations}
+          action={
+            <button type="button" className="ui-btn primary" disabled={readingText.has(doc.id)} onClick={() => void open(doc.id, true, mode, true)}>
+              {readingText.has(doc.id) ? t('Reading the paper…') : mode === 'easy' ? t('Make easy version') : t('Start translating')}
+            </button>
+          }
+          onJump={target => setJumpTo(prev => ({ id: target, seq: (prev?.seq ?? 0) + 1 }))}
+          onOpenAnnotationSidebar={openAnnotation}
+          onUpdateAnnotation={updateAnnotation}
+          onDeleteAnnotation={deleteAnnotation}
+          onRetryUnit={status?.running ? undefined : retryTranslationUnit}
+        />
+        </>
+        )}
+        </ViewBoundary>
+      </div>
+    </>
   )
 }

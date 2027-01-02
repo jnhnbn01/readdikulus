@@ -209,6 +209,18 @@
  * The sidebar, the page and the panels lie side by side as rounded pieces on one frame. The frame is the bar above drawn on behind them, as
  * see-through as it. What sets them apart is the frame between them: none has a line or a shadow of its own. With neither sidebar nor panel open there is nothing to lie beside, and the page has the whole window.
  */
+/*
+ * The widths one drags. Handed down to everything, each step would have every letter of the paper worked out again; so they stop here, and
+ * are handed on by name to those that use them. WebKit does that only as an element comes: later changes are written on them by sizes.ts.
+ */
+@property --side-w { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --right-panels-w { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.bar, .activity-rail, .side, .side-resize, .main-col, .reader-dock-wrap, .main, .zotero-library-view, .zotero-batch-bar,
+.reader-shell, .reader-shell > *, .split-stage > *, .split-scroll-pane, .split-scroll-pane > *, .anchor-pane, .anchor-pane > *, .edge-toc {
+  --side-w: inherit; --right-panels-w: inherit;
+}
+/* pdf.js writes its height on the document itself whenever the PDF's room changes; nothing here reads it. */
+@property --viewer-container-height { syntax: '*'; inherits: false; }
 .app { --gap: 10px; --pane-r: 14px; --floor: var(--bg); --pane: var(--bg); --float: 0 0 0 .5px rgb(24 34 74 / .16), 0 1px 2px rgb(24 34 74 / .06), 0 10px 26px -12px rgb(24 34 74 / .22); }
 .app:has(.pdf-stage) { --floor: var(--desk); }
 :root:root[data-theme='dark'] .app { --pane: #232733; --float: 0 0 0 1px rgb(200 212 255 / .17), 0 12px 28px -12px rgb(0 0 0 / .8); }
@@ -217,40 +229,50 @@
 .main-col > .main { background: var(--floor); }
 .app:not(.zen):is(:not(.folded), :has(.reader-shell.with-tr, .main-col > .peek, .main-col > .bottom-panel)) {
   --rail-w: var(--gap); --status-h: var(--gap);
-  .main-col { margin-right: var(--gap); --left-corners: var(--pane-r); --right-corners: var(--pane-r); }
-  .main-col .with-tr { --right-corners: var(--pane-r); }
-  .main-col > .main, .reader-shell.with-tr > :not(.tr-shell), .reader-shell.with-tr > .anchor-stage:not(.on) .pdf-viewer { border-radius: var(--pane-r); }
-  .reader-shell.with-tr > :not(.tr-shell) { overflow: clip; }
+  .main-col { margin-right: var(--gap); }
+  .split-pane-col.picked::after, .anchor-stage.on > .split-left-col::after { border-radius: var(--pane-r); }
+  .main-col > .main, .reader-shell.with-tr > :not(.tr-shell, .ide-pane-resize), .reader-shell.with-tr > .anchor-stage:not(.on) .pdf-viewer { border-radius: var(--pane-r); }
+  .reader-shell.with-tr > :not(.tr-shell, .ide-pane-resize) { overflow: clip; }
   .edge-toc { right: calc(var(--right-panels-w, 0px) + var(--gap) + 14px); }
   .bar.tab-bar::after { display: none; }
 }
 /* By day what lies around a sheet is nearly as white as the sheet, so that the corners are seen against the frame. */
-:root:not([data-theme='dark']) .app:not(.zen):is(:not(.folded), :has(.reader-shell.with-tr, .main-col > .bottom-panel)) .main-col > .main:has(.pdf-stage) { --desk: #f8f9fc; }
+:root:not([data-theme='dark']) .app:not(.zen):is(:not(.folded), :has(.reader-shell.with-tr, .main-col > .bottom-panel)) .pdf-viewer { background: #f8f9fc; }
 .pdf-scroll.fills::-webkit-scrollbar-track, .pdf-scroll.fills::-webkit-scrollbar-corner { background: #fff; }
 :root[data-theme='dark']:not([data-reader-light='1']) .pdf-scroll.fills::-webkit-scrollbar-track, :root[data-theme='dark']:not([data-reader-light='1']) .pdf-scroll.fills::-webkit-scrollbar-corner { background: #1d1d1d; }
 /* The tabs begin where the page does, past the turn of its corner. */
-.activity-rail { min-width: 0; transition: min-width .2s var(--ease-out); }
 .app:not(.zen):not(.folded) .activity-rail { min-width: calc(var(--rail-w) + var(--side-w) - 12px - 10px); }
 :root.mac .app:not(.zen):not(.folded) .activity-rail { min-width: calc(var(--rail-w) + var(--side-w) - 84px - 10px); }
 .app:not(.zen):not(.folded) .tabs-inline { padding-left: 23px; scroll-padding-left: 23px; }
-.col-resizing .activity-rail { transition: none; }
 /* A tab with no page under it, over the panel at the right, is a plate of its own. */
 .tabs-inline.loose .tab.active, .tabs-inline.loose .tab.active:hover, :root[data-theme='dark'] .tabs-inline.loose .tab.active, :root[data-theme='dark'] .tabs-inline.loose .tab.active:hover { background: none; }
 .tabs-inline.loose .tab.active::before { inset: 1px 2px 4px; height: auto; border-radius: 9px; background: var(--under); }
 
 /* The sidebar */
 .app:not(.zen) > .side { position: relative; margin: 0 var(--gap) 0 0; padding: 8px 10px 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
-.app.folded > .side { margin: 0; padding: 0; box-shadow: none; }
+.app.folded > .side { padding: 8px 10px 0; }
+/* It slides over the page's edge. Only the sidebar moves, drawn once: the page takes its new width at one go. */
+.app:not(.zen) > .side { width: calc(var(--side-w) - var(--gap)); }
+.app[data-slide='left']:not(.zen) > .side { transition: transform .22s var(--ease-out), opacity .22s var(--ease-out); }
+.app.folded:not(.zen) > .side { z-index: 2; transform: translateX(calc(-100% - 12px)); opacity: 0; }
+.app[data-slide='left'].folded:not(.zen) > .side { transition: transform .18s var(--ease-out), opacity .18s var(--ease-out), visibility 0s .18s; }
+.app[data-slide='right'] .tr-shell { animation: panel-in .22s var(--ease-out); }
+/* What comes in from the side is no reason to scroll there. */
+.app[data-slide='right'] .main { overflow-x: hidden; }
+@keyframes panel-in { from { opacity: 0; transform: translateX(28px); } }
+@media (prefers-reduced-motion: reduce) { .app[data-slide='left'] > .side.side.side { transition: none; } .app[data-slide='right'] .tr-shell.tr-shell { animation: none; } }
 .side-resize { left: calc(var(--rail-w) + var(--side-w) - var(--gap)); width: var(--gap); }
 
 /* The panel at the right */
 :root:root:root .main-col > .main:has(.reader-shell.with-tr), :root:root:root .reader-shell.with-tr { background: none; }
-.reader-shell.with-tr > :not(.tr-shell) { min-height: calc(100vh - var(--chrome-h)); background: var(--floor); }
+.reader-shell.with-tr > :not(.tr-shell, .ide-pane-resize) { min-height: calc(100vh - var(--chrome-h)); background: var(--floor); }
 .tr-shell, .tr-shell.on-translation, :root[data-theme='dark'] .tr-shell, :root[data-theme='dark'] .tr-shell.on-translation { top: 0; height: calc(100vh - var(--chrome-h, 42px)); margin: 0 0 0 var(--gap); border: 0; border-radius: var(--pane-r); background: var(--pane); box-shadow: none; }
 :root[data-theme='dark'][data-reader-light='1'] .reader-shell .tr-shell.tr-shell { background: var(--side); }
 .reader-shell.with-split.with-tr .tr-shell.tr-shell { height: auto; }
 .app.zen .tr-shell.tr-shell.tr-shell { top: var(--gap); height: calc(100vh - 2 * var(--gap)); margin: var(--gap); }
-.tr-shell .ide-pane-resize { left: 0; }
+/* In the middle of the room between them, as at the sidebar. */
+.reader-shell > .ide-pane-resize { left: auto; right: calc(var(--right-panels-w) - var(--gap)); width: var(--gap); }
+.reader-shell > .ide-pane-resize::after { top: 12px; bottom: 12px; border-radius: 2px; }
 /* Its first row is level with the sidebar's and with the page counter. */
 .tr-shell-head { padding: 8px 10px; }
 .peek-head { padding-top: 9px; }

@@ -8,6 +8,7 @@ export function dragSplit(e: React.PointerEvent, move: (x: number) => void, done
   const handle = e.currentTarget as HTMLElement
   handle.setPointerCapture(e.pointerId)
   document.documentElement.classList.add('col-resizing')
+  handle.classList.add('held')
   let frame = 0
   let x = e.clientX
   const onMove = (ev: PointerEvent) => {
@@ -25,6 +26,7 @@ export function dragSplit(e: React.PointerEvent, move: (x: number) => void, done
     handle.removeEventListener('pointerup', onUp)
     handle.removeEventListener('pointercancel', onUp)
     document.documentElement.classList.remove('col-resizing')
+    handle.classList.remove('held')
     done()
   }
   handle.addEventListener('pointermove', onMove)

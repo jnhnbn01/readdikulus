@@ -78,6 +78,7 @@
 .textLayer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; }
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .textLayer .markedContent { display: contents; }
+.pdf-scroll.moving .page:not(.lettered) .textLayer { display: none; }
 .textLayer span[role='img'] { -webkit-user-select: none; user-select: none; cursor: default; }
 .textLayer ::selection { background: color-mix(in srgb, #3d41cf 26%, transparent); color: transparent; }
 .textLayer br::selection { background: transparent; }

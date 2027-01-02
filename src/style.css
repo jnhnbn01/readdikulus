@@ -1655,7 +1655,7 @@ table.img-grid-table td.has-img { padding: 4px; }
   content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px;
   background: var(--accent); opacity: 0; transition: opacity .12s;
 }
-.ide-pane-resize:hover::after, .col-resizing .ide-pane-resize::after { opacity: .65; }
+.ide-pane-resize:hover::after, .ide-pane-resize.held::after { opacity: .65; }
 
 /* IDE Dual-Reader Split View (Independent Left/Right Scroll + Draggable Center Handle) */
 .reader-shell.with-tr { display: grid; grid-template-columns: minmax(0, 1fr) var(--right-panels-w); align-items: start; }
@@ -1720,7 +1720,7 @@ table.img-grid-table td.has-img { padding: 4px; }
   transition: opacity .12s ease;
 }
 .split-center-handle:hover::after,
-.col-resizing .split-center-handle::after { opacity: .65; }
+.split-center-handle.held::after { opacity: .65; }
 /* Full-Bleed IDE Workspace Views (Citation Graph) */
 .ws-meta { font-size: var(--fs-2); color: var(--muted); font-family: var(--mono); }
 

@@ -95,6 +95,8 @@ const page: Promise<ReactNode> = NOTE_WINDOW
   : PIECE_WINDOW
     ? import('./PieceWindow').then(m => <m.PieceWindow opened={PIECE_WINDOW!} />)
     : import('./App').then(m => <m.App />)
+// The letters of equations, before a paper asks for them: coming while it is on screen, they have all of it laid out once more.
+if (!NOTE_WINDOW && !PIECE_WINDOW) window.setTimeout(() => void Promise.all(['KaTeX_Main', 'bold 1em KaTeX_Main', 'italic 1em KaTeX_Math', 'KaTeX_AMS', 'KaTeX_Size1', 'KaTeX_Size2', 'KaTeX_Size3', 'KaTeX_Size4'].map(f => document.fonts.load(f.includes(' ') ? f : `1em ${f}`))).catch(() => {}), 1500)
 // The interface follows the translation language picked in the sidebar (Korean by default).
 void Promise.all([page, setUiLang(localStorage.getItem('openpaper.lang') ?? 'ko')]).then(([page]) =>
   createRoot(document.getElementById('root')!).render(

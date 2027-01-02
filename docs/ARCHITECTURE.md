@@ -54,6 +54,7 @@ readdikulus/
 │   ├── RichMarkdown.tsx / render.ts / references.ts
 │   │                           # Markdown + KaTeX, LaTeXML/xcolor macro sanitizer, clickable citations
 │   ├── api.ts                  # Typed Tauri IPC bridge
+│   ├── sizes.ts                # The widths one drags, written on those that use them: handed down by CSS they would restyle the paper
 │   ├── i18n.tsx + locales/     # 7 locales (ko, ja, zh, de, es, fr, pt) + .keys.json; English is the key
 │   ├── style.css + styles/     # tokens.css has the values; ink.css the frame, popups.css what opens over it, and type.css,
 │   │                           # imported last, the look of the whole

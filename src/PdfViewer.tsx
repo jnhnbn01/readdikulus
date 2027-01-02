@@ -94,6 +94,17 @@ const sizeOf = (scale: number): Zoom => String(scale) as Zoom
 /** The zoom that was chosen: a fit, the size of the printed page, or a scale. */
 type Zoom = 'auto' | 'page-width' | 'print' | (string & {})
 const isFit = (z: Zoom) => z === 'auto' || z === 'page-width'
+/** Shows the pages `k` times as large as they are drawn, in the middle, with the line at the top staying there. */
+function stretched(box: HTMLElement, k: number) {
+  const pages = box.querySelector<HTMLElement>('.pdfViewer')!
+  const first = pages.querySelector<HTMLElement>('.page')
+  if (!first || !(Math.abs(k - 1) > 0.001)) return void (pages.style.transform = '')
+  const row = first.parentElement === pages ? first.offsetWidth : (first.parentElement!.lastElementChild as HTMLElement).offsetLeft + first.offsetWidth - first.offsetLeft
+  const left = (room: number, width: number) => Math.max(0, (room - width) / 2)
+  const [x, y] = [left(box.clientWidth, row * k) - k * left(box.clientWidth, row), (box.scrollTop - pages.offsetTop) * (1 - k)]
+  pages.style.transformOrigin = '0 0'
+  pages.style.transform = `translate(${x}px, ${y}px) scale(${k})`
+}
 const keptZoom = (spread: boolean): Zoom => {
   const v = localStorage.getItem(scaleKey(spread)) ?? ''
   return isFit(v) || v === 'print' || Number(v) > 0 ? v : 'auto'
@@ -965,11 +976,25 @@ export function PdfViewer({
   followRef.current = follow
 
   // ---- Zoom ----
+  /** How large an upright page is when it fits, with the memos beside it or without. Null for a page that lies. */
+  const fitScale = useCallback((to: Zoom, roomy = roomyRef.current): number | null => {
+    const view = engine.current?.view
+    const room = container.current?.clientWidth
+    const page = view?.getPageView(view.currentPageNumber - 1) as { width: number; height: number; scale: number } | undefined
+    if (!room || !page || page.width > page.height) return null
+    const pages = (page.width / page.scale) * (spreadRef.current ? 2 : 1)
+    const alone = to === 'auto' ? Math.min(1.25, room / pages) : room / pages
+    return roomy ? Math.min(alone, widthBeside(room, alone * pages) / pages) : alone
+  }, [])
+  /** The room there was when the zoom was last applied. */
+  const fitted = useRef('')
   const applyZoom = useCallback(
     (to: Zoom) => {
       const view = engine.current?.view
       const box = container.current
       if (!view || !box) return
+      fitted.current = `${box.clientWidth} ${box.clientHeight}`
+      stretched(box, 1)
       zoomed.current = to
       setZoomShown(to)
       setting.current = true
@@ -977,13 +1002,9 @@ export function PdfViewer({
         if (to === 'print') view.currentScale = printScale()
         else if (!isFit(to)) view.currentScale = Number(to)
         else {
-          const page = roomyRef.current ? (view.getPageView(view.currentPageNumber - 1) as { width: number; height: number; scale: number } | undefined) : undefined
-          const pages = page && page.width <= page.height ? (page.width / page.scale) * (spreadRef.current ? 2 : 1) : 0
-          const fit = pages ? box.clientWidth / pages : 0
-          const alone = to === 'auto' ? Math.min(1.25, fit) : fit
-          const beside = pages ? widthBeside(box.clientWidth, alone * pages) / pages : 0
+          const beside = roomyRef.current ? fitScale(to) : null
           // The memos take their room from the pages, up to a point.
-          if (beside < alone - 0.001) view.currentScale = beside
+          if (beside !== null && beside < fitScale(to, false)! - 0.001) view.currentScale = beside
           else view.currentScaleValue = to
         }
       } finally {
@@ -991,7 +1012,7 @@ export function PdfViewer({
       }
       if (!split && !before.current) localStorage.setItem(scaleKey(spreadRef.current), to)
     },
-    [split]
+    [split, fitScale]
   )
 
   applyZoomRef.current = applyZoom
@@ -1000,7 +1021,7 @@ export function PdfViewer({
   // Before the view goes: the effects below are cleaned up only after that.
   useLayoutEffect(
     () => () => {
-      if (engine.current && container.current) keepPages(doc.id, engine.current.view, container.current)
+      if (engine.current) keepPages(doc.id, engine.current.view)
     },
     [doc.id]
   )
@@ -1021,6 +1042,27 @@ export function PdfViewer({
     box.append(inner)
     host.prepend(box)
     container.current = box
+    // The unseen letters one selects are laid out only when the wheel rests: thousands of them come with each page that scrolls by.
+    let resting = 0
+    const rest = () => {
+      resting = 0
+      box.classList.remove('moving')
+    }
+    const wait = () => {
+      window.clearTimeout(resting)
+      resting = window.setTimeout(rest, 140)
+    }
+    const wheel = (e: WheelEvent) => {
+      if (!resting && !e.ctrlKey && !e.metaKey && !e.buttons) {
+        // Pages that have theirs keep them, and what is marked in them.
+        for (const page of inner.querySelectorAll('.page')) page.classList.toggle('lettered', !!page.querySelector('.textLayer span'))
+        box.classList.add('moving')
+      }
+      if (box.classList.contains('moving')) wait()
+    }
+    box.addEventListener('wheel', wheel, { passive: true })
+    // One who takes the pointer up at once wants to select.
+    box.addEventListener('pointerdown', rest, true)
     // Where the paper is as wide as its room, it goes on under the scrollbar, up to the round corners.
     const lap = () => {
       const first = inner.querySelector('.page')
@@ -1129,6 +1171,7 @@ export function PdfViewer({
     return () => {
       dead = true
       room.disconnect()
+      window.clearTimeout(resting)
       engine.current = null
       container.current = null
       destroy?.()
@@ -1330,16 +1373,21 @@ export function PdfViewer({
     el.addEventListener('scroll', onScroll, { passive: true })
     // "Fit" follows the space there is.
     let fit = 0
+    let just = true
     const ro = new ResizeObserver(() => {
+      // The pages grow and shrink with the room as it is dragged, as they are drawn; they are drawn anew when it rests.
+      if (isFit(zoomed.current)) stretched(el, (fitScale(zoomed.current) ?? ready.view.currentScale) / ready.view.currentScale)
       window.clearTimeout(fit)
       fit = window.setTimeout(() => {
         if (engine.current !== ready) return
         // The held side shows the same lines as before, wherever it was scrolled to.
         const place = heldRef.current && isFit(zoomed.current) ? here() : null
-        if (isFit(zoomed.current)) applyZoom(zoomed.current)
+        if (isFit(zoomed.current) && fitted.current !== `${el.clientWidth} ${el.clientHeight}`) applyZoom(zoomed.current)
         if (place) putAt(place)
         paintAllMemos()
-      }, 80)
+        // A paper just opened is fitted at once; later, not while a sidebar still slides in or out.
+      }, just ? 80 : 230)
+      just = false
     })
     ro.observe(el)
     return () => {
@@ -1349,7 +1397,7 @@ export function PdfViewer({
       el.removeEventListener('scroll', onScroll)
       ro.disconnect()
     }
-  }, [ready, index, doc.id, here, roaming, applyZoom, putAt, paintAllMemos, pageView, spotAt, trailOf])
+  }, [ready, index, doc.id, here, roaming, applyZoom, fitScale, putAt, paintAllMemos, pageView, spotAt, trailOf])
 
   // Two PDFs can be side by side: the one last pointed at takes the keys.
   const inUse = useCallback(() => !heldRef.current && (!pdfInUse.view?.isConnected || pdfInUse.view === container.current), [])

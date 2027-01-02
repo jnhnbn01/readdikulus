@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2.6
+- **Lighter to Move**: opening and closing the sidebar, resizing the window and scrolling through a PDF for the first time take far less work, which shows most in Low Power Mode. The text view and search open a little sooner too.
+- **The Paper Follows**: drag the edge of the window, the sidebar or the panel, and the pages grow and shrink with it at once, instead of when you let go.
+- **Sidebars Slide In**: the sidebar and the panel at the right slide when you open them.
+- **Fixed**: the divider at the right stood inside the panel. It is in the middle of the gap now, and only the one you hold lights up.
+
 ## 1.6.2.5
 - **One Frame**: what lies behind the sidebar and the panels is the bar of the tabs, drawn on, and as see-through as Settings says. Before, it had the solid color of the page.
 - **The Paper Is a Piece Too**: with the sidebar or a panel open, the paper and the library have round corners on all sides. The pieces begin and end at the same height, and their first rows are level. With all of them closed the paper still has the whole window.

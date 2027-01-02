@@ -938,16 +938,11 @@ export const EdgeToc = memo(function EdgeToc({
   }, [])
 
   useEffect(() => {
-    updateTocFade()
     const el = tocRailRef.current
     if (!el) return
     const ro = new ResizeObserver(() => updateTocFade())
     ro.observe(el)
-    window.addEventListener('resize', updateTocFade)
-    return () => {
-      ro.disconnect()
-      window.removeEventListener('resize', updateTocFade)
-    }
+    return () => ro.disconnect()
   }, [tocItems.length, updateTocFade])
 
   const stopTocAutoScroll = useCallback(() => {

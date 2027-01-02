@@ -62,7 +62,7 @@ export function TabStrip({
     const strip = stripRef.current
     if (!strip) return
     const show = () => strip.querySelector(`[data-tab-id="${active}"]`)?.parentElement?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-    show()
+    // Told at once, when the frame has been laid out; asking before would have it laid out twice.
     const watch = new ResizeObserver(show)
     watch.observe(strip)
     return () => watch.disconnect()
@@ -78,7 +78,6 @@ export function TabStrip({
       const end = panel ? panel.getBoundingClientRect().left - 10 : page.getBoundingClientRect().right
       if (tab) strip.classList.toggle('loose', tab.getBoundingClientRect().right + 8 > end - 14)
     }
-    look()
     const watch = new ResizeObserver(look)
     watch.observe(strip)
     watch.observe(page)

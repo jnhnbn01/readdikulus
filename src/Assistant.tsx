@@ -366,8 +366,6 @@ export function useMorphDockWidth(isAsk: boolean) {
       const w = el.offsetWidth
       if (w > 0) setLockedWidth(w)
     }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
@@ -380,7 +378,7 @@ export function useMorphDockWidth(isAsk: boolean) {
     if (!el || was === isAsk) return
     const snap = snapshot.current
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    if (!snap || reduce) return
+    if (!snap?.width || reduce) return
     // Grow or shrink the capsule from its old width, then let it settle on the new one.
     const to = el.offsetWidth
     if (Math.abs(to - snap.width) > 2) {
@@ -410,7 +408,7 @@ export function useMorphDockWidth(isAsk: boolean) {
       if (child.classList.contains('dock-ghost')) continue
       wrap.appendChild(child.cloneNode(true))
     }
-    snapshot.current = { node: wrap, width: width.current || el.offsetWidth }
+    snapshot.current = { node: wrap, width: width.current }
   })
   // Kept by an observer: asking for it on every commit would have the whole window laid out each time.
   useLayoutEffect(() => {

@@ -11,8 +11,7 @@ export function DockSeg<T extends string>({ label, items, value, onPick }: { lab
       el.style.setProperty('--x', `${on?.offsetLeft ?? 0}px`)
       el.style.setProperty('--w', `${on?.offsetWidth ?? 0}px`)
     }
-    fit()
-    // The buttons grow with the text size.
+    // Told at once, when the frame is laid out. The buttons also grow with the text size.
     const watch = new ResizeObserver(fit)
     for (const b of el.children) watch.observe(b)
     return () => watch.disconnect()

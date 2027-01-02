@@ -11,7 +11,7 @@
 .reader.in-split-pane { --gap: 32px; max-width: 100%; padding: 8px 26px 130px; overflow-x: hidden; overflow-x: clip; }
 .col-resize { position: absolute; top: 0; bottom: 0; z-index: 2; width: 14px; left: calc(44px + var(--split) * (100% - 88px - var(--gap)) + var(--gap) / 2 - 7px); cursor: col-resize; touch-action: none; }
 .col-resize::after { content: ''; position: absolute; top: 14px; bottom: 120px; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity .12s; }
-.col-resize:hover::after, .col-resizing .col-resize::after { background: var(--accent); opacity: .4; transition-delay: .08s; }
+.col-resize:hover::after, .col-resize.held::after { background: var(--accent); opacity: .4; transition-delay: .08s; }
 .cols-head { position: relative; display: grid; grid-template-columns: var(--left) minmax(0, 1fr); gap: var(--gap); padding: 18px 0 4px; font-size: var(--fs-1); font-weight: 500; color: var(--muted); }
 .cols-head > .en, .cols-head > .tr { font: inherit; font-size: var(--fs-1); color: var(--muted); }
 .cols-swap-btn { position: absolute; left: calc(var(--split) * (100% - var(--gap)) + var(--gap) / 2); top: calc(50% + 7px); transform: translate(-50%, -50%); display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--muted); opacity: 0; transition: opacity .14s ease; }

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { FIND_CODE_EVENT, OPEN_CODE_EVENT, codeMaps, findCode } from './aids'
 import { matches } from './keymap'
 import { dragSplit, stored } from './resize'
+import { setWidth } from './sizes'
 import type { AssistantChatState } from './useAssistantChat'
 import type { LanguageState } from './useLanguage'
 import type { PaperState } from './usePaper'
@@ -27,6 +28,17 @@ const FOLDED = { paper: 'readdikulus.sideFolded.paper', library: 'openpaper.side
 export type RightTab = 'translation' | 'context' | 'ai' | 'code' | 'note' | 'distill'
 export type SideTab = 'library' | 'outline' | 'notes' | 'pieces' | 'info'
 
+interface Widths {
+  side: number
+  right: number
+  /** The widest the panel at the right can be now. */
+  trMax: number
+  /** The dock has less room than it takes. */
+  tight: boolean
+}
+/** The dock's full width with a margin; over a narrower paper its controls move closer. */
+const DOCK_ROOM = 540
+
 /** The two sidebars: which tab each shows, whether it is open, and its width. */
 export function useSidebars({
   tabs,
@@ -47,10 +59,16 @@ export function useSidebars({
   const { inPdf, inSplit, pdfShown } = split
   const { assistant } = assist
 
-  // The window width, so the inspector never squeezes the paper below a readable width.
-  const [winW, setWinW] = useState(() => window.innerWidth)
+  // The window width, so the inspector never squeezes the paper below a readable width. Dragging the window's edge gives a new one with
+  // every frame: the app is drawn again only for one that changes a width of ours.
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const widths = useRef<(winW: number) => Widths>(null)
+  const shownWidths = useRef<Widths>(null)
   useEffect(() => {
-    const onResize = () => setWinW(window.innerWidth)
+    const onResize = () => {
+      const [now, next] = [shownWidths.current, widths.current?.(window.innerWidth)]
+      if (now && next && (now.side !== next.side || now.right !== next.right || now.tight !== next.tight)) redraw()
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -64,14 +82,24 @@ export function useSidebars({
   const place = useRef<'paper' | 'library'>('library')
   place.current = view === 'doc' ? 'paper' : 'library'
   const folded = foldedIn[place.current]
+  /** A sidebar slides when one opens or closes it, not when another tab comes with it open. */
+  const slid = useRef(0)
+  const slide = useCallback((which: 'left' | 'right') => {
+    const el = app.current
+    if (!el) return
+    el.dataset.slide = which
+    window.clearTimeout(slid.current)
+    slid.current = window.setTimeout(() => delete el.dataset.slide, 300)
+  }, [])
   const setFolded = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    slide('left')
     const at = place.current
     setFoldedIn(prev => {
       const f = typeof next === 'function' ? next(prev[at]) : next
       localStorage.setItem(FOLDED[at], f ? '1' : '0')
       return { ...prev, [at]: f }
     })
-  }, [])
+  }, [slide])
   const fold = setFolded as (f: boolean) => void
   /** The library's, from wherever one is. */
   const unfoldLibrary = useCallback(() => {
@@ -105,14 +133,16 @@ export function useSidebars({
         const adj = x - from
         fold = adj < SIDE_MIN - 60
         w = Math.min(max, Math.max(SIDE_MIN, Math.round(adj)))
-        el.style.setProperty('--side-w', `${fold ? 0 : w}px`)
+        setWidth(el, '--side-w', fold ? 0 : w)
         el.classList.toggle('folding', fold)
       },
       () => {
-        el.style.setProperty('--side-w', `${fold ? sideWNow : w}px`)
+        setWidth(el, '--side-w', fold ? sideWNow : w)
         el.classList.remove('folding')
         if (fold) {
           setFolded(true)
+          // It was drawn shut already.
+          delete el.dataset.slide
         } else {
           localStorage.setItem('openpaper.sideWidth', String(w))
           setSideW(w)
@@ -123,13 +153,14 @@ export function useSidebars({
   const resizeTranslation = (e: React.PointerEvent) => {
     const el = app.current
     if (!el) return
-    const from = e.clientX + trWShown
-    let w = trWShown
+    const from = e.clientX + rightPanelsW
+    const most = widthsAt(window.innerWidth).trMax
+    let w = rightPanelsW
     dragSplit(
       e,
       x => {
-        w = Math.min(trMax, Math.max(TR_SIDE_MIN, Math.round(from - x)))
-        el.style.setProperty('--right-panels-w', `${w}px`)
+        w = Math.min(most, Math.max(TR_SIDE_MIN, Math.round(from - x)))
+        setWidth(el, '--right-panels-w', w)
       },
       () => {
         localStorage.setItem(TR_SIDE_KEY, String(w))
@@ -185,6 +216,7 @@ export function useSidebars({
   /** The translation is beside the PDF. */
   const trSide = rightShown && rightTabNow === 'translation'
   const showRight = (on: boolean, inPdfNow = pdfShown.current) => {
+    if (on && !rightShown) slide('right')
     if (!inPdfNow) return setChatOpen(on)
     localStorage.setItem('readdikulus.trPanel', on ? '1' : '0')
     setRightOpen(on)
@@ -239,16 +271,25 @@ export function useSidebars({
       window.removeEventListener(FIND_CODE_EVENT, onFind)
     }
   }, [])
-  const sideWNow = Math.min(sideW, sideMaxFor(winW, rightShown ? TR_SIDE_MIN : 0))
-  /** Room for the PDF and the translation together. */
-  const paperW = winW - 60 - (sideHidden ? 0 : sideWNow)
-  const trMax = Math.max(TR_SIDE_MIN, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
-  const trWShown = Math.min(Math.max(trSideW, TR_SIDE_MIN), trMax)
-
-  const rightPanelsW = rightShown ? trWShown : 0
+  const widthsAt = (winW: number): Widths => {
+    const side = Math.min(sideW, sideMaxFor(winW, rightShown ? TR_SIDE_MIN : 0))
+    /** Room for the PDF and the translation together. */
+    const paperW = winW - 60 - (sideHidden ? 0 : side)
+    const trMax = Math.max(TR_SIDE_MIN, Math.min(Math.round(winW / 2), paperW - (inSplit ? 2 * 240 : PAPER_BESIDE_MIN_W)))
+    const right = rightShown ? Math.min(Math.max(trSideW, TR_SIDE_MIN), trMax) : 0
+    return { side, right, trMax, tight: paperW - right < DOCK_ROOM }
+  }
+  const { side: sideWNow, right: rightPanelsW, tight: dockTight } = (shownWidths.current = widthsAt(window.innerWidth))
+  widths.current = widthsAt
+  useLayoutEffect(() => {
+    if (!app.current) return
+    setWidth(app.current, '--side-w', sideWNow)
+    setWidth(app.current, '--right-panels-w', rightPanelsW)
+    // Only for a new one: while a divider is dragged, the app can be drawn again with those from before.
+  }, [sideWNow, rightPanelsW])
 
   return {
-    aiSide, annOpen, app, codeLinked, cutSlot, dockChat, fold, folded, openAid, openDistill, openNotesRef, openSideChat, paperW, pdfControls, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
+    aiSide, annOpen, app, codeLinked, cutSlot, dockChat, fold, folded, openAid, openDistill, openNotesRef, openSideChat, dockTight, pdfControls, pickSideTab, resizeSide, resizeTranslation, rightPanelsW,
     rightShown, rightTabNow, rightTabs, setAnnOpen, setCutSlot, setFolded, unfoldLibrary, setPdfControls,
     setRightTab, setSideW, setTrSideW, showRight, showSidebar, sideHidden, sideTab, sideWNow,
     toggleTranslationSide, trSide,

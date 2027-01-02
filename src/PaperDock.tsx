@@ -33,9 +33,6 @@ import { DockCiteMenu, DockRefreshMenu } from './DockMenus'
 /** The ways to show a paper, as the dock lists them. */
 const DOCK_VIEWS = ['pdf', 'reader', 'roadmap'] as const
 
-/** The dock's full width with a margin; over a narrower paper its controls move closer. */
-const DOCK_ROOM = 540
-
 /** The dock under the paper: how it is shown, its tools, and the chat it turns into. */
 export function PaperDock({
   notices,
@@ -87,7 +84,7 @@ export function PaperDock({
   const { cols, setCols } = textLook
   const { anchored, endAnchor, inPdf, inSplit, pdfPane, secondary, setSplitColsL, setSplitPdf, splitColsL, splitHasPdf, splitPdf, startAnchor, toggleSplit } = split
   const { assistant } = assist
-  const { fold, openSideChat, paperW, pickSideTab, rightPanelsW, setCutSlot, setPdfControls, toggleTranslationSide, trSide } = sides
+  const { fold, openSideChat, dockTight, pickSideTab, setCutSlot, setPdfControls, toggleTranslationSide, trSide } = sides
   const { activeLogo } = models
   const { setComparePapers } = dialogs
   const { keeper, textPens } = marking
@@ -345,7 +342,7 @@ export function PaperDock({
     <div
       ref={readerDockMorph.dockRef}
       style={readerDockMorph.style}
-      className={`reader-dock${assistant.open && inPaper ? ' is-ask' : ''}${inSplit ? ' is-split' : ''}${paperW - rightPanelsW < DOCK_ROOM ? ' is-tight' : ''}`}
+      className={`reader-dock${assistant.open && inPaper ? ' is-ask' : ''}${inSplit ? ' is-split' : ''}${dockTight ? ' is-tight' : ''}`}
       role="toolbar"
       aria-label={t('Columns')}
     >

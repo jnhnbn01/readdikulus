@@ -20,7 +20,7 @@
   width: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  transition: grid-template-columns .2s var(--ease-out), background-color .5s ease;
+  transition: background-color .5s ease;
   background: var(--ground);
 }
 /* The frame lets the window's glass through, as much as Settings says; the sheet (.main-col) stays solid. */
@@ -56,7 +56,7 @@
   content: ''; position: absolute; top: 12px; bottom: 12px; left: 50%; width: 2px; margin-left: -1px;
   border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity .12s;
 }
-.side-resize:hover::after, .col-resizing .side-resize::after { opacity: .5; transition-delay: .08s; }
+.side-resize:hover::after, .side-resize.held::after { opacity: .5; transition-delay: .08s; }
 
 /* ---- Top bar ---- */
 .bar.tab-bar {

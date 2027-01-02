@@ -13,14 +13,14 @@ const left = new Map<string, Map<number, HTMLCanvasElement>>()
 export const forgetPages = (docId: string) => void left.delete(docId)
 
 /** Call while the pages are still in the window. */
-export function keepPages(docId: string, view: PDFViewer, box: HTMLElement) {
-  const seen = box.getBoundingClientRect()
+export function keepPages(docId: string, view: PDFViewer) {
   const pages = new Map<number, HTMLCanvasElement>()
-  for (let i = 0; i < view.pagesCount && pages.size < PAGES; i++) {
-    const div = (view.getPageView(i) as { div?: HTMLElement } | undefined)?.div
-    const at = div?.getBoundingClientRect()
-    if (!div || !at?.height || at.bottom <= seen.top) continue
-    if (at.top >= seen.bottom) break
+  // The page most in sight, and those beside it. Asked of the view, not of the window: that is being laid out for what comes next.
+  const at = view.currentPageNumber - 1
+  for (const i of [at, at + 1, at - 1]) {
+    if (pages.size >= PAGES) break
+    const div = i < 0 || i >= view.pagesCount ? undefined : (view.getPageView(i) as { div?: HTMLElement } | undefined)?.div
+    if (!div) continue
     const from = div.querySelector<HTMLCanvasElement>('.canvasWrapper canvas')
     if (!from?.width) continue
     const scale = Math.min(1, Math.sqrt(PIXELS / (from.width * from.height)))

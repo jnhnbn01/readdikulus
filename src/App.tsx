@@ -80,7 +80,7 @@ export function App() {
   const { activeTranslations, crumbPath, doc, jumpToBlock, outline, refreshActiveTranslations, setJumpTo, shownDoc, status } = paper
   const { inSplit, secondary } = split
   const { assistant } = assist
-  const { app, codeLinked, rightPanelsW, sideHidden, sideWNow } = sides
+  const { app, codeLinked, sideHidden } = sides
   const { askLlm, llm } = models
   const { setBoardOpen } = dialogs
   const { offlineQueue, zoteroConnected } = zotero
@@ -121,8 +121,6 @@ export function App() {
       style={
         {
           '--bottom-h': bottomOpen && !zen ? `${bottomH}px` : '0px',
-          '--side-w': `${sideWNow}px`,
-          '--right-panels-w': `${rightPanelsW}px`,
         } as React.CSSProperties
       }
     >

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 /**
  * Horizontal overflow container for the bottom reader dock.
@@ -21,22 +21,17 @@ export function DockScroll({ children, className = '' }: { children: ReactNode; 
     setFade(prev => (prev.left === left && prev.right === right ? prev : { left, right }))
   }, [])
 
-  useEffect(() => {
-    updateFade()
+  // An observer tells at once, and when the frame has been laid out. Measured right after a render, a long paper beside it would be
+  // laid out once more only for this; the same holds for the other small parts that fit themselves.
+  useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
     const ro = new ResizeObserver(() => updateFade())
     ro.observe(el)
-    // What is in it can grow by itself, such as buttons that arrive later.
+    // What is in it can grow by itself, and other buttons can come.
     for (const child of el.children) ro.observe(child)
-    window.addEventListener('resize', updateFade)
-    return () => {
-      ro.disconnect()
-      window.removeEventListener('resize', updateFade)
-    }
-  }, [updateFade])
-
-  useEffect(updateFade)
+    return () => ro.disconnect()
+  })
 
   const stopAutoScroll = useCallback(() => {
     velRef.current = 0
